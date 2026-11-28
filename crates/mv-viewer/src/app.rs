@@ -12,6 +12,7 @@ use winit::keyboard::{Key, ModifiersState, NamedKey};
 use winit::window::{Window, WindowId};
 
 use crate::gpu::{self, Gpu};
+use crate::integration;
 use crate::prepare::{self, Prepared};
 use crate::renderer::Shading;
 use crate::ui::UiAction;
@@ -22,6 +23,8 @@ const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 
 pub enum UserEvent {
     Loaded(PathBuf, Result<Box<Prepared>, String>),
+    /// An administrator step (thumbnails on/off) finished with this message.
+    Elevated(String),
 }
 
 pub fn run(initial: Option<PathBuf>) -> Result<(), String> {
@@ -111,6 +114,10 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 state.window.request_redraw();
             }
+            UserEvent::Elevated(message) => {
+                state.viewer.integration = integration::with_message(Some(message));
+                state.window.request_redraw();
+            }
         }
     }
 
@@ -134,8 +141,18 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::RedrawRequested => {
                 let actions = state.redraw();
                 for a in actions {
-                    if a == UiAction::Open {
-                        self.pick_file();
+                    match a {
+                        UiAction::Open => self.pick_file(),
+                        UiAction::Register | UiAction::Unregister | UiAction::DefaultApps => {
+                            if let Some(state) = &mut self.state {
+                                state.viewer.integration = integration::handle(a);
+                                state.window.request_redraw();
+                            }
+                        }
+                        UiAction::EnableThumbnails | UiAction::DisableThumbnails => {
+                            self.run_elevated(a);
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -234,6 +251,24 @@ impl App {
         });
     }
 
+    /// Starts an administrator step on a worker thread (Windows shows its
+    /// consent prompt); the section is disabled until it finishes.
+    fn run_elevated(&mut self, action: UiAction) {
+        let (Some(state), Some(args)) = (&mut self.state, integration::elevated_args(action))
+        else {
+            return;
+        };
+        if let Some(section) = &mut state.viewer.integration {
+            section.busy = true;
+            section.message = Some("Waiting for the administrator prompt…".into());
+        }
+        state.window.request_redraw();
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            let _ = proxy.send_event(UserEvent::Elevated(integration::run_elevated(args)));
+        });
+    }
+
     fn pick_file(&mut self) {
         let picked = rfd::FileDialog::new()
             .set_title("Open model")
@@ -281,7 +316,8 @@ impl State {
         };
         surface.configure(&gpu.device, &config);
 
-        let viewer = Viewer::new(&gpu.device, &gpu.queue, format);
+        let mut viewer = Viewer::new(&gpu.device, &gpu.queue, format);
+        viewer.integration = integration::summary();
         let egui_state = egui_winit::State::new(
             viewer.egui_ctx.clone(),
             egui::ViewportId::ROOT,

@@ -3,6 +3,7 @@
 //! ```text
 //! ModelViewer [model.glb]
 //! ModelViewer --screenshot out.png [--size 1280x800] [--no-ui] [--shading normals] model.glb
+//! ModelViewer --register [--all-users] | --unregister [--all-users]
 //! ```
 
 // Release builds are GUI applications without a console window.
@@ -11,6 +12,7 @@
 mod app;
 mod camera;
 mod gpu;
+mod integration;
 mod prepare;
 mod renderer;
 mod screenshot;
@@ -27,6 +29,11 @@ const USAGE: &str = "\
 Usage:
   ModelViewer [model.glb|model.gltf]
   ModelViewer --screenshot <out.png> [options] <model>
+  ModelViewer --register [--all-users]
+      Open .glb/.gltf files with this program (Windows). With --all-users
+      (run as administrator) also show their thumbnails in Explorer.
+  ModelViewer --unregister [--all-users]
+      Undo --register
 
 Screenshot options:
   --size <W>x<H>        Image size (default 1280x800)
@@ -43,20 +50,31 @@ enum Command {
         out: PathBuf,
         opts: ShotOptions,
     },
+    Register {
+        all_users: bool,
+    },
+    Unregister {
+        all_users: bool,
+    },
     Help,
 }
 
 fn main() -> ExitCode {
     let mut interactive = true;
-    let result = parse_args().and_then(|cmd| match cmd {
-        Command::Window(path) => app::run(path),
-        Command::Screenshot { model, out, opts } => {
+    let result = parse_args().and_then(|cmd| {
+        if !matches!(cmd, Command::Window(_)) {
             interactive = false;
-            screenshot::run(&model, &out, &opts)
+            attach_console();
         }
-        Command::Help => {
-            println!("{USAGE}");
-            Ok(())
+        match cmd {
+            Command::Window(path) => app::run(path),
+            Command::Screenshot { model, out, opts } => screenshot::run(&model, &out, &opts),
+            Command::Register { all_users } => integration::register_cli(all_users),
+            Command::Unregister { all_users } => integration::unregister_cli(all_users),
+            Command::Help => {
+                println!("{USAGE}");
+                Ok(())
+            }
         }
     });
     match result {
@@ -82,6 +100,21 @@ fn report_error(message: &str, interactive: bool) {
     }
 }
 
+/// Release builds have no console of their own. In a command-line mode,
+/// write to the console of the terminal that started the program, if any
+/// (output that is redirected to a file or pipe is left alone).
+fn attach_console() {
+    #[cfg(all(windows, not(debug_assertions)))]
+    unsafe {
+        use windows::Win32::System::Console::{
+            ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE,
+        };
+        if GetStdHandle(STD_OUTPUT_HANDLE).is_ok_and(|h| h.is_invalid()) {
+            let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+        }
+    }
+}
+
 fn parse_args() -> Result<Command, String> {
     let mut args = std::env::args_os().skip(1);
     let mut positional: Vec<PathBuf> = Vec::new();
@@ -104,6 +137,22 @@ fn parse_args() -> Result<Command, String> {
         };
         match flag.as_str() {
             "-h" | "--help" => return Ok(Command::Help),
+            "--register" | "--unregister" => {
+                let rest: Vec<_> = args.collect();
+                let all_users = match rest.as_slice() {
+                    [] => false,
+                    [a] if a == "--all-users" => true,
+                    _ => return Err(format!("{flag} takes only --all-users\n\n{USAGE}")),
+                };
+                if !positional.is_empty() || screenshot.is_some() {
+                    return Err(format!("{flag} takes only --all-users\n\n{USAGE}"));
+                }
+                return Ok(if flag == "--register" {
+                    Command::Register { all_users }
+                } else {
+                    Command::Unregister { all_users }
+                });
+            }
             "--screenshot" => screenshot = Some(PathBuf::from(value(&flag)?)),
             "--size" => {
                 let v = value(&flag)?;

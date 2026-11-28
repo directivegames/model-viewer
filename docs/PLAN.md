@@ -65,8 +65,9 @@ tests/models/         Khronos sample models with their licences
    drag-and-drop and file dialog. A headless `--screenshot` mode renders the
    same frame to a PNG for checks.
 4. **Windows shell integration** — thumbnail DLL; `ModelViewer.exe --register`
-   / `--unregister` writes per-user (HKCU) keys for the file association and
-   thumbnail handler, then notifies Explorer.
+   / `--unregister` writes per-user (HKCU) keys for the file association;
+   `--all-users` (administrator) writes them machine-wide (HKLM) together with
+   the thumbnail handler, then notifies Explorer.
 5. **macOS** — Metal build, `.app` bundle with `.glb`/`.gltf` document types,
    Finder open-file event, Quick Look thumbnail extension, ad-hoc signing.
 6. **Packaging** — Windows zip (exe + dll), macOS `.app` zip; signing notes.
@@ -78,6 +79,13 @@ lighting; more formats (OBJ, …); in-app gallery.
 
 - **Windows ships an exe and a DLL.** Explorer loads thumbnail handlers only
   from a DLL.
+- **Explorer thumbnails need one administrator step.** Explorer runs
+  thumbnail handlers in an isolated `dllhost.exe` that does not find COM
+  classes registered under HKCU (`REGDB_E_CLASSNOTREG`), and Explorer ignores
+  a per-user `DisableProcessIsolation`. Observed on Windows 11 23H2: the same
+  per-user registration works through the shell API in other processes but
+  never in Explorer. So the file association is per user, and thumbnails are
+  registered for all users (HKLM). An MSIX package could avoid this later.
 - **`.gltf` with external files.** Explorer's isolated thumbnail process passes
   only a stream, and Quick Look's sandbox may block sibling files. `.glb` always
   works; `.gltf` with external buffers or images falls back to whatever it can

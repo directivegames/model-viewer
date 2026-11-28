@@ -13,7 +13,7 @@ for the design and roadmap.
 | 1. Scaffold | done |
 | 2. Core loader + CPU thumbnail renderer + CLI | done |
 | 3. Viewer | done on Windows; type-checks for macOS but not yet run there |
-| 4. Explorer integration | not started |
+| 4. Explorer integration | file association done; thumbnail DLL done and tested through the Windows shell, not yet seen in Explorer (needs the administrator step) |
 | 5. macOS | not started |
 | 6. Packaging | not started |
 
@@ -26,9 +26,11 @@ MSVC toolchain needs the Visual Studio C++ build tools.
 cargo build --release
 ```
 
-This produces `target/release/ModelViewer.exe` (the viewer) and
-`target/release/mv-thumb.exe` (the thumbnail CLI). Release builds of the
-viewer are GUI applications: they open no console window.
+This produces `target/release/ModelViewer.exe` (the viewer),
+`target/release/ModelViewerShell.dll` (the Explorer thumbnail handler, kept
+next to the exe) and `target/release/mv-thumb.exe` (the thumbnail CLI).
+Release builds of the viewer are GUI applications: they open no console
+window (command-line modes print to the terminal that started them).
 
 ## Viewer
 
@@ -72,6 +74,49 @@ ModelViewer --screenshot out.png [--size 1280x800] [--no-ui] \
     [--shading shaded|base|normals] [--wireframe] [--yaw 35] [--pitch 20] model.glb
 ```
 
+## Explorer integration (Windows)
+
+```sh
+ModelViewer --register                # current user, no administrator rights
+ModelViewer --register --all-users    # all users, run as administrator
+ModelViewer --unregister [--all-users]
+```
+
+The same actions are in the viewer's **Details** panel under **Explorer**.
+
+- **`--register`** makes Model Viewer the program for `.glb` and `.gltf`
+  files for the current user, adds it to "Open with", and lists it in
+  Settings → Apps → Default apps.
+- **`--register --all-users`** does the same for every user and also turns on
+  **Explorer thumbnails** (`ModelViewerShell.dll`, which must stay next to the
+  exe). The panel's **Turn on thumbnails…** button runs this step and Windows
+  asks for administrator rights. Thumbnails need it because Explorer runs
+  thumbnail handlers in an isolated process that only finds handlers
+  registered for all users.
+- **`--unregister`** removes what `--register` wrote in that scope and
+  restores the values it had replaced.
+- **Double-click.** Windows does not let programs make themselves the default
+  app. If you had already chosen another program for `.glb` or `.gltf`,
+  that choice stays until you pick Model Viewer in **Default apps** (the
+  panel has a button for it) or with Open with → Choose another app →
+  Always.
+- **`.gltf` with external files.** Explorer gives the thumbnail handler only
+  the file's bytes, not its folder, so a `.gltf` whose buffers are separate
+  files gets no thumbnail. `.glb` and `.gltf` with embedded data work.
+- **Troubleshooting.** Create an empty file
+  `%LOCALAPPDATA%\ModelViewer\shell.log` and the handler logs each call
+  (process, file, result, time) from processes that may write there.
+  Explorer's isolated thumbnail process did not write to it in testing, so
+  for Explorer use the `shell_thumbnail` check below. Delete the file to stop
+  logging.
+
+To check the handler through the real shell (thumbnail cache and isolated
+process) without opening Explorer:
+
+```sh
+cargo run --release -p mv-shell-win --example shell_thumbnail -- model.glb out.png 256
+```
+
 ## Thumbnail CLI
 
 ![Thumbnails of the test models](docs/images/thumbnails.png)
@@ -94,7 +139,8 @@ Options:
 | `mv-core` | Loads glTF into a flat, render-ready scene (meshes, instances, materials, decoded textures, bounds). |
 | `mv-thumb` | CPU rasteriser that renders a scene to an RGBA image with an automatic framing camera. |
 | `mv-cli` | `mv-thumb` command: model file → PNG. |
-| `mv-viewer` | `ModelViewer` app: winit window, wgpu renderer, egui overlay, orbit camera, screenshot mode. |
+| `mv-viewer` | `ModelViewer` app: winit window, wgpu renderer, egui overlay, orbit camera, screenshot mode, `--register`. |
+| `mv-shell-win` | `ModelViewerShell.dll`: Explorer thumbnail handler (COM `IThumbnailProvider`), plus the registry code the viewer uses for `--register`. |
 
 ## Test models
 

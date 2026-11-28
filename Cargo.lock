@@ -1032,6 +1032,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mv-shell-win"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "mv-core",
+ "mv-thumb",
+ "windows",
+ "windows-core",
+]
+
+[[package]]
 name = "mv-thumb"
 version = "0.1.0"
 dependencies = [
@@ -1050,10 +1061,12 @@ dependencies = [
  "glam",
  "image",
  "mv-core",
+ "mv-shell-win",
  "naga",
  "pollster",
  "rfd",
  "wgpu",
+ "windows",
  "winit",
 ]
 

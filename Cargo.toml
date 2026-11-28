@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/mv-core", "crates/mv-thumb", "crates/mv-cli", "crates/mv-viewer"]
+members = ["crates/mv-core", "crates/mv-thumb", "crates/mv-cli", "crates/mv-viewer", "crates/mv-shell-win"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,9 +11,10 @@ rust-version = "1.95"
 lto = "thin"
 codegen-units = 1
 strip = true
-# Thumbnail handlers run inside Explorer's helper process: a panic must not
-# unwind across the COM boundary, so release builds abort instead.
-panic = "abort"
+# Keep unwinding (the default): the thumbnail DLL runs inside Explorer and
+# catches panics at its COM entry points, which `panic = "abort"` would turn
+# into a crash of Explorer.
+panic = "unwind"
 
 # Image decoding and mesh processing are painfully slow unoptimised; keep
 # dependencies fast even in debug builds.

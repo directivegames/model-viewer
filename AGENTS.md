@@ -10,8 +10,19 @@ Design and roadmap: `docs/PLAN.md`. Build and usage: `README.md`.
   OS APIs. Platform code goes in `mv-viewer`, `mv-shell-win` and
   `platform/macos/`.
 - Code that runs inside Explorer or Quick Look (the thumbnail paths) must never
-  panic across an FFI boundary: catch errors and return a failure code.
-  Release builds use `panic = "abort"`.
+  panic across an FFI boundary: catch errors and return a failure code, and
+  run parsing and rendering under `guard` (`catch_unwind`) in
+  `mv-shell-win/src/provider.rs`. This needs `panic = "unwind"`, which the
+  release profile keeps; do not switch it to `abort`.
+- Check the thumbnail DLL through the real shell with
+  `cargo run --release -p mv-shell-win --example shell_thumbnail -- <model> <out.png>`
+  (needs `ModelViewer --register --all-users`, run as administrator). An empty
+  `%LOCALAPPDATA%\ModelViewer\shell.log` turns on the handler's log (not
+  written from Explorer's isolated process; unit tests also write to it). While
+  Explorer or `dllhost.exe` has the DLL loaded, rebuilding it fails (file in
+  use); close the folder windows showing models or wait for it to unload.
+- `--register` and `--unregister` change the user's registry; `--all-users`
+  changes it for every user. Do not run them for tests without asking.
 - Keep the dependency list small; every new crate is compiled into shipped
   binaries. Prefer `default-features = false` and enable only what is used.
 - Test models in `tests/models/` keep their upstream licence files. Add new

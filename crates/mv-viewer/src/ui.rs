@@ -21,6 +21,7 @@ pub struct UiModel<'a> {
     pub loading: Option<&'a str>,
     pub error: Option<&'a str>,
     pub wireframe_supported: bool,
+    pub integration: Option<&'a Integration>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,6 +29,28 @@ pub enum UiAction {
     Open,
     Frame,
     Reset,
+    /// Explorer section buttons (Windows).
+    Register,
+    Unregister,
+    DefaultApps,
+    /// Needs administrator rights (registers for all users).
+    EnableThumbnails,
+    DisableThumbnails,
+}
+
+/// The panel's Explorer section: file association and thumbnail handler.
+pub struct Integration {
+    pub status: String,
+    pub registered: bool,
+    /// Explorer thumbnails are registered (for all users).
+    pub thumbnails: bool,
+    /// Waiting for an administrator step.
+    pub busy: bool,
+    /// Another app is the default for .glb or .gltf.
+    pub default_elsewhere: bool,
+    pub notes: Vec<String>,
+    /// Result of the last button press.
+    pub message: Option<String>,
 }
 
 pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
@@ -70,6 +93,10 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
                     ui.add_space(8.0);
                     if let Some(model) = m.model {
                         model_section(ui, model);
+                    }
+                    if let Some(integration) = m.integration {
+                        ui.add_space(8.0);
+                        integration_section(ui, integration, &mut actions);
                     }
                     ui.add_space(8.0);
                     controls_section(ui);
@@ -192,6 +219,69 @@ fn model_section(ui: &mut egui::Ui, model: &ModelSummary) {
             ui.add(egui::Label::new(w).wrap());
         }
     }
+}
+
+fn integration_section(ui: &mut egui::Ui, i: &Integration, actions: &mut Vec<UiAction>) {
+    ui.heading("Explorer");
+    ui.add(egui::Label::new(&i.status).wrap());
+    if let Some(message) = &i.message {
+        ui.add(egui::Label::new(RichText::new(message).color(Color32::LIGHT_BLUE)).wrap());
+    }
+    ui.add(
+        egui::Label::new(if i.thumbnails {
+            "Explorer thumbnails are on."
+        } else {
+            "Explorer thumbnails are off."
+        })
+        .wrap(),
+    );
+    for note in &i.notes {
+        ui.add(egui::Label::new(RichText::new(note).color(Color32::from_rgb(240, 190, 90))).wrap());
+    }
+    ui.add_enabled_ui(!i.busy, |ui| ui.horizontal_wrapped(|ui| {
+        let label = if i.registered {
+            "Register again"
+        } else {
+            "Register"
+        };
+        if ui
+            .button(label)
+            .on_hover_text(
+                "Open .glb and .gltf files with Model Viewer and show their \
+                 thumbnails in Explorer (current user only)",
+            )
+            .clicked()
+        {
+            actions.push(UiAction::Register);
+        }
+        if i.registered && ui.button("Unregister").clicked() {
+            actions.push(UiAction::Unregister);
+        }
+        let (label, hover, action) = if i.thumbnails {
+            (
+                "Turn off thumbnails…",
+                "Unregister the Explorer thumbnail handler for all users (asks for administrator rights)",
+                UiAction::DisableThumbnails,
+            )
+        } else {
+            (
+                "Turn on thumbnails…",
+                "Register the Explorer thumbnail handler for all users (asks for administrator rights)",
+                UiAction::EnableThumbnails,
+            )
+        };
+        if ui.button(label).on_hover_text(hover).clicked() {
+            actions.push(action);
+        }
+        if i.default_elsewhere
+            && ui
+                .button("Default apps…")
+                .on_hover_text("Open Settings to make Model Viewer the default app")
+                .clicked()
+        {
+            actions.push(UiAction::DefaultApps);
+        }
+    }));
 }
 
 fn controls_section(ui: &mut egui::Ui) {

@@ -4,7 +4,7 @@
 use crate::camera::OrbitCamera;
 use crate::prepare::Prepared;
 use crate::renderer::{GpuScene, Renderer, Settings};
-use crate::ui::{self, ModelSummary, UiAction, UiModel};
+use crate::ui::{self, Integration, ModelSummary, UiAction, UiModel};
 
 pub struct Viewer {
     pub renderer: Renderer,
@@ -18,6 +18,8 @@ pub struct Viewer {
     /// File name being loaded, if any.
     pub loading: Option<String>,
     pub error: Option<String>,
+    /// The panel's Explorer section (window mode on Windows).
+    pub integration: Option<Integration>,
     pub egui_ctx: egui::Context,
     egui_renderer: egui_wgpu::Renderer,
     /// The 3D viewport (the area not covered by panels), in pixels.
@@ -45,6 +47,7 @@ impl Viewer {
             ui_visible: true,
             loading: None,
             error: None,
+            integration: None,
             egui_ctx,
             egui_renderer: egui_wgpu::Renderer::new(
                 device,
@@ -129,6 +132,7 @@ impl Viewer {
                     loading: self.loading.as_deref(),
                     error: self.error.as_deref(),
                     wireframe_supported: self.renderer.wireframe_supported,
+                    integration: self.integration.as_ref(),
                 },
             );
             central = ui.available_rect_before_wrap();
@@ -151,7 +155,8 @@ impl Viewer {
             match action {
                 UiAction::Frame => self.frame_model(),
                 UiAction::Reset => self.reset_view(),
-                UiAction::Open => {}
+                // Handled by the window.
+                _ => {}
             }
         }
 

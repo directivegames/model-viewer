@@ -21,5 +21,9 @@ rfd = { version = "0.18.0", default-features = false }
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "dx12", "metal", "vulkan", "wgsl"] }
 winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 
+[target.'cfg(windows)'.dependencies]
+shell = { package = "mv-shell-win", version = "0.1.0", path = "../mv-shell-win" }
+windows = { version = "0.62", features = ["Win32_System_Console"] }
+
 [dev-dependencies]
 naga = { version = "30", features = ["wgsl-in"] }
