@@ -1,0 +1,149 @@
+//! CPU-side work done on a background thread before upload: loading the model
+//! and building texture mip chains.
+
+use std::path::{Path, PathBuf};
+
+use mv_core::{Image, LoadOptions, Scene};
+
+/// A loaded model plus mip chains for its images, ready for GPU upload.
+pub struct Prepared {
+    pub path: PathBuf,
+    pub scene: Scene,
+    /// One entry per `scene.images` entry.
+    pub mips: Vec<Option<MipChain>>,
+    pub load_ms: f64,
+}
+
+pub struct MipChain {
+    pub width: u32,
+    pub height: u32,
+    /// RGBA8 data per level, largest first.
+    pub levels: Vec<Vec<u8>>,
+}
+
+/// Loads a model file and prepares its textures.
+pub fn prepare(path: &Path) -> mv_core::Result<Prepared> {
+    let start = std::time::Instant::now();
+    let scene = mv_core::load_path(path, &LoadOptions::default())?;
+    let srgb = srgb_images(&scene);
+    let mips = scene
+        .images
+        .iter()
+        .zip(&srgb)
+        .map(|(img, &srgb)| img.as_ref().map(|img| build_mips(img, srgb)))
+        .collect();
+    Ok(Prepared {
+        path: path.to_path_buf(),
+        scene,
+        mips,
+        load_ms: start.elapsed().as_secs_f64() * 1000.0,
+    })
+}
+
+/// Which images hold sRGB colour (used as base colour or emissive textures).
+/// Their mips are averaged in linear space.
+fn srgb_images(scene: &Scene) -> Vec<bool> {
+    let mut srgb = vec![false; scene.images.len()];
+    for m in &scene.materials {
+        for r in [m.base_color_texture, m.emissive_texture]
+            .into_iter()
+            .flatten()
+        {
+            if let Some(i) = scene.textures.get(r.texture).and_then(|t| t.image)
+                && let Some(s) = srgb.get_mut(i)
+            {
+                *s = true;
+            }
+        }
+    }
+    srgb
+}
+
+fn srgb_to_linear(v: u8) -> f32 {
+    let c = v as f32 / 255.0;
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn linear_to_srgb(c: f32) -> u8 {
+    let c = c.clamp(0.0, 1.0);
+    let s = if c <= 0.003_130_8 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    };
+    (s * 255.0 + 0.5) as u8
+}
+
+/// Builds a full mip chain with a 2×2 box filter.
+pub fn build_mips(img: &Image, srgb: bool) -> MipChain {
+    let lut: [f32; 256] = std::array::from_fn(|i| {
+        if srgb {
+            srgb_to_linear(i as u8)
+        } else {
+            i as f32 / 255.0
+        }
+    });
+    let mut levels = vec![img.rgba.clone()];
+    let (mut w, mut h) = (img.width, img.height);
+    while w > 1 || h > 1 {
+        let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+        let src = levels.last().unwrap();
+        let mut dst = Vec::with_capacity((nw * nh * 4) as usize);
+        for y in 0..nh {
+            for x in 0..nw {
+                let mut sum = [0.0f32; 4];
+                let xs = [(2 * x).min(w - 1), (2 * x + 1).min(w - 1)];
+                let ys = [(2 * y).min(h - 1), (2 * y + 1).min(h - 1)];
+                for sy in ys {
+                    for sx in xs {
+                        let i = ((sy * w + sx) * 4) as usize;
+                        for c in 0..3 {
+                            sum[c] += lut[src[i + c] as usize];
+                        }
+                        sum[3] += src[i + 3] as f32;
+                    }
+                }
+                for s in &sum[..3] {
+                    let v = s / 4.0;
+                    dst.push(if srgb {
+                        linear_to_srgb(v)
+                    } else {
+                        (v * 255.0 + 0.5) as u8
+                    });
+                }
+                dst.push((sum[3] / 4.0 + 0.5) as u8);
+            }
+        }
+        levels.push(dst);
+        (w, h) = (nw, nh);
+    }
+    MipChain {
+        width: img.width,
+        height: img.height,
+        levels,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mip_chain_sizes() {
+        let img = Image {
+            name: None,
+            width: 5,
+            height: 2,
+            rgba: vec![200; 5 * 2 * 4],
+        };
+        let chain = build_mips(&img, true);
+        let sizes: Vec<usize> = chain.levels.iter().map(Vec::len).collect();
+        assert_eq!(sizes, vec![40, 8, 4]);
+        // A flat colour stays the same at every level.
+        assert!(chain.levels.iter().all(|l| l.iter().all(|&v| v == 200)));
+    }
+}

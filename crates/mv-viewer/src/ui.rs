@@ -1,0 +1,253 @@
+//! egui overlay: toolbar, model info and view settings.
+
+use egui::{Color32, RichText};
+
+use crate::renderer::{Settings, Shading};
+
+/// What the UI shows about the current model.
+#[derive(Default)]
+pub struct ModelSummary {
+    pub file_name: String,
+    pub info: mv_core::ModelInfo,
+    pub size: glam::Vec3,
+    pub warnings: Vec<String>,
+    pub load_ms: f64,
+}
+
+pub struct UiModel<'a> {
+    pub model: Option<&'a ModelSummary>,
+    pub settings: &'a mut Settings,
+    pub show_panel: &'a mut bool,
+    pub loading: Option<&'a str>,
+    pub error: Option<&'a str>,
+    pub wireframe_supported: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UiAction {
+    Open,
+    Frame,
+    Reset,
+}
+
+pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
+    let mut actions = Vec::new();
+
+    egui::Panel::top("toolbar").show(ui, |ui| {
+        ui.horizontal(|ui| {
+            if ui.button("Open…").on_hover_text("Ctrl+O").clicked() {
+                actions.push(UiAction::Open);
+            }
+            ui.separator();
+            if ui
+                .button("Frame")
+                .on_hover_text("F or double-click")
+                .clicked()
+            {
+                actions.push(UiAction::Frame);
+            }
+            if ui.button("Reset view").on_hover_text("R").clicked() {
+                actions.push(UiAction::Reset);
+            }
+            ui.separator();
+            if let Some(model) = m.model {
+                ui.label(RichText::new(&model.file_name).strong());
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.toggle_value(m.show_panel, "Details");
+            });
+        });
+    });
+
+    if *m.show_panel {
+        egui::Panel::right("details")
+            .resizable(true)
+            .default_size(270.0)
+            .size_range(220.0..=420.0)
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    view_section(ui, m.settings, m.wireframe_supported);
+                    ui.add_space(8.0);
+                    if let Some(model) = m.model {
+                        model_section(ui, model);
+                    }
+                    ui.add_space(8.0);
+                    controls_section(ui);
+                });
+            });
+    }
+
+    // Status in the middle of the viewport: loading, error or empty state.
+    let message = if let Some(name) = m.loading {
+        Some((format!("Loading {name}…"), Color32::LIGHT_GRAY))
+    } else if let Some(err) = m.error {
+        Some((err.to_string(), Color32::from_rgb(255, 120, 110)))
+    } else if m.model.is_none() {
+        Some((
+            "Drop a .glb or .gltf file here, or press Ctrl+O".to_string(),
+            Color32::GRAY,
+        ))
+    } else {
+        None
+    };
+    if let Some((text, color)) = message {
+        egui::Area::new(egui::Id::unique("status"))
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .interactable(false)
+            .show(ui.ctx(), |ui| {
+                ui.label(RichText::new(text).size(18.0).color(color));
+            });
+    }
+
+    actions
+}
+
+fn view_section(ui: &mut egui::Ui, s: &mut Settings, wireframe_supported: bool) {
+    ui.heading("View");
+    ui.horizontal(|ui| {
+        ui.selectable_value(&mut s.shading, Shading::Shaded, "Shaded")
+            .on_hover_text("1");
+        ui.selectable_value(&mut s.shading, Shading::BaseColor, "Base colour")
+            .on_hover_text("2");
+        ui.selectable_value(&mut s.shading, Shading::Normals, "Normals")
+            .on_hover_text("3");
+    });
+    ui.add_enabled(
+        s.shading == Shading::Shaded,
+        egui::Checkbox::new(&mut s.lighting, "Lighting (L)"),
+    );
+    ui.add_enabled(
+        wireframe_supported,
+        egui::Checkbox::new(&mut s.wireframe, "Wireframe (W)"),
+    )
+    .on_disabled_hover_text("This GPU does not support line rendering");
+    ui.checkbox(&mut s.grid, "Grid (G)");
+    ui.horizontal(|ui| {
+        ui.label("Background");
+        ui.color_edit_button_rgb(&mut s.background);
+    });
+}
+
+fn model_section(ui: &mut egui::Ui, model: &ModelSummary) {
+    let i = &model.info;
+    ui.heading("Model");
+    egui::Grid::new("model_info")
+        .num_columns(2)
+        .spacing([12.0, 4.0])
+        .show(ui, |ui| {
+            let mut row = |k: &str, v: String| {
+                ui.label(k);
+                ui.add(egui::Label::new(v).wrap());
+                ui.end_row();
+            };
+            row("Triangles", thousands(i.triangles));
+            row("Vertices", thousands(i.vertices));
+            row(
+                "Meshes",
+                format!("{} ({} primitives)", i.meshes, i.primitives),
+            );
+            row("Nodes", i.nodes.to_string());
+            row("Materials", i.materials.to_string());
+            row("Textures", format!("{} ({} images)", i.textures, i.images));
+            if i.animations > 0 || i.skins > 0 {
+                row(
+                    "Not shown",
+                    format!("{} animations, {} skins", i.animations, i.skins),
+                );
+            }
+            row(
+                "Size",
+                format!(
+                    "{} × {} × {}",
+                    short(model.size.x),
+                    short(model.size.y),
+                    short(model.size.z)
+                ),
+            );
+            row("Load time", format!("{:.0} ms", model.load_ms));
+            if let Some(g) = &i.generator {
+                row("Generator", g.clone());
+            }
+        });
+    if !i.extensions_used.is_empty() {
+        ui.add_space(4.0);
+        ui.label(RichText::new("Extensions").strong());
+        for e in &i.extensions_used {
+            let required = i.extensions_required.contains(e);
+            ui.label(if required {
+                format!("{e} (required)")
+            } else {
+                e.clone()
+            });
+        }
+    }
+    if !model.warnings.is_empty() {
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(format!("Warnings ({})", model.warnings.len()))
+                .strong()
+                .color(Color32::from_rgb(240, 190, 90)),
+        );
+        for w in &model.warnings {
+            ui.add(egui::Label::new(w).wrap());
+        }
+    }
+}
+
+fn controls_section(ui: &mut egui::Ui) {
+    ui.collapsing("Controls", |ui| {
+        egui::Grid::new("controls").num_columns(2).show(ui, |ui| {
+            for (k, v) in [
+                ("Left drag", "Orbit"),
+                ("Right / middle drag", "Pan"),
+                ("Wheel", "Zoom to cursor"),
+                ("Double-click, F", "Frame model"),
+                ("R", "Reset view"),
+                ("1 / 2 / 3", "Shaded / base colour / normals"),
+                ("W, G, L", "Wireframe, grid, lighting"),
+                ("Ctrl+O", "Open file"),
+            ] {
+                ui.label(k);
+                ui.label(v);
+                ui.end_row();
+            }
+        });
+    });
+}
+
+fn thousands(n: usize) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn short(v: f32) -> String {
+    if v == 0.0 {
+        "0".into()
+    } else if v.abs() >= 100.0 {
+        format!("{v:.0}")
+    } else if v.abs() >= 1.0 {
+        format!("{v:.2}")
+    } else {
+        format!("{v:.3}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_thousands() {
+        assert_eq!(thousands(0), "0");
+        assert_eq!(thousands(999), "999");
+        assert_eq!(thousands(1000), "1,000");
+        assert_eq!(thousands(1234567), "1,234,567");
+    }
+}

@@ -19,7 +19,7 @@ A desktop viewer for 3D models, starting with glTF 2.0 (`.glb`, `.gltf`).
 | Image decoding | `image` crate (PNG, JPEG only) |
 | Maths | `glam` |
 | Window | `winit` |
-| GPU | `wgpu` (D3D12/Vulkan on Windows, Metal on macOS), shaders in WGSL |
+| GPU | `wgpu` (D3D12/Vulkan on Windows, Metal on macOS; no OpenGL backend), shaders in WGSL |
 | UI overlay | `egui` |
 | File dialog | `rfd` |
 | Windows thumbnails | `cdylib` implementing `IThumbnailProvider` with the `windows` crate |
@@ -38,7 +38,7 @@ second and behaves identically on every platform.
 crates/mv-core/       glTF → scene (meshes, materials, textures, transforms, bounds)
 crates/mv-thumb/      CPU thumbnail renderer (+ C ABI for the Quick Look shim)
 crates/mv-cli/        mv-thumb CLI: model → PNG, for testing and scripts
-crates/mv-viewer/     viewer app (phase 3)
+crates/mv-viewer/     viewer app: window, renderer, UI, screenshot mode
 crates/mv-shell-win/  Explorer thumbnail DLL + registration (phase 4)
 platform/macos/       Info.plist, Quick Look extension, bundle script (phase 5)
 xtask/                packaging commands (phase 6)
@@ -62,7 +62,8 @@ tests/models/         Khronos sample models with their licences
 2. **Core + thumbnails** — loader, CPU renderer, `mv-thumb` CLI; check PNGs of
    every sample model.
 3. **Viewer (Windows)** — wgpu renderer, camera, egui panel; open via argument,
-   drag-and-drop and file dialog.
+   drag-and-drop and file dialog. A headless `--screenshot` mode renders the
+   same frame to a PNG for checks.
 4. **Windows shell integration** — thumbnail DLL; `ModelViewer.exe --register`
    / `--unregister` writes per-user (HKCU) keys for the file association and
    thumbnail handler, then notifies Explorer.

@@ -1,0 +1,301 @@
+// Model shader: glTF metallic-roughness with one directional light and a
+// hemisphere ambient, plus debug views. Outputs linear colour to an sRGB target.
+
+struct Globals {
+    view_proj: mat4x4<f32>,
+    eye: vec4<f32>,
+    // Direction towards the light (xyz).
+    light_dir: vec4<f32>,
+    // Light colour times intensity (rgb).
+    light_color: vec4<f32>,
+    sky: vec4<f32>,
+    ground: vec4<f32>,
+    // x: 0 shaded, 1 base colour, 2 normals. y: 1 = lighting on.
+    mode: vec4<u32>,
+    // Ground grid: x height, y cell size, z half extent, w unused.
+    grid: vec4<f32>,
+    grid_color: vec4<f32>,
+    // Grid centre on the ground plane: x, z.
+    grid_center: vec4<f32>,
+};
+@group(0) @binding(0) var<uniform> g: Globals;
+
+struct Draw {
+    model: mat4x4<f32>,
+    // Inverse-transpose of the model matrix (upper 3x3 used).
+    normal: mat4x4<f32>,
+};
+@group(1) @binding(0) var<uniform> d: Draw;
+
+struct Material {
+    base_color: vec4<f32>,
+    // rgb emissive, w alpha cutoff.
+    emissive: vec4<f32>,
+    // metallic, roughness, normal scale, occlusion strength.
+    params: vec4<f32>,
+    // x alpha mode (0 opaque, 1 mask, 2 blend), y unlit.
+    flags: vec4<u32>,
+    // UV set for base colour, metallic-roughness, normal, occlusion.
+    uv_sets: vec4<u32>,
+    // x: UV set for emissive.
+    uv_sets2: vec4<u32>,
+    // KHR_texture_transform rows for base colour, metallic-roughness, emissive.
+    base_tf0: vec4<f32>,
+    base_tf1: vec4<f32>,
+    mr_tf0: vec4<f32>,
+    mr_tf1: vec4<f32>,
+    em_tf0: vec4<f32>,
+    em_tf1: vec4<f32>,
+};
+@group(2) @binding(0) var<uniform> m: Material;
+@group(2) @binding(1) var base_tex: texture_2d<f32>;
+@group(2) @binding(2) var mr_tex: texture_2d<f32>;
+@group(2) @binding(3) var normal_tex: texture_2d<f32>;
+@group(2) @binding(4) var occlusion_tex: texture_2d<f32>;
+@group(2) @binding(5) var emissive_tex: texture_2d<f32>;
+@group(2) @binding(6) var base_smp: sampler;
+@group(2) @binding(7) var mr_smp: sampler;
+@group(2) @binding(8) var normal_smp: sampler;
+@group(2) @binding(9) var occlusion_smp: sampler;
+@group(2) @binding(10) var emissive_smp: sampler;
+
+struct VsIn {
+    @location(0) position: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) tangent: vec4<f32>,
+    @location(3) uv0: vec2<f32>,
+    @location(4) uv1: vec2<f32>,
+    @location(5) color: vec4<f32>,
+};
+
+struct VsOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) world: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) tangent: vec4<f32>,
+    @location(3) uv0: vec2<f32>,
+    @location(4) uv1: vec2<f32>,
+    @location(5) color: vec4<f32>,
+};
+
+@vertex
+fn vs_main(v: VsIn) -> VsOut {
+    var o: VsOut;
+    let world = d.model * vec4<f32>(v.position, 1.0);
+    o.clip = g.view_proj * world;
+    o.world = world.xyz;
+    o.normal = (d.normal * vec4<f32>(v.normal, 0.0)).xyz;
+    o.tangent = vec4<f32>((d.model * vec4<f32>(v.tangent.xyz, 0.0)).xyz, v.tangent.w);
+    o.uv0 = v.uv0;
+    o.uv1 = v.uv1;
+    o.color = v.color;
+    return o;
+}
+
+fn pick_uv(uv_set: u32, v: VsOut) -> vec2<f32> {
+    return select(v.uv0, v.uv1, uv_set == 1u);
+}
+
+fn transform_uv(uv: vec2<f32>, r0: vec4<f32>, r1: vec4<f32>) -> vec2<f32> {
+    let h = vec3<f32>(uv, 1.0);
+    return vec2<f32>(dot(r0.xyz, h), dot(r1.xyz, h));
+}
+
+const PI: f32 = 3.14159265;
+
+fn d_ggx(n_h: f32, a: f32) -> f32 {
+    let a2 = a * a;
+    let f = n_h * n_h * (a2 - 1.0) + 1.0;
+    return a2 / (PI * f * f);
+}
+
+fn v_smith(n_v: f32, n_l: f32, a: f32) -> f32 {
+    let a2 = a * a;
+    let gv = n_l * sqrt(n_v * n_v * (1.0 - a2) + a2);
+    let gl = n_v * sqrt(n_l * n_l * (1.0 - a2) + a2);
+    return 0.5 / max(gv + gl, 1e-5);
+}
+
+// Khronos PBR Neutral tone mapper.
+fn tonemap(c_in: vec3<f32>) -> vec3<f32> {
+    let start = 0.8 - 0.04;
+    let desat = 0.15;
+    let x = min(c_in.r, min(c_in.g, c_in.b));
+    let offset = select(0.04, x - 6.25 * x * x, x < 0.08);
+    var c = c_in - offset;
+    let peak = max(c.r, max(c.g, c.b));
+    if (peak < start) {
+        return c;
+    }
+    let d2 = 1.0 - start;
+    let new_peak = 1.0 - d2 * d2 / (peak + d2 - start);
+    c = c * (new_peak / peak);
+    let gg = 1.0 - 1.0 / (desat * (peak - new_peak) + 1.0);
+    return mix(c, vec3<f32>(new_peak), gg);
+}
+
+struct Shaded {
+    color: vec4<f32>,
+    discard_it: bool,
+};
+
+fn shade(v: VsOut, front: bool) -> Shaded {
+    // Sample everything up front: implicit-derivative sampling must stay in
+    // uniform control flow.
+    let base_s = textureSample(base_tex, base_smp,
+        transform_uv(pick_uv(m.uv_sets.x, v), m.base_tf0, m.base_tf1));
+    let mr_s = textureSample(mr_tex, mr_smp,
+        transform_uv(pick_uv(m.uv_sets.y, v), m.mr_tf0, m.mr_tf1));
+    let normal_uv = pick_uv(m.uv_sets.z, v);
+    let normal_s = textureSample(normal_tex, normal_smp, normal_uv);
+    let occ_s = textureSample(occlusion_tex, occlusion_smp, pick_uv(m.uv_sets.w, v));
+    let em_s = textureSample(emissive_tex, emissive_smp,
+        transform_uv(pick_uv(m.uv_sets2.x, v), m.em_tf0, m.em_tf1));
+
+    // Tangent frame from screen-space derivatives, for meshes without tangents.
+    let dp1 = dpdx(v.world);
+    let dp2 = dpdy(v.world);
+    let duv1 = dpdx(normal_uv);
+    let duv2 = dpdy(normal_uv);
+
+    var out: Shaded;
+    out.discard_it = false;
+
+    var base = m.base_color * v.color * base_s;
+    let alpha_mode = m.flags.x;
+    if (alpha_mode == 0u) {
+        base.a = 1.0;
+    } else if (alpha_mode == 1u) {
+        if (base.a < m.emissive.w) {
+            out.discard_it = true;
+        }
+        base.a = 1.0;
+    }
+
+    var n = normalize(v.normal);
+    if (!front) {
+        n = -n;
+    }
+    var t: vec3<f32>;
+    var b: vec3<f32>;
+    if (v.tangent.w != 0.0) {
+        t = normalize(v.tangent.xyz - n * dot(n, v.tangent.xyz));
+        b = cross(n, t) * v.tangent.w;
+    } else {
+        let dp2perp = cross(dp2, n);
+        let dp1perp = cross(n, dp1);
+        let tt = dp2perp * duv1.x + dp1perp * duv2.x;
+        let bb = dp2perp * duv1.y + dp1perp * duv2.y;
+        let inv = inverseSqrt(max(max(dot(tt, tt), dot(bb, bb)), 1e-20));
+        t = tt * inv;
+        b = bb * inv;
+    }
+    let nm = (normal_s.xyz * 2.0 - 1.0) * vec3<f32>(m.params.z, m.params.z, 1.0);
+    let n_mapped = normalize(t * nm.x + b * nm.y + n * nm.z);
+    // Fall back to the geometric normal when the tangent frame is degenerate.
+    if (all(n_mapped == n_mapped)) {
+        n = n_mapped;
+    }
+
+    let mode = g.mode.x;
+    if (mode == 1u) {
+        out.color = vec4<f32>(base.rgb, base.a);
+        return out;
+    }
+    if (mode == 2u) {
+        out.color = vec4<f32>(n * 0.5 + 0.5, base.a);
+        return out;
+    }
+
+    let emissive = m.emissive.rgb * em_s.rgb;
+    if (m.flags.y == 1u || g.mode.y == 0u) {
+        out.color = vec4<f32>(tonemap(base.rgb + emissive), base.a);
+        return out;
+    }
+
+    let metallic = clamp(m.params.x * mr_s.b, 0.0, 1.0);
+    let roughness = clamp(m.params.y * mr_s.g, 0.04, 1.0);
+    let a = roughness * roughness;
+    let occlusion = mix(1.0, occ_s.r, m.params.w);
+
+    let view = normalize(g.eye.xyz - v.world);
+    let l = normalize(g.light_dir.xyz);
+    let h = normalize(l + view);
+    let n_v = max(dot(n, view), 1e-4);
+    let n_l = max(dot(n, l), 0.0);
+    let n_h = max(dot(n, h), 0.0);
+    let v_h = max(dot(view, h), 0.0);
+
+    let f0 = mix(vec3<f32>(0.04), base.rgb, metallic);
+    let fresnel = f0 + (1.0 - f0) * pow(1.0 - v_h, 5.0);
+    let spec = fresnel * d_ggx(n_h, a) * v_smith(n_v, n_l, a);
+    let diffuse_color = base.rgb * (1.0 - metallic);
+    let direct = ((1.0 - fresnel) * diffuse_color / PI + spec) * g.light_color.rgb * n_l;
+
+    // Ambient: hemisphere light for diffuse, and a rough environment stand-in
+    // for reflections so metals are not black.
+    let hemi = mix(g.ground.rgb, g.sky.rgb, n.y * 0.5 + 0.5);
+    let r = reflect(-view, n);
+    let env = mix(g.ground.rgb, g.sky.rgb, r.y * 0.5 + 0.5);
+    let f_amb = f0 + (max(vec3<f32>(1.0 - roughness), f0) - f0) * pow(1.0 - n_v, 5.0);
+    let ambient = (diffuse_color * hemi + f_amb * env * (1.2 - 0.6 * roughness)) * occlusion;
+
+    out.color = vec4<f32>(tonemap(direct * PI + ambient + emissive), base.a);
+    return out;
+}
+
+@fragment
+fn fs_main(v: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    let s = shade(v, front);
+    if (s.discard_it) {
+        discard;
+    }
+    return s.color;
+}
+
+@fragment
+fn fs_wire() -> @location(0) vec4<f32> {
+    return vec4<f32>(0.02, 0.02, 0.02, 1.0);
+}
+
+// ---- Ground grid ---------------------------------------------------------
+
+struct GridOut {
+    @builtin(position) clip: vec4<f32>,
+    // World x/z, and offset from the grid centre.
+    @location(0) pos: vec2<f32>,
+    @location(1) local: vec2<f32>,
+};
+
+@vertex
+fn vs_grid(@builtin(vertex_index) i: u32) -> GridOut {
+    var corners = array<vec2<f32>, 6>(
+        vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, -1.0), vec2<f32>(1.0, 1.0),
+        vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, 1.0), vec2<f32>(-1.0, 1.0),
+    );
+    let local = corners[i] * g.grid.z;
+    let p = local + g.grid_center.xy;
+    var o: GridOut;
+    o.clip = g.view_proj * vec4<f32>(p.x, g.grid.x, p.y, 1.0);
+    o.pos = p;
+    o.local = local;
+    return o;
+}
+
+@fragment
+fn fs_grid(v: GridOut) -> @location(0) vec4<f32> {
+    let cell = v.pos / g.grid.y;
+    let fw = fwidth(cell);
+    let lines = abs(fract(cell - 0.5) - 0.5) / max(fw, vec2<f32>(1e-6));
+    let minor = 1.0 - min(min(lines.x, lines.y), 1.0);
+    let major_cell = cell / 10.0;
+    let mfw = fwidth(major_cell);
+    let mlines = abs(fract(major_cell - 0.5) - 0.5) / max(mfw, vec2<f32>(1e-6));
+    let major = 1.0 - min(min(mlines.x, mlines.y), 1.0);
+    let fade = 1.0 - smoothstep(0.4, 1.0, length(v.local) / g.grid.z);
+    let a = max(minor * 0.12, major * 0.3) * fade * g.grid_color.a;
+    if (a <= 0.001) {
+        discard;
+    }
+    return vec4<f32>(g.grid_color.rgb, a);
+}

@@ -200,7 +200,7 @@ pub struct Texture {
     pub sampler: Sampler,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Wrap {
     #[default]
     Repeat,

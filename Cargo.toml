@@ -1,11 +1,11 @@
 [workspace]
 resolver = "3"
-members = ["crates/mv-core", "crates/mv-thumb", "crates/mv-cli"]
+members = ["crates/mv-core", "crates/mv-thumb", "crates/mv-cli", "crates/mv-viewer"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.95"
 
 [profile.release]
 lto = "thin"

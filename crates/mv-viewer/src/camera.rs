@@ -1,0 +1,198 @@
+//! Orbit camera: rotates around a target point, pans the target, zooms
+//! towards the cursor.
+
+use glam::{Mat4, Vec2, Vec3};
+use mv_core::Aabb;
+
+/// Vertical field of view.
+const FOV_Y: f32 = 40.0 * std::f32::consts::PI / 180.0;
+/// Starting view angles, matching the thumbnail's three-quarter view.
+const HOME_YAW: f32 = 35.0 * std::f32::consts::PI / 180.0;
+const HOME_PITCH: f32 = 20.0 * std::f32::consts::PI / 180.0;
+/// How much larger than the model the framed view is.
+const MARGIN: f32 = 1.12;
+const PITCH_LIMIT: f32 = 89.0 * std::f32::consts::PI / 180.0;
+
+#[derive(Debug, Clone, Copy)]
+pub struct OrbitCamera {
+    pub target: Vec3,
+    /// Angle around the vertical axis; 0 looks at the model's front (+Z).
+    pub yaw: f32,
+    /// Angle above the horizon.
+    pub pitch: f32,
+    pub distance: f32,
+    /// Radius of the model's bounding sphere; scales clip planes and zoom limits.
+    pub scene_radius: f32,
+}
+
+impl Default for OrbitCamera {
+    fn default() -> Self {
+        Self {
+            target: Vec3::ZERO,
+            yaw: HOME_YAW,
+            pitch: HOME_PITCH,
+            distance: 3.0,
+            scene_radius: 1.0,
+        }
+    }
+}
+
+impl OrbitCamera {
+    /// The home view of a model: three-quarter angle, whole model in view.
+    pub fn home(bounds: &Aabb, aspect: f32) -> Self {
+        let mut cam = Self {
+            scene_radius: bounds.radius().max(1e-4),
+            ..Self::default()
+        };
+        cam.frame(bounds, aspect);
+        cam
+    }
+
+    /// Keeps the angles and moves so the whole model is in view: the eight
+    /// corners of its bounding box fit the viewport with a small margin.
+    pub fn frame(&mut self, bounds: &Aabb, aspect: f32) {
+        self.target = bounds.center();
+        self.scene_radius = bounds.radius().max(1e-4);
+        let back = self.back();
+        let (right, up) = self.basis();
+        let ty = (FOV_Y * 0.5).tan() / MARGIN;
+        let tx = ty * aspect.max(1e-3);
+        let mut distance: f32 = 0.0;
+        for i in 0..8 {
+            let corner = Vec3::new(
+                if i & 1 == 0 {
+                    bounds.min.x
+                } else {
+                    bounds.max.x
+                },
+                if i & 2 == 0 {
+                    bounds.min.y
+                } else {
+                    bounds.max.y
+                },
+                if i & 4 == 0 {
+                    bounds.min.z
+                } else {
+                    bounds.max.z
+                },
+            );
+            let d = corner - self.target;
+            let fit = d.dot(back) + (d.dot(right).abs() / tx).max(d.dot(up).abs() / ty);
+            distance = distance.max(fit);
+        }
+        self.distance = if distance > 0.0 {
+            distance
+        } else {
+            mv_core::framing_distance(self.scene_radius, FOV_Y, aspect)
+        };
+    }
+
+    /// Direction from the target to the eye.
+    fn back(&self) -> Vec3 {
+        Vec3::new(
+            self.yaw.sin() * self.pitch.cos(),
+            self.pitch.sin(),
+            self.yaw.cos() * self.pitch.cos(),
+        )
+    }
+
+    pub fn eye(&self) -> Vec3 {
+        self.target + self.back() * self.distance
+    }
+
+    /// Camera right and up vectors in world space.
+    pub fn basis(&self) -> (Vec3, Vec3) {
+        let forward = -self.back();
+        let right = forward.cross(Vec3::Y).normalize_or(Vec3::X);
+        (right, right.cross(forward))
+    }
+
+    pub fn view(&self) -> Mat4 {
+        let (_, up) = self.basis();
+        glam::camera::rh::view::look_at_mat4(self.eye(), self.target, up)
+    }
+
+    pub fn proj(&self, aspect: f32) -> Mat4 {
+        let r = self.scene_radius;
+        let near = (self.distance - r * 2.0)
+            .max(self.distance * 0.002)
+            .max(r * 1e-5);
+        let far = (self.distance + r * 4.0).max(near * 10.0);
+        glam::camera::rh::proj::directx::perspective(FOV_Y, aspect.max(1e-3), near, far)
+    }
+
+    /// Rotates by a mouse drag of `delta` physical pixels.
+    pub fn orbit(&mut self, delta: Vec2) {
+        self.yaw -= delta.x * 0.008;
+        self.pitch = (self.pitch + delta.y * 0.008).clamp(-PITCH_LIMIT, PITCH_LIMIT);
+    }
+
+    /// Moves the target so the point under the cursor follows a drag of
+    /// `delta` pixels in a viewport `height` pixels tall.
+    pub fn pan(&mut self, delta: Vec2, height: f32) {
+        let (right, up) = self.basis();
+        let units_per_pixel = 2.0 * self.distance * (FOV_Y * 0.5).tan() / height.max(1.0);
+        self.target += (-right * delta.x + up * delta.y) * units_per_pixel;
+    }
+
+    /// Zooms by `steps` (positive = closer) towards the cursor at `ndc`
+    /// (−1..1, y up) in a viewport with the given aspect ratio.
+    pub fn zoom(&mut self, steps: f32, ndc: Vec2, aspect: f32) {
+        let factor = 0.85_f32.powf(steps);
+        let min = self.scene_radius * 1e-3;
+        let max = self.scene_radius * 100.0;
+        let new_distance = (self.distance * factor).clamp(min, max);
+        let factor = new_distance / self.distance;
+        // Point under the cursor on the plane through the target facing the camera.
+        let (right, up) = self.basis();
+        let half_h = (FOV_Y * 0.5).tan() * self.distance;
+        let under_cursor = self.target + right * ndc.x * half_h * aspect + up * ndc.y * half_h;
+        self.target = under_cursor + (self.target - under_cursor) * factor;
+        self.distance = new_distance;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn unit_box() -> Aabb {
+        Aabb {
+            min: Vec3::splat(-1.0),
+            max: Vec3::splat(1.0),
+        }
+    }
+
+    #[test]
+    fn home_view_contains_the_model() {
+        let cam = OrbitCamera::home(&unit_box(), 1.5);
+        let vp = cam.proj(1.5) * cam.view();
+        for i in 0..8 {
+            let c = Vec3::new(
+                if i & 1 == 0 { -1.0 } else { 1.0 },
+                if i & 2 == 0 { -1.0 } else { 1.0 },
+                if i & 4 == 0 { -1.0 } else { 1.0 },
+            );
+            let p = vp.project_point3(c);
+            assert!(p.x.abs() <= 1.0 && p.y.abs() <= 1.0, "{c} -> {p}");
+            assert!((0.0..=1.0).contains(&p.z), "{c} depth {}", p.z);
+        }
+    }
+
+    #[test]
+    fn zoom_at_centre_keeps_target() {
+        let mut cam = OrbitCamera::home(&unit_box(), 1.0);
+        let before = cam.target;
+        let d = cam.distance;
+        cam.zoom(1.0, Vec2::ZERO, 1.0);
+        assert!(cam.target.distance(before) < 1e-5);
+        assert!(cam.distance < d);
+    }
+
+    #[test]
+    fn pitch_is_clamped() {
+        let mut cam = OrbitCamera::default();
+        cam.orbit(Vec2::new(0.0, 1e6));
+        assert!(cam.pitch <= PITCH_LIMIT);
+    }
+}
