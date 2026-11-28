@@ -23,6 +23,13 @@ Design and roadmap: `docs/PLAN.md`. Build and usage: `README.md`.
   use); close the folder windows showing models or wait for it to unload.
 - `--register` and `--unregister` change the user's registry; `--all-users`
   changes it for every user. Do not run them for tests without asking.
+- Building needs a C/C++ compiler: `mv-basisu` compiles the vendored Basis
+  Universal transcoder and zstd (`crates/mv-basisu/vendor/`, unmodified; see
+  its `NOTICE.md`) and `meshopt` compiles meshoptimizer. No libclang/bindgen.
+- To check loader coverage on a folder of models, run
+  `cargo run --release -p mv-core --example survey -- <folder>...`; it groups
+  load errors and warnings. Supported extensions are listed in
+  `crates/mv-core/src/extensions.rs` (keep it and the README table in step).
 - Keep the dependency list small; every new crate is compiled into shipped
   binaries. Prefer `default-features = false` and enable only what is used.
 - Test models in `tests/models/` keep their upstream licence files. Add new

@@ -123,6 +123,13 @@ pub struct Material {
     pub double_sided: bool,
     /// `KHR_materials_unlit`.
     pub unlit: bool,
+    /// Reflectance at normal incidence for the dielectric (non-metal) part:
+    /// 0.04 by default, from `KHR_materials_ior` and `KHR_materials_specular`
+    /// (factors only) or `KHR_materials_pbrSpecularGlossiness`.
+    pub specular_f0: Vec3,
+    /// `KHR_materials_transmission` factor. Drawn as alpha blending, an
+    /// approximation of real transmission.
+    pub transmission: f32,
 }
 
 /// The glTF default material, used by primitives without one.
@@ -143,6 +150,8 @@ pub static DEFAULT_MATERIAL: Material = Material {
     alpha_cutoff: 0.5,
     double_sided: false,
     unlit: false,
+    specular_f0: Vec3::splat(0.04),
+    transmission: 0.0,
 };
 
 impl Default for Material {

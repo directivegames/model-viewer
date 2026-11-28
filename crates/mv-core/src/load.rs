@@ -1,9 +1,14 @@
 use std::path::Path;
 
-use glam::{Mat4, Vec2, Vec3, Vec4};
-use gltf::mesh::Mode;
+use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
+use gltf::json::Value;
+use gltf::json::validation::{Error as Invalid, Validate};
+use gltf::mesh::{Mode, Semantic};
 use gltf::texture::{MagFilter, WrappingMode};
 
+use crate::data::Data;
+use crate::draco;
+use crate::extensions::{Support, support};
 use crate::scene::*;
 use crate::{Error, Result, uri};
 
@@ -26,6 +31,10 @@ pub struct LoadOptions {
     pub images: ImageSelection,
 }
 
+/// Texture extensions that name an alternative image, in order of preference.
+/// `EXT_texture_avif` is not decoded, so its textures fall back to `source`.
+const TEXTURE_SOURCES: [&str; 2] = ["KHR_texture_basisu", "EXT_texture_webp"];
+
 /// Loads a `.glb` or `.gltf` file. External buffers and images are resolved
 /// relative to the file's folder.
 pub fn load_path(path: &Path, options: &LoadOptions) -> Result<Scene> {
@@ -36,16 +45,18 @@ pub fn load_path(path: &Path, options: &LoadOptions) -> Result<Scene> {
 /// Loads a `.glb` or `.gltf` file from memory. `base_dir` is the folder used to
 /// resolve external URIs; with `None`, only embedded data can be used.
 pub fn load_slice(bytes: &[u8], base_dir: Option<&Path>, options: &LoadOptions) -> Result<Scene> {
-    let gltf::Gltf { document, blob } = gltf::Gltf::from_slice(bytes)?;
-    let mut warnings = Vec::new();
+    let (document, blob, mut warnings) = parse(bytes)?;
 
     let buffers = load_buffers(&document, blob, base_dir, &mut warnings);
+    let data = Data::new(&document, &buffers, &mut warnings);
     let materials: Vec<Material> = document.materials().map(convert_material).collect();
     let wanted = wanted_images(&document, options.images);
-    let images = load_images(&document, &buffers, base_dir, &wanted, &mut warnings);
-    let textures = document.textures().map(convert_texture).collect();
+    let images = load_images(&document, &data, base_dir, &wanted, &mut warnings);
+    let textures = document
+        .textures()
+        .map(|t| convert_texture(&document, t))
+        .collect();
 
-    let get_buffer = |b: gltf::Buffer| buffers.get(b.index()).and_then(|d| d.as_deref());
     let mut skipped_modes = 0usize;
     let meshes: Vec<Mesh> = document
         .meshes()
@@ -54,7 +65,7 @@ pub fn load_slice(bytes: &[u8], base_dir: Option<&Path>, options: &LoadOptions) 
             primitives: mesh
                 .primitives()
                 .filter_map(|p| {
-                    let prim = convert_primitive(&p, &get_buffer);
+                    let prim = convert_primitive(&p, &data, &mut warnings);
                     if prim.is_none() && !is_triangles(p.mode()) {
                         skipped_modes += 1;
                     }
@@ -69,7 +80,7 @@ pub fn load_slice(bytes: &[u8], base_dir: Option<&Path>, options: &LoadOptions) 
         )));
     }
 
-    let instances = flatten_nodes(&document);
+    let instances = flatten_nodes(&document, &data);
 
     let mut bounds = Aabb::EMPTY;
     let mut info = ModelInfo {
@@ -111,6 +122,83 @@ pub fn load_slice(bytes: &[u8], base_dir: Option<&Path>, options: &LoadOptions) 
     })
 }
 
+/// Parses the container and validates the JSON, tolerating what the `gltf`
+/// crate does not know: required extensions (supported ones are handled
+/// here, unknown ones become a warning), textures whose only image comes
+/// from an extension, and accessors without a buffer view (valid glTF: their
+/// values are zeros, possibly replaced by sparse data).
+fn parse(bytes: &[u8]) -> Result<(gltf::Document, Option<Vec<u8>>, Vec<Warning>)> {
+    let gltf::Gltf { document, blob } = gltf::Gltf::from_slice_without_validation(bytes)?;
+    let root = document.as_json();
+    let mut fatal = Vec::new();
+    root.validate(root, gltf::json::Path::new, &mut |path, error| {
+        let path = path();
+        let s = path.as_str();
+        let tolerated = match error {
+            Invalid::Unsupported => s.starts_with("extensionsRequired"),
+            Invalid::Missing if s.starts_with("accessors[") && s.ends_with("].bufferView") => true,
+            // An image given only by a texture extension (KTX2, WebP, AVIF).
+            _ => texture_source_path(s)
+                .and_then(|i| root.textures.get(i))
+                .and_then(|t| t.extensions.as_ref())
+                .is_some_and(|e| e.others.values().any(|v| v.get("source").is_some())),
+        };
+        if !tolerated {
+            fatal.push((path, error));
+        }
+    });
+    if !fatal.is_empty() {
+        return Err(Error::Gltf(gltf::Error::Validation(fatal)));
+    }
+    let mut warnings: Vec<Warning> = document
+        .extensions_required()
+        .filter(|e| support(e) == Support::Unknown)
+        .map(|e| {
+            Warning(format!(
+                "requires the unsupported extension {e}; the model may look wrong"
+            ))
+        })
+        .collect();
+    let undecodable = (0..root.textures.len())
+        .filter(|&i| texture_image(&document, i).is_none())
+        .count();
+    if undecodable > 0 {
+        warnings.push(Warning(format!(
+            "{undecodable} texture(s) have no image in a supported format (AVIF is not supported) and are not shown"
+        )));
+    }
+    Ok((document, blob, warnings))
+}
+
+/// `textures[3].source` → 3.
+fn texture_source_path(path: &str) -> Option<usize> {
+    path.strip_prefix("textures[")?
+        .strip_suffix("].source")?
+        .parse()
+        .ok()
+}
+
+/// The image a texture extension names, if it is one we decode.
+fn extension_source(texture: &gltf::json::Texture, images: usize) -> Option<usize> {
+    let others = &texture.extensions.as_ref()?.others;
+    TEXTURE_SOURCES.iter().find_map(|name| {
+        let i = others.get(*name)?.get("source")?.as_u64()? as usize;
+        (i < images).then_some(i)
+    })
+}
+
+/// The image a texture shows: an extension's image if it has one we
+/// decode, else its plain `source`.
+fn texture_image(document: &gltf::Document, texture: usize) -> Option<usize> {
+    let root = document.as_json();
+    let json = root.textures.get(texture)?;
+    let images = root.images.len();
+    extension_source(json, images).or_else(|| {
+        let i = json.source.value();
+        (i < images).then_some(i)
+    })
+}
+
 fn load_buffers(
     document: &gltf::Document,
     mut blob: Option<Vec<u8>>,
@@ -120,10 +208,18 @@ fn load_buffers(
     document
         .buffers()
         .map(|buffer| {
+            // A meshopt fallback buffer has no data of its own; the
+            // compressed buffer views are decoded instead.
+            let fallback = ["EXT_meshopt_compression", "KHR_meshopt_compression"]
+                .iter()
+                .filter_map(|n| buffer.extension_value(n))
+                .any(|e| e.get("fallback").and_then(Value::as_bool) == Some(true));
             let data = match buffer.source() {
+                gltf::buffer::Source::Bin if fallback && blob.is_none() => return None,
                 gltf::buffer::Source::Bin => blob
                     .take()
                     .ok_or_else(|| "GLB binary chunk is missing".to_string()),
+                gltf::buffer::Source::Uri(_) if fallback => return None,
                 gltf::buffer::Source::Uri(u) => uri::read(u, base_dir),
             };
             match data {
@@ -160,9 +256,13 @@ fn wanted_images(document: &gltf::Document, selection: ImageSelection) -> Vec<bo
                     pbr.base_color_texture(),
                     pbr.metallic_roughness_texture(),
                     m.emissive_texture(),
+                    m.pbr_specular_glossiness()
+                        .and_then(|s| s.diffuse_texture()),
                 ];
-                for t in used.into_iter().flatten().map(|info| info.texture()) {
-                    wanted[t.source().index()] = true;
+                for info in used.into_iter().flatten() {
+                    if let Some(i) = texture_image(document, info.texture().index()) {
+                        wanted[i] = true;
+                    }
                 }
             }
             wanted
@@ -172,7 +272,7 @@ fn wanted_images(document: &gltf::Document, selection: ImageSelection) -> Vec<bo
 
 fn load_images(
     document: &gltf::Document,
-    buffers: &[Option<Vec<u8>>],
+    data: &Data,
     base_dir: Option<&Path>,
     wanted: &[bool],
     warnings: &mut Vec<Warning>,
@@ -185,29 +285,21 @@ fn load_images(
             }
             let encoded: std::result::Result<std::borrow::Cow<[u8]>, String> = match image.source()
             {
-                gltf::image::Source::View { view, .. } => buffers
-                    .get(view.buffer().index())
-                    .and_then(|b| b.as_deref())
-                    .and_then(|b| b.get(view.offset()..view.offset() + view.length()))
+                gltf::image::Source::View { view, .. } => data
+                    .view(view.index())
                     .map(std::borrow::Cow::Borrowed)
                     .ok_or_else(|| "its buffer view is missing".to_string()),
                 gltf::image::Source::Uri { uri: u, .. } => {
                     uri::read(u, base_dir).map(std::borrow::Cow::Owned)
                 }
             };
-            let decoded = encoded.and_then(|bytes| {
-                image::load_from_memory(&bytes).map_err(|e| format!("cannot decode: {e}"))
-            });
-            match decoded {
-                Ok(img) => {
-                    let rgba = img.into_rgba8();
-                    Some(Image {
-                        name: image.name().map(str::to_owned),
-                        width: rgba.width(),
-                        height: rgba.height(),
-                        rgba: rgba.into_raw(),
-                    })
-                }
+            match encoded.and_then(|bytes| decode_image(&bytes)) {
+                Ok((width, height, rgba)) => Some(Image {
+                    name: image.name().map(str::to_owned),
+                    width,
+                    height,
+                    rgba,
+                }),
                 Err(e) => {
                     let label = image.name().map_or(String::new(), |n| format!(" `{n}`"));
                     warnings.push(Warning(format!("image {}{label}: {e}", image.index())));
@@ -218,7 +310,19 @@ fn load_images(
         .collect()
 }
 
-fn convert_texture(texture: gltf::Texture) -> Texture {
+/// Decodes PNG, JPEG, WebP or KTX2 (Basis Universal) to RGBA8.
+fn decode_image(bytes: &[u8]) -> std::result::Result<(u32, u32, Vec<u8>), String> {
+    if mv_basisu::is_ktx2(bytes) {
+        let img = mv_basisu::decode(bytes).map_err(|e| e.to_string())?;
+        return Ok((img.width, img.height, img.pixels));
+    }
+    let img = image::load_from_memory(bytes)
+        .map_err(|e| format!("cannot decode: {e}"))?
+        .into_rgba8();
+    Ok((img.width(), img.height(), img.into_raw()))
+}
+
+fn convert_texture(document: &gltf::Document, texture: gltf::Texture) -> Texture {
     let s = texture.sampler();
     let wrap = |w: WrappingMode| match w {
         WrappingMode::ClampToEdge => Wrap::ClampToEdge,
@@ -226,7 +330,7 @@ fn convert_texture(texture: gltf::Texture) -> Texture {
         WrappingMode::Repeat => Wrap::Repeat,
     };
     Texture {
-        image: Some(texture.source().index()),
+        image: texture_image(document, texture.index()),
         sampler: Sampler {
             wrap_u: wrap(s.wrap_s()),
             wrap_v: wrap(s.wrap_t()),
@@ -252,7 +356,7 @@ fn convert_material(m: gltf::Material) -> Material {
     let pbr = m.pbr_metallic_roughness();
     let normal = m.normal_texture();
     let occlusion = m.occlusion_texture();
-    Material {
+    let mut out = Material {
         name: m.name().map(str::to_owned),
         base_color: Vec4::from(pbr.base_color_factor()),
         base_color_texture: pbr.base_color_texture().map(tex_ref),
@@ -281,7 +385,38 @@ fn convert_material(m: gltf::Material) -> Material {
         alpha_cutoff: m.alpha_cutoff().unwrap_or(0.5),
         double_sided: m.double_sided(),
         unlit: m.unlit(),
+        specular_f0: Vec3::splat(0.04),
+        transmission: 0.0,
+    };
+
+    // KHR_materials_ior and KHR_materials_specular: dielectric reflectance.
+    if let Some(ior) = m.ior().filter(|i| *i >= 1.0) {
+        let r = (ior - 1.0) / (ior + 1.0);
+        out.specular_f0 = Vec3::splat(r * r);
     }
+    if let Some(s) = m.specular() {
+        out.specular_f0 = (out.specular_f0 * Vec3::from(s.specular_color_factor())).min(Vec3::ONE)
+            * s.specular_factor();
+    }
+    // KHR_materials_pbrSpecularGlossiness, converted to a dielectric with the
+    // given specular colour.
+    if let Some(sg) = m.pbr_specular_glossiness() {
+        out.base_color = Vec4::from(sg.diffuse_factor());
+        out.base_color_texture = sg.diffuse_texture().map(tex_ref);
+        out.metallic = 0.0;
+        out.roughness = 1.0 - sg.glossiness_factor();
+        out.metallic_roughness_texture = None;
+        out.specular_f0 = Vec3::from(sg.specular_factor());
+    }
+    // KHR_materials_transmission: see-through, approximated with blending.
+    if let Some(t) = m.transmission() {
+        out.transmission = t.transmission_factor().clamp(0.0, 1.0);
+        if out.transmission > 0.0 {
+            out.alpha_mode = AlphaMode::Blend;
+            out.base_color.w *= 1.0 - 0.8 * out.transmission;
+        }
+    }
+    out
 }
 
 fn is_triangles(mode: Mode) -> bool {
@@ -291,20 +426,74 @@ fn is_triangles(mode: Mode) -> bool {
     )
 }
 
-fn convert_primitive<'a, 's, F>(p: &'a gltf::Primitive, get_buffer: &F) -> Option<Primitive>
-where
-    F: Clone + Fn(gltf::Buffer<'a>) -> Option<&'s [u8]>,
-{
+/// Vertex data of one primitive before cleanup.
+struct Attributes {
+    positions: Vec<Vec3>,
+    normals: Option<Vec<Vec3>>,
+    tangents: Option<Vec<Vec4>>,
+    uv0: Option<Vec<Vec2>>,
+    uv1: Option<Vec<Vec2>>,
+    colors: Option<Vec<Vec4>>,
+    indices: Option<Vec<u32>>,
+}
+
+fn from_accessors(p: &gltf::Primitive, data: &Data) -> Option<Attributes> {
+    let get = |s: Semantic| p.get(&s);
+    Some(Attributes {
+        positions: data.vec3(&get(Semantic::Positions)?)?,
+        normals: get(Semantic::Normals).and_then(|a| data.vec3(&a)),
+        tangents: get(Semantic::Tangents).and_then(|a| data.vec4(&a)),
+        uv0: get(Semantic::TexCoords(0)).and_then(|a| data.vec2(&a)),
+        uv1: get(Semantic::TexCoords(1)).and_then(|a| data.vec2(&a)),
+        colors: get(Semantic::Colors(0)).and_then(|a| data.colors(&a)),
+        indices: match p.indices() {
+            Some(a) => Some(data.indices(&a)?),
+            None => None,
+        },
+    })
+}
+
+fn from_draco(d: &draco::Decoded) -> Option<Attributes> {
+    fn rows<T>(d: &draco::Decoded, name: &str, n: usize, f: fn(&[f32]) -> T) -> Option<Vec<T>> {
+        d.get(name)
+            .filter(|(_, c)| *c == n)
+            .map(|(v, _)| v.chunks_exact(n).map(f).collect())
+    }
+    let colors = rows(d, "COLOR_0", 4, Vec4::from_slice)
+        .or_else(|| rows(d, "COLOR_0", 3, |c| Vec3::from_slice(c).extend(1.0)));
+    Some(Attributes {
+        positions: rows(d, "POSITION", 3, Vec3::from_slice)?,
+        normals: rows(d, "NORMAL", 3, Vec3::from_slice),
+        tangents: rows(d, "TANGENT", 4, Vec4::from_slice),
+        uv0: rows(d, "TEXCOORD_0", 2, Vec2::from_slice),
+        uv1: rows(d, "TEXCOORD_1", 2, Vec2::from_slice),
+        colors,
+        indices: Some(d.indices.clone()),
+    })
+}
+
+fn convert_primitive(
+    p: &gltf::Primitive,
+    data: &Data,
+    warnings: &mut Vec<Warning>,
+) -> Option<Primitive> {
     if !is_triangles(p.mode()) {
         return None;
     }
-    let reader = p.reader(get_buffer.clone());
-    let positions: Vec<Vec3> = reader.read_positions()?.map(Vec3::from).collect();
-    let n = positions.len() as u32;
-    let raw_indices: Vec<u32> = match reader.read_indices() {
-        Some(i) => i.into_u32().collect(),
-        None => (0..n).collect(),
-    };
+    let attributes = match p.extension_value(draco::EXTENSION) {
+        Some(ext) => match draco::decode(p, ext, data) {
+            Ok(decoded) => from_draco(&decoded),
+            Err(e) => {
+                warnings.push(Warning(format!("Draco primitive: {e}")));
+                // Uncompressed fallback data, if the file has any.
+                from_accessors(p, data)
+            }
+        },
+        None => from_accessors(p, data),
+    }?;
+
+    let n = attributes.positions.len() as u32;
+    let raw_indices = attributes.indices.unwrap_or_else(|| (0..n).collect());
     let mut indices = to_triangle_list(p.mode(), &raw_indices);
     // Drop triangles that point past the vertex data instead of panicking later.
     if indices.iter().any(|&i| i >= n) {
@@ -322,23 +511,12 @@ where
     }
 
     let mut prim = Primitive {
-        normals: reader
-            .read_normals()
-            .map(|it| it.map(Vec3::from).collect())
-            .unwrap_or_default(),
-        tangents: reader
-            .read_tangents()
-            .map(|it| it.map(Vec4::from).collect()),
-        uv0: reader
-            .read_tex_coords(0)
-            .map(|it| it.into_f32().map(Vec2::from).collect()),
-        uv1: reader
-            .read_tex_coords(1)
-            .map(|it| it.into_f32().map(Vec2::from).collect()),
-        colors: reader
-            .read_colors(0)
-            .map(|it| it.into_rgba_f32().map(Vec4::from).collect()),
-        positions,
+        normals: attributes.normals.unwrap_or_default(),
+        tangents: attributes.tangents,
+        uv0: attributes.uv0,
+        uv1: attributes.uv1,
+        colors: attributes.colors,
+        positions: attributes.positions,
         indices,
         material: p.material().index(),
         bounds: Aabb::EMPTY,
@@ -422,8 +600,9 @@ fn compute_flat_normals(p: &mut Primitive) {
 }
 
 /// Walks the default scene (or the first scene, or every root node when the
-/// file has no scenes) and returns one instance per mesh-bearing node.
-fn flatten_nodes(document: &gltf::Document) -> Vec<Instance> {
+/// file has no scenes) and returns one instance per mesh-bearing node, or one
+/// per `EXT_mesh_gpu_instancing` instance.
+fn flatten_nodes(document: &gltf::Document, data: &Data) -> Vec<Instance> {
     let roots: Vec<gltf::Node> = match document
         .default_scene()
         .or_else(|| document.scenes().next())
@@ -441,27 +620,82 @@ fn flatten_nodes(document: &gltf::Document) -> Vec<Instance> {
     };
     let mut out = Vec::new();
     for root in roots {
-        visit(&root, Mat4::IDENTITY, 0, &mut out);
+        visit(document, data, &root, Mat4::IDENTITY, 0, &mut out);
     }
     out
 }
 
-fn visit(node: &gltf::Node, parent: Mat4, depth: usize, out: &mut Vec<Instance>) {
+fn visit(
+    document: &gltf::Document,
+    data: &Data,
+    node: &gltf::Node,
+    parent: Mat4,
+    depth: usize,
+    out: &mut Vec<Instance>,
+) {
     // Valid glTF node graphs are trees; the limit protects against cycles.
     if depth > 1024 {
         return;
     }
     let world = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
     if let Some(mesh) = node.mesh() {
-        out.push(Instance {
+        let instance = |world| Instance {
             mesh: mesh.index(),
             node_name: node.name().map(str::to_owned),
             world,
-        });
+        };
+        match node
+            .extension_value("EXT_mesh_gpu_instancing")
+            .and_then(|e| gpu_instances(document, data, e))
+        {
+            Some(list) => out.extend(list.into_iter().map(|m| instance(world * m))),
+            None => out.push(instance(world)),
+        }
     }
     for child in node.children() {
-        visit(&child, world, depth + 1, out);
+        visit(document, data, &child, world, depth + 1, out);
     }
+}
+
+/// The local transforms of `EXT_mesh_gpu_instancing`.
+fn gpu_instances(document: &gltf::Document, data: &Data, ext: &Value) -> Option<Vec<Mat4>> {
+    let attributes = ext.get("attributes")?;
+    let accessor = |name: &str| {
+        let i = attributes.get(name)?.as_u64()? as usize;
+        document.accessors().nth(i)
+    };
+    let t = accessor("TRANSLATION").and_then(|a| data.vec3(&a));
+    let r = accessor("ROTATION").and_then(|a| data.vec4(&a));
+    let s = accessor("SCALE").and_then(|a| data.vec3(&a));
+    let count = [
+        t.as_ref().map(Vec::len),
+        r.as_ref().map(Vec::len),
+        s.as_ref().map(Vec::len),
+    ]
+    .into_iter()
+    .flatten()
+    .max()?;
+    Some(
+        (0..count)
+            .map(|i| {
+                let tr = t
+                    .as_ref()
+                    .and_then(|v| v.get(i))
+                    .copied()
+                    .unwrap_or(Vec3::ZERO);
+                let rot = r
+                    .as_ref()
+                    .and_then(|v| v.get(i))
+                    .map_or(Quat::IDENTITY, |q| Quat::from_vec4(*q).normalize());
+                let sc = s
+                    .as_ref()
+                    .and_then(|v| v.get(i))
+                    .copied()
+                    .unwrap_or(Vec3::ONE);
+                Mat4::from_scale_rotation_translation(sc, rot, tr)
+            })
+            .collect(),
+    )
 }
 
 #[cfg(test)]
@@ -482,5 +716,12 @@ mod tests {
             to_triangle_list(Mode::Triangles, &[0, 1, 2, 3]),
             vec![0, 1, 2]
         );
+    }
+
+    #[test]
+    fn texture_source_paths() {
+        assert_eq!(texture_source_path("textures[3].source"), Some(3));
+        assert_eq!(texture_source_path("textures[3].sampler"), None);
+        assert_eq!(texture_source_path("images[0].uri"), None);
     }
 }

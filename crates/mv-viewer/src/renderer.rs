@@ -94,6 +94,8 @@ struct MaterialUniform {
     base_tf: [[f32; 4]; 2],
     mr_tf: [[f32; 4]; 2],
     em_tf: [[f32; 4]; 2],
+    /// Dielectric reflectance at normal incidence (rgb).
+    specular_f0: [f32; 4],
 }
 
 /// Pipeline variants: blending, culling and winding differ per draw.
@@ -870,6 +872,7 @@ fn material_uniform(m: &Material) -> MaterialUniform {
         base_tf: transform_rows(&m.base_color_texture),
         mr_tf: transform_rows(&m.metallic_roughness_texture),
         em_tf: transform_rows(&m.emissive_texture),
+        specular_f0: m.specular_f0.extend(0.0).into(),
     }
 }
 

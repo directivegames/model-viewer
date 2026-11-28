@@ -46,6 +46,9 @@ struct Material {
     mr_tf1: vec4<f32>,
     em_tf0: vec4<f32>,
     em_tf1: vec4<f32>,
+    // rgb: dielectric reflectance at normal incidence (KHR_materials_ior /
+    // specular / pbrSpecularGlossiness; 0.04 by default).
+    specular_f0: vec4<f32>,
 };
 @group(2) @binding(0) var<uniform> m: Material;
 @group(2) @binding(1) var base_tex: texture_2d<f32>;
@@ -226,7 +229,7 @@ fn shade(v: VsOut, front: bool) -> Shaded {
     let n_h = max(dot(n, h), 0.0);
     let v_h = max(dot(view, h), 0.0);
 
-    let f0 = mix(vec3<f32>(0.04), base.rgb, metallic);
+    let f0 = mix(m.specular_f0.rgb, base.rgb, metallic);
     let fresnel = f0 + (1.0 - f0) * pow(1.0 - v_h, 5.0);
     let spec = fresnel * d_ggx(n_h, a) * v_smith(n_v, n_l, a);
     let diffuse_color = base.rgb * (1.0 - metallic);

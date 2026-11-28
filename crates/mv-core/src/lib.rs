@@ -7,8 +7,15 @@
 //! Loading is tolerant: a texture that cannot be decoded or an external file
 //! that cannot be read is skipped with a [`Warning`] instead of failing the
 //! whole model, so thumbnails can still show the geometry.
+//!
+//! Supported extensions are listed in [`extensions::EXTENSIONS`]: Draco and
+//! meshopt compression, mesh quantization, GPU instancing, KTX2 (Basis
+//! Universal) and WebP textures, and the common material extensions.
 
+mod data;
+mod draco;
 mod error;
+pub mod extensions;
 mod load;
 mod scene;
 mod uri;

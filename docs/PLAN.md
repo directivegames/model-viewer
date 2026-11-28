@@ -16,7 +16,8 @@ A desktop viewer for 3D models, starting with glTF 2.0 (`.glb`, `.gltf`).
 |---|---|
 | Language | Rust (cargo workspace) |
 | glTF parsing | `gltf` crate |
-| Image decoding | `image` crate (PNG, JPEG only) |
+| Image decoding | `image` crate (PNG, JPEG, WebP); KTX2 via the Basis Universal transcoder (`mv-basisu`) |
+| Mesh compression | `draco-core` (Draco), `meshopt` (meshoptimizer) |
 | Maths | `glam` |
 | Window | `winit` |
 | GPU | `wgpu` (D3D12/Vulkan on Windows, Metal on macOS; no OpenGL backend), shaders in WGSL |
@@ -72,8 +73,8 @@ tests/models/         Khronos sample models with their licences
    Finder open-file event, Quick Look thumbnail extension, ad-hoc signing.
 6. **Packaging** — Windows zip (exe + dll), macOS `.app` zip; signing notes.
 
-Later: animation, skinning, morph targets; Draco/meshopt; KTX2; image-based
-lighting; more formats (OBJ, …); in-app gallery.
+Later: AVIF textures; image-based lighting; clearcoat and sheen; more formats
+(OBJ, …); in-app gallery.
 
 ## Risks and limits
 

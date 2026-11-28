@@ -1,0 +1,9 @@
+[package]
+name = "mv-basisu"
+description = "KTX2 / Basis Universal texture decoding to RGBA8, using the official Basis Universal transcoder"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[build-dependencies]
+cc = "1.2"

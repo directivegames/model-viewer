@@ -19,8 +19,10 @@ for the design and roadmap.
 
 ## Build
 
-Requires a Rust toolchain (see `rust-version` in `Cargo.toml`). On Windows the
-MSVC toolchain needs the Visual Studio C++ build tools.
+Requires a Rust toolchain (see `rust-version` in `Cargo.toml`) and a C/C++
+compiler: the Visual Studio C++ build tools on Windows, the Xcode command
+line tools on macOS (the Basis Universal transcoder and meshoptimizer are
+compiled from source).
 
 ```sh
 cargo build --release
@@ -58,11 +60,32 @@ counts, the model's size, load time, generator, glTF extensions and any
 loading warnings, plus the view settings (including the background colour).
 
 Rendering: metallic-roughness PBR with base colour, metallic-roughness,
-normal, occlusion and emissive textures, `KHR_texture_transform`,
-`KHR_materials_unlit`, vertex colours, alpha mask and blend (sorted), double-
-sided materials, 4× MSAA and mipmapped, anisotropic texture filtering. The
-GPU backend is Direct3D 12 or Vulkan on Windows and Metal on macOS.
-Animations and skins are counted but not played yet.
+normal, occlusion and emissive textures, vertex colours, alpha mask and blend
+(sorted), double-sided materials, 4× MSAA and mipmapped, anisotropic texture
+filtering. The GPU backend is Direct3D 12 or Vulkan on Windows and Metal on
+macOS. Animations and skins are counted but not played yet.
+
+### glTF extensions
+
+| Extension | Support |
+|---|---|
+| `KHR_draco_mesh_compression` | yes (pure-Rust `draco-core` decoder) |
+| `EXT_meshopt_compression`, `KHR_meshopt_compression` | yes (meshoptimizer), all filters |
+| `KHR_mesh_quantization` | yes |
+| `EXT_mesh_gpu_instancing` | yes |
+| `KHR_texture_basisu` | yes: KTX2 with ETC1S or UASTC, zstd (Basis Universal transcoder); not HDR |
+| `EXT_texture_webp` | yes |
+| `EXT_texture_avif` | no: the plain image is used if the file has one, else the texture is left out |
+| `KHR_texture_transform` | yes |
+| `KHR_materials_unlit`, `_emissive_strength`, `_ior` | yes |
+| `KHR_materials_specular` | factors (textures ignored) |
+| `KHR_materials_pbrSpecularGlossiness` | converted to metallic-roughness |
+| `KHR_materials_transmission` | drawn as transparency |
+| `KHR_materials_volume`, `_clearcoat`, `_sheen`, `_iridescence`, `_anisotropy`, `_dispersion`, `_diffuse_transmission`, `_variants`, `KHR_lights_punctual` | loaded, no visible effect |
+
+An unknown extension in `extensionsRequired` no longer stops a model from
+loading; it is reported as a warning. The list lives in
+`crates/mv-core/src/extensions.rs`.
 
 ### Screenshot mode
 
@@ -140,6 +163,7 @@ Options:
 | `mv-thumb` | CPU rasteriser that renders a scene to an RGBA image with an automatic framing camera. |
 | `mv-cli` | `mv-thumb` command: model file → PNG. |
 | `mv-viewer` | `ModelViewer` app: winit window, wgpu renderer, egui overlay, orbit camera, screenshot mode, `--register`. |
+| `mv-basisu` | KTX2 / Basis Universal decoding: the official transcoder (vendored C++, see `crates/mv-basisu/vendor/NOTICE.md`) behind a small C shim. |
 | `mv-shell-win` | `ModelViewerShell.dll`: Explorer thumbnail handler (COM `IThumbnailProvider`), plus the registry code the viewer uses for `--register`. |
 
 ## Test models

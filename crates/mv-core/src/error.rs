@@ -7,8 +7,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub enum Error {
     /// The file could not be read.
     Io(std::io::Error),
-    /// The data is not valid glTF (bad JSON, bad GLB container, failed validation,
-    /// or an unsupported entry in `extensionsRequired`).
+    /// The data is not valid glTF (bad JSON, bad GLB container or failed
+    /// validation).
     Gltf(gltf::Error),
     /// The model loaded but contains no triangles to show.
     Empty,
