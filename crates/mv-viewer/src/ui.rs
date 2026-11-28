@@ -12,6 +12,8 @@ pub struct ModelSummary {
     pub size: glam::Vec3,
     pub warnings: Vec<String>,
     pub load_ms: f64,
+    /// Animation names and durations in seconds.
+    pub animations: Vec<(String, f32)>,
 }
 
 pub struct UiModel<'a> {
@@ -24,6 +26,7 @@ pub struct UiModel<'a> {
     pub integration: Option<&'a Integration>,
     /// The stats overlay, when it is on and a model is shown.
     pub stats: Option<&'a StatsView>,
+    pub anim: &'a mut crate::viewer::AnimState,
 }
 
 /// What the stats overlay shows.
@@ -103,6 +106,10 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
                     view_section(ui, m.settings, m.wireframe_supported);
                     ui.add_space(8.0);
                     if let Some(model) = m.model {
+                        if !model.animations.is_empty() {
+                            animation_section(ui, model, m.anim);
+                            ui.add_space(8.0);
+                        }
                         model_section(ui, model);
                     }
                     if let Some(integration) = m.integration {
@@ -208,6 +215,54 @@ fn view_section(ui: &mut egui::Ui, s: &mut Settings, wireframe_supported: bool) 
     });
 }
 
+fn animation_section(ui: &mut egui::Ui, model: &ModelSummary, a: &mut crate::viewer::AnimState) {
+    ui.heading("Animation");
+    let label = |i: Option<usize>| match i {
+        Some(i) => model.animations[i].0.clone(),
+        None => "Rest pose".to_string(),
+    };
+    let before = a.current;
+    egui::ComboBox::from_id_salt("animation")
+        .selected_text(label(a.current))
+        .width(ui.available_width() - 8.0)
+        .show_ui(ui, |ui| {
+            ui.selectable_value(&mut a.current, None, label(None));
+            for i in 0..model.animations.len() {
+                ui.selectable_value(&mut a.current, Some(i), label(Some(i)));
+            }
+        });
+    if a.current != before {
+        a.time = 0.0;
+        a.dirty = true;
+        a.playing = a.current.is_some();
+    }
+    let Some(current) = a.current else { return };
+    let duration = model.animations[current].1.max(0.0);
+    ui.horizontal(|ui| {
+        let text = if a.playing { "Pause" } else { "Play" };
+        if ui.button(text).on_hover_text("Space").clicked() {
+            a.playing = !a.playing;
+        }
+        ui.label(format!("{:.2} / {:.2} s", a.time, duration));
+    });
+    let full = ui.available_width();
+    ui.spacing_mut().slider_width = full - 8.0;
+    if ui
+        .add(egui::Slider::new(&mut a.time, 0.0..=duration.max(0.001)).show_value(false))
+        .changed()
+    {
+        a.dirty = true;
+    }
+    // Room for the value box and the label.
+    ui.spacing_mut().slider_width = (full - 110.0).max(60.0);
+    ui.add(
+        egui::Slider::new(&mut a.speed, 0.1..=4.0)
+            .logarithmic(true)
+            .text("speed")
+            .fixed_decimals(2),
+    );
+}
+
 fn model_section(ui: &mut egui::Ui, model: &ModelSummary) {
     let i = &model.info;
     ui.heading("Model");
@@ -231,7 +286,7 @@ fn model_section(ui: &mut egui::Ui, model: &ModelSummary) {
             row("Textures", format!("{} ({} images)", i.textures, i.images));
             if i.animations > 0 || i.skins > 0 {
                 row(
-                    "Not shown",
+                    "Animation",
                     format!("{} animations, {} skins", i.animations, i.skins),
                 );
             }
@@ -361,6 +416,7 @@ fn controls_section(ui: &mut egui::Ui) {
                 ("1 / 2 / 3", "Shaded / base colour / normals"),
                 ("W, G, L", "Wireframe, grid, lighting"),
                 ("S", "Stats overlay"),
+                ("Space", "Play / pause animation"),
                 ("Ctrl+O", "Open file"),
             ] {
                 ui.label(k);

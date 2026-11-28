@@ -65,7 +65,8 @@ pub fn load_options() -> LoadOptions {
 
 /// Loads a model file and renders its thumbnail.
 pub fn render_file(path: &Path, options: &ThumbOptions) -> mv_core::Result<RgbaImage> {
-    let scene = mv_core::load_path(path, &load_options())?;
+    let mut scene = mv_core::load_path(path, &load_options())?;
+    mv_core::anim::bake_rest_pose(&mut scene);
     Ok(render(&scene, options))
 }
 
@@ -76,11 +77,13 @@ pub fn render_bytes(
     base_dir: Option<&Path>,
     options: &ThumbOptions,
 ) -> mv_core::Result<RgbaImage> {
-    let scene = mv_core::load_slice(bytes, base_dir, &load_options())?;
+    let mut scene = mv_core::load_slice(bytes, base_dir, &load_options())?;
+    mv_core::anim::bake_rest_pose(&mut scene);
     Ok(render(&scene, options))
 }
 
-/// Renders a loaded scene.
+/// Renders a loaded scene. Skinned or morphed geometry is drawn as stored;
+/// call [`mv_core::anim::bake_rest_pose`] first to show the rest pose.
 pub fn render(scene: &Scene, options: &ThumbOptions) -> RgbaImage {
     let size = options.size.clamp(1, 4096);
     let ss = options.supersample.clamp(1, 4);

@@ -5,12 +5,44 @@ use crate::camera::OrbitCamera;
 use crate::prepare::Prepared;
 use std::time::{Duration, Instant};
 
+use mv_core::anim::Pose;
+
 use crate::renderer::{FrameStats, GpuScene, Renderer, Settings};
 use crate::stats::FrameTimer;
 use crate::ui::{self, Integration, ModelSummary, StatsView, UiAction, UiModel};
 
+/// Animation playback.
+#[derive(Debug, Clone)]
+pub struct AnimState {
+    /// The animation shown; `None` shows the rest pose.
+    pub current: Option<usize>,
+    pub playing: bool,
+    /// Seconds into the current animation.
+    pub time: f32,
+    /// Playback speed factor.
+    pub speed: f32,
+    /// The pose must be recomputed (time or animation changed).
+    pub dirty: bool,
+}
+
+impl Default for AnimState {
+    fn default() -> Self {
+        Self {
+            current: None,
+            playing: false,
+            time: 0.0,
+            speed: 1.0,
+            dirty: true,
+        }
+    }
+}
+
 pub struct Viewer {
     pub renderer: Renderer,
+    /// The loaded model's CPU data (without images), for animation.
+    pub model: Option<mv_core::Scene>,
+    pub anim: AnimState,
+    last_frame: Option<Instant>,
     pub scene: Option<GpuScene>,
     pub summary: Option<ModelSummary>,
     pub camera: OrbitCamera,
@@ -39,6 +71,8 @@ pub struct FrameOutput {
     pub platform_output: egui::PlatformOutput,
     /// When egui wants the next frame (zero = immediately).
     pub repaint_delay: std::time::Duration,
+    /// An animation is playing: draw the next frame right away.
+    pub animating: bool,
 }
 
 impl Viewer {
@@ -47,6 +81,9 @@ impl Viewer {
         egui_ctx.set_theme(egui::Theme::Dark);
         Self {
             renderer: Renderer::new(device, queue, format),
+            model: None,
+            anim: AnimState::default(),
+            last_frame: None,
             scene: None,
             summary: None,
             camera: OrbitCamera::default(),
@@ -97,10 +134,65 @@ impl Viewer {
                 .map(|w| w.0.clone())
                 .collect(),
             load_ms: prepared.load_ms,
+            animations: prepared
+                .scene
+                .animations
+                .iter()
+                .enumerate()
+                .map(|(i, a)| {
+                    let name = a.name.clone().filter(|n| !n.is_empty());
+                    (
+                        name.unwrap_or_else(|| format!("Animation {}", i + 1)),
+                        a.duration,
+                    )
+                })
+                .collect(),
         });
         self.scene = Some(scene);
+        // Play the first animation, if any, like most viewers do.
+        self.anim = AnimState {
+            current: (!prepared.scene.animations.is_empty()).then_some(0),
+            playing: !prepared.scene.animations.is_empty(),
+            ..AnimState::default()
+        };
+        let mut model = prepared.scene;
+        model.images = Vec::new();
+        self.model = Some(model);
         self.loading = None;
         self.error = None;
+    }
+
+    /// Moves playback forward by the time since the last frame and uploads
+    /// the pose when it changed.
+    fn advance_animation(&mut self, queue: &wgpu::Queue) {
+        let now = Instant::now();
+        let dt = self
+            .last_frame
+            .map_or(0.0, |t| (now - t).as_secs_f32().min(0.1));
+        self.last_frame = Some(now);
+        let (Some(model), Some(gpu)) = (&self.model, &mut self.scene) else {
+            return;
+        };
+        let a = &mut self.anim;
+        let duration = a
+            .current
+            .and_then(|i| model.animations.get(i))
+            .map_or(0.0, |x| x.duration);
+        if a.playing && a.current.is_some() {
+            a.time += dt * a.speed;
+            if duration > 0.0 {
+                a.time = a.time.rem_euclid(duration);
+            }
+            a.dirty = true;
+        }
+        if a.dirty {
+            a.dirty = false;
+            let pose = match a.current {
+                Some(i) => Pose::at(model, i, a.time),
+                None => Pose::rest(model),
+            };
+            gpu.update(queue, model, &pose);
+        }
     }
 
     pub fn frame_model(&mut self) {
@@ -161,6 +253,7 @@ impl Viewer {
                     wireframe_supported: self.renderer.wireframe_supported,
                     integration: self.integration.as_ref(),
                     stats: stats.as_ref(),
+                    anim: &mut self.anim,
                 },
             );
             central = ui.available_rect_before_wrap();
@@ -199,6 +292,7 @@ impl Viewer {
             pixels_per_point: ppp,
         };
 
+        self.advance_animation(queue);
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("frame"),
         });
@@ -252,6 +346,7 @@ impl Viewer {
             actions,
             platform_output: full.platform_output,
             repaint_delay,
+            animating: self.model.is_some() && self.anim.playing && self.anim.current.is_some(),
         }
     }
 }

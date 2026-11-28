@@ -236,6 +236,9 @@ impl ApplicationHandler<UserEvent> for App {
                         _ => return,
                     },
                     Key::Named(NamedKey::Home) => v.reset_view(),
+                    Key::Named(NamedKey::Space) if v.anim.current.is_some() => {
+                        v.anim.playing = !v.anim.playing;
+                    }
                     _ => return,
                 }
                 state.window.request_redraw();
@@ -403,7 +406,7 @@ impl State {
         // egui asks for a repaint now or after a delay (e.g. the stats
         // overlay switching to idle). A delayed one goes through a timer
         // thread that posts `UserEvent::Repaint`.
-        if out.repaint_delay.is_zero() {
+        if out.repaint_delay.is_zero() || out.animating {
             self.window.request_redraw();
         } else if out.repaint_delay < Duration::from_secs(60) {
             let _ = self.repaint_timer.send(Instant::now() + out.repaint_delay);

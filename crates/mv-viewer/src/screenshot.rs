@@ -17,6 +17,11 @@ pub struct ShotOptions {
     /// Camera angles in degrees; `None` keeps the home view.
     pub yaw: Option<f32>,
     pub pitch: Option<f32>,
+    /// The animation to pose (`Some(None)`: the rest pose); `None` keeps
+    /// the viewer's default (the first animation).
+    pub animation: Option<Option<usize>>,
+    /// Seconds into the animation.
+    pub time: f32,
 }
 
 impl Default for ShotOptions {
@@ -29,6 +34,8 @@ impl Default for ShotOptions {
             wireframe: false,
             yaw: None,
             pitch: None,
+            animation: None,
+            time: 0.0,
         }
     }
 }
@@ -75,6 +82,18 @@ pub fn run(model: &Path, out: &Path, opts: &ShotOptions) -> Result<(), String> {
         eprintln!("warning: {w}");
     }
     viewer.set_model(device, queue, prepared);
+    // A still frame: no playback, the requested moment.
+    if let Some(a) = opts.animation {
+        viewer.anim.current = a.filter(|&i| {
+            viewer
+                .model
+                .as_ref()
+                .is_some_and(|m| i < m.animations.len())
+        });
+    }
+    viewer.anim.playing = false;
+    viewer.anim.time = opts.time;
+    viewer.anim.dirty = true;
     if let Some(y) = opts.yaw {
         viewer.camera.yaw = y.to_radians();
     }

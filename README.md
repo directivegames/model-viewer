@@ -54,6 +54,7 @@ load shows its error in the window.
 | `1` / `2` / `3` | Shaded / base colour / normals |
 | `W`, `G`, `L` | Toggle wireframe, grid, lighting |
 | `S` | Toggle the stats overlay |
+| Space | Play / pause the animation |
 | Ctrl+O | Open a file |
 
 The **stats overlay** (top left, on by default) shows the frame rate and frame
@@ -69,7 +70,15 @@ Rendering: metallic-roughness PBR with base colour, metallic-roughness,
 normal, occlusion and emissive textures, vertex colours, alpha mask and blend
 (sorted), double-sided materials, 4× MSAA and mipmapped, anisotropic texture
 filtering. The GPU backend is Direct3D 12 or Vulkan on Windows and Metal on
-macOS. Animations and skins are counted but not played yet.
+macOS.
+
+**Animation**: node (translation, rotation, scale) and morph target weight
+animations with linear, step and cubic-spline keys; skinning on the GPU (linear
+blend, four joints per vertex); morph targets blended on the CPU. The first
+animation plays when a model opens; the **Animation** section picks another
+clip or the rest pose, pauses (Space), scrubs and sets the speed. Thumbnails
+show skinned and morphed models in their rest pose. A file with animations but
+no meshes (a clip for another model) is reported as such.
 
 ### glTF extensions
 
@@ -100,7 +109,8 @@ for checking rendering changes and for documentation.
 
 ```sh
 ModelViewer --screenshot out.png [--size 1280x800] [--no-ui] \
-    [--shading shaded|base|normals] [--wireframe] [--yaw 35] [--pitch 20] model.glb
+    [--shading shaded|base|normals] [--wireframe] [--yaw 35] [--pitch 20] \
+    [--animation <n|none>] [--time <s>] model.glb
 ```
 
 ## Explorer integration (Windows)

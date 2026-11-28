@@ -6,7 +6,8 @@ use std::collections::HashMap;
 
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3, Vec4};
-use mv_core::{AlphaMode, Material, Sampler, TexRef, Wrap};
+use mv_core::anim::{self, Pose};
+use mv_core::{AlphaMode, Material, Sampler, Scene, TexRef, Wrap};
 use wgpu::util::DeviceExt;
 
 use crate::camera::OrbitCamera;
@@ -68,10 +69,14 @@ struct Vertex {
     uv0: [f32; 2],
     uv1: [f32; 2],
     color: [f32; 4],
+    /// Skin weights and joint indices (zero when not skinned).
+    weights: [f32; 4],
+    joints: [u16; 4],
 }
 
-const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
-    0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x2, 4 => Float32x2, 5 => Float32x4
+const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 8] = wgpu::vertex_attr_array![
+    0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x2, 4 => Float32x2, 5 => Float32x4,
+    6 => Float32x4, 7 => Uint16x4
 ];
 
 #[repr(C)]
@@ -94,6 +99,8 @@ struct Globals {
 struct DrawUniform {
     model: [[f32; 4]; 4],
     normal: [[f32; 4]; 4],
+    /// x: 1 when skinned, y: first joint matrix of the skin.
+    skin: [u32; 4],
 }
 
 #[repr(C)]
@@ -150,10 +157,17 @@ struct GpuPrimitive {
     indices: wgpu::Buffer,
     index_count: u32,
     vertex_count: u32,
+    /// Stored vertices of a primitive with morph targets, to rebuild the
+    /// buffer from when the weights change; and the weights last applied.
+    morph_base: Option<Vec<Vertex>>,
+    morph_applied: Vec<f32>,
 }
 
 struct GpuDraw {
     primitive: usize,
+    /// Which instance and which of its mesh's primitives this draws.
+    instance: usize,
+    mesh_primitive: usize,
     material: usize,
     /// Byte offset into the draw uniform buffer.
     offset: u32,
@@ -170,6 +184,12 @@ pub struct GpuScene {
     materials: Vec<wgpu::BindGroup>,
     draws: Vec<GpuDraw>,
     draw_bg: wgpu::BindGroup,
+    draw_buf: wgpu::Buffer,
+    /// Stride of one draw's uniforms in `draw_buf`.
+    draw_stride: usize,
+    joint_buf: wgpu::Buffer,
+    /// Index of each skin's first matrix in `joint_buf`.
+    skin_bases: Vec<u32>,
     pub bounds: mv_core::Aabb,
 }
 
@@ -196,7 +216,19 @@ impl Renderer {
         });
         let draw_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("draw"),
-            entries: &[uniform_entry(0, true)],
+            entries: &[
+                uniform_entry(0, true),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
         });
         let mut material_entries = vec![uniform_entry(0, false)];
         for i in 0..5 {
@@ -511,22 +543,14 @@ impl Renderer {
         for mesh in &scene.meshes {
             let mut ids = Vec::new();
             for p in &mesh.primitives {
-                let vertices: Vec<Vertex> = (0..p.positions.len())
-                    .map(|i| Vertex {
-                        position: p.positions[i].into(),
-                        normal: p.normals[i].into(),
-                        tangent: p.tangents.as_ref().map_or([0.0; 4], |t| t[i].into()),
-                        uv0: p.uv0.as_ref().map_or([0.0; 2], |u| u[i].into()),
-                        uv1: p.uv1.as_ref().map_or([0.0; 2], |u| u[i].into()),
-                        color: p.colors.as_ref().map_or([1.0; 4], |c| c[i].into()),
-                    })
-                    .collect();
+                let vertices = vertices_of(p, None);
+                let morphs = !p.targets.is_empty();
                 ids.push(primitives.len());
                 primitives.push(GpuPrimitive {
                     vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                         label: Some("vertices"),
                         contents: bytemuck::cast_slice(&vertices),
-                        usage: wgpu::BufferUsages::VERTEX,
+                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                     }),
                     indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                         label: Some("indices"),
@@ -535,68 +559,85 @@ impl Renderer {
                     }),
                     index_count: p.indices.len() as u32,
                     vertex_count: p.positions.len() as u32,
+                    morph_base: morphs.then_some(vertices),
+                    morph_applied: Vec::new(),
                 });
             }
             prim_index.push(ids);
         }
 
-        // Draws: every primitive of every instance, with its own uniform slot.
-        let align = device.limits().min_uniform_buffer_offset_alignment.max(256) as usize;
-        let mut uniform_bytes: Vec<u8> = Vec::new();
+        // Draws: every primitive of every instance, with its own uniform
+        // slot; `update` fills the uniforms for a pose.
+        let draw_stride = device.limits().min_uniform_buffer_offset_alignment.max(256) as usize;
         let mut draws = Vec::new();
-        for inst in &scene.instances {
-            let normal = Mat4::from_mat3(glam::Mat3::from_mat4(inst.world).inverse().transpose());
-            let clockwise = inst.world.determinant() < 0.0;
+        for (ii, inst) in scene.instances.iter().enumerate() {
             for (pi, p) in scene.meshes[inst.mesh].primitives.iter().enumerate() {
-                let offset = uniform_bytes.len();
-                uniform_bytes.extend_from_slice(bytemuck::bytes_of(&DrawUniform {
-                    model: inst.world.to_cols_array_2d(),
-                    normal: normal.to_cols_array_2d(),
-                }));
-                uniform_bytes.resize(offset + align, 0);
                 let material_idx = p.material.filter(|&i| i < scene.materials.len());
                 let m = material_idx.map_or(&mv_core::DEFAULT_MATERIAL, |i| &scene.materials[i]);
                 draws.push(GpuDraw {
                     primitive: prim_index[inst.mesh][pi],
+                    instance: ii,
+                    mesh_primitive: pi,
                     material: material_idx.unwrap_or(default_material),
-                    offset: offset as u32,
+                    offset: (draws.len() * draw_stride) as u32,
                     key_blend: m.alpha_mode == AlphaMode::Blend,
                     cull: !m.double_sided,
-                    clockwise,
-                    center: inst.world.transform_point3(p.bounds.center()),
+                    clockwise: false,
+                    center: Vec3::ZERO,
                 });
             }
         }
-        if uniform_bytes.is_empty() {
-            uniform_bytes.resize(align, 0);
-        }
-        let draw_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let draw_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("draw uniforms"),
-            contents: &uniform_bytes,
-            usage: wgpu::BufferUsages::UNIFORM,
+            size: (draws.len().max(1) * draw_stride) as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut skin_bases = Vec::new();
+        let mut joint_count = 0u32;
+        for s in &scene.skins {
+            skin_bases.push(joint_count);
+            joint_count += s.joints.len() as u32;
+        }
+        let joint_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("joint matrices"),
+            size: (joint_count.max(1) as u64) * 64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
         let draw_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("draw"),
             layout: &self.draw_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: &draw_buf,
-                    offset: 0,
-                    size: wgpu::BufferSize::new(std::mem::size_of::<DrawUniform>() as u64),
-                }),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &draw_buf,
+                        offset: 0,
+                        size: wgpu::BufferSize::new(std::mem::size_of::<DrawUniform>() as u64),
+                    }),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: joint_buf.as_entire_binding(),
+                },
+            ],
         });
 
-        GpuScene {
+        let mut gpu = GpuScene {
             primitives,
             materials: material_bgs,
             draws,
             draw_bg,
+            draw_buf,
+            draw_stride,
+            joint_buf,
+            skin_bases,
             bounds: scene.bounds,
-        }
+        };
+        gpu.update(queue, scene, &Pose::rest(scene));
+        gpu
     }
-
     fn ensure_targets(&mut self, device: &wgpu::Device, size: (u32, u32)) {
         if self.targets.as_ref().is_some_and(|t| t.size == size) {
             return;
@@ -803,6 +844,102 @@ impl Renderer {
     }
 }
 
+/// Interleaved vertices of a primitive, with morphed positions, normals and
+/// tangents if given.
+fn vertices_of(p: &mv_core::Primitive, deformed: Option<&anim::Deformed>) -> Vec<Vertex> {
+    let positions = deformed.map_or(&p.positions, |d| &d.positions);
+    let normals = deformed.map_or(&p.normals, |d| &d.normals);
+    let tangents = deformed.map_or(&p.tangents, |d| &d.tangents);
+    (0..p.positions.len())
+        .map(|i| Vertex {
+            position: positions[i].into(),
+            normal: normals[i].into(),
+            tangent: tangents.as_ref().map_or([0.0; 4], |t| t[i].into()),
+            uv0: p.uv0.as_ref().map_or([0.0; 2], |u| u[i].into()),
+            uv1: p.uv1.as_ref().map_or([0.0; 2], |u| u[i].into()),
+            color: p.colors.as_ref().map_or([1.0; 4], |c| c[i].into()),
+            weights: p.weights.as_ref().map_or([0.0; 4], |w| w[i].into()),
+            joints: p.joints.as_ref().map_or([0; 4], |j| j[i]),
+        })
+        .collect()
+}
+
+impl GpuScene {
+    /// Writes the transforms, joint matrices and morphed vertices of `pose`.
+    pub fn update(&mut self, queue: &wgpu::Queue, scene: &Scene, pose: &Pose) {
+        let joints: Vec<Vec<Mat4>> = scene
+            .skins
+            .iter()
+            .map(|s| anim::joint_matrices(s, pose))
+            .collect();
+        let flat: Vec<[[f32; 4]; 4]> = joints
+            .iter()
+            .flatten()
+            .map(|m| m.to_cols_array_2d())
+            .collect();
+        if !flat.is_empty() {
+            queue.write_buffer(&self.joint_buf, 0, bytemuck::cast_slice(&flat));
+        }
+
+        let size = std::mem::size_of::<DrawUniform>();
+        let mut bytes = vec![0u8; self.draws.len().max(1) * self.draw_stride];
+        for d in &mut self.draws {
+            let inst = &scene.instances[d.instance];
+            let p = &scene.meshes[inst.mesh].primitives[d.mesh_primitive];
+            let skin = inst
+                .skin
+                .filter(|&s| s < scene.skins.len() && p.joints.is_some());
+            let world = match skin {
+                Some(_) => Mat4::IDENTITY,
+                None => pose.instance_world(inst),
+            };
+            let normal = Mat4::from_mat3(glam::Mat3::from_mat4(world).inverse().transpose());
+            let uniform = DrawUniform {
+                model: world.to_cols_array_2d(),
+                normal: normal.to_cols_array_2d(),
+                skin: [
+                    skin.is_some() as u32,
+                    skin.map_or(0, |s| self.skin_bases[s]),
+                    0,
+                    0,
+                ],
+            };
+            let at = d.offset as usize;
+            bytes[at..at + size].copy_from_slice(bytemuck::bytes_of(&uniform));
+            d.clockwise = world.determinant() < 0.0;
+            // For sorting transparent draws; a skinned draw follows its first joint.
+            let placement = match skin {
+                Some(s) => joints[s].first().copied().unwrap_or(Mat4::IDENTITY),
+                None => world,
+            };
+            d.center = placement.transform_point3(p.bounds.center());
+        }
+        queue.write_buffer(&self.draw_buf, 0, &bytes);
+
+        // Morph targets: rebuild a primitive's vertices when its weights
+        // change. A mesh shared by several nodes takes the first one's.
+        let mut done = vec![false; self.primitives.len()];
+        for d in &self.draws {
+            let gp = &mut self.primitives[d.primitive];
+            if done[d.primitive] || gp.morph_base.is_none() {
+                continue;
+            }
+            done[d.primitive] = true;
+            let inst = &scene.instances[d.instance];
+            let p = &scene.meshes[inst.mesh].primitives[d.mesh_primitive];
+            let weights = pose.morph_weights(scene, inst);
+            if gp.morph_applied == weights {
+                continue;
+            }
+            let vertices = match anim::morph(p, weights) {
+                Some(m) => vertices_of(p, Some(&m)),
+                None => gp.morph_base.clone().unwrap_or_default(),
+            };
+            queue.write_buffer(&gp.vertices, 0, bytemuck::cast_slice(&vertices));
+            gp.morph_applied = weights.to_vec();
+        }
+    }
+}
 /// Keeps a viewport inside the target and at least one pixel in size.
 fn clamp_viewport(v: [f32; 4], size: (u32, u32)) -> [f32; 4] {
     let (w, h) = (size.0.max(1) as f32, size.1.max(1) as f32);
@@ -925,6 +1062,6 @@ mod tests {
         // WGSL uniform structs are multiples of 16 bytes.
         assert_eq!(std::mem::size_of::<super::Globals>() % 16, 0);
         assert_eq!(std::mem::size_of::<super::MaterialUniform>() % 16, 0);
-        assert_eq!(std::mem::size_of::<super::DrawUniform>(), 128);
+        assert_eq!(std::mem::size_of::<super::DrawUniform>(), 144);
     }
 }

@@ -56,8 +56,10 @@ fn run() -> Result<(), String> {
     };
 
     let start = Instant::now();
-    let scene = mv_core::load_path(input, &mv_thumb::load_options())
+    let mut scene = mv_core::load_path(input, &mv_thumb::load_options())
         .map_err(|e| format!("{}: {e}", input.display()))?;
+    // Skinned and morphed models in their rest pose.
+    mv_core::anim::bake_rest_pose(&mut scene);
     let loaded = start.elapsed();
     for w in &scene.warnings {
         eprintln!("warning: {w}");

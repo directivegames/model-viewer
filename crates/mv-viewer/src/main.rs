@@ -42,7 +42,9 @@ Screenshot options:
   --shading <mode>      shaded, base or normals
   --wireframe           Draw the wireframe overlay
   --yaw <deg>           Camera angle around the model
-  --pitch <deg>         Camera angle above the horizon";
+  --pitch <deg>         Camera angle above the horizon
+  --animation <n|none>  Pose of animation n (from 0), or the rest pose
+  --time <s>            Seconds into the animation (default 0)";
 
 enum Command {
     Window(Option<PathBuf>),
@@ -176,6 +178,17 @@ fn parse_args() -> Result<Command, String> {
             }
             "--yaw" => opts.yaw = Some(parse_f32(&value(&flag)?, &flag)?),
             "--pitch" => opts.pitch = Some(parse_f32(&value(&flag)?, &flag)?),
+            "--animation" => {
+                let v = value(&flag)?;
+                opts.animation = Some(if v == "none" {
+                    None
+                } else {
+                    Some(v.parse().map_err(|_| {
+                        format!("--animation: expected a number or none, got `{v}`")
+                    })?)
+                });
+            }
+            "--time" => opts.time = parse_f32(&value(&flag)?, &flag)?,
             other => return Err(format!("unknown option {other}\n\n{USAGE}")),
         }
     }

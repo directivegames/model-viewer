@@ -24,8 +24,12 @@ struct Draw {
     model: mat4x4<f32>,
     // Inverse-transpose of the model matrix (upper 3x3 used).
     normal: mat4x4<f32>,
+    // x: 1 when skinned, y: index of the skin's first joint matrix.
+    skin: vec4<u32>,
 };
 @group(1) @binding(0) var<uniform> d: Draw;
+// Joint matrices of every skin for the current pose (joint world * inverse bind).
+@group(1) @binding(1) var<storage, read> joints: array<mat4x4<f32>>;
 
 struct Material {
     base_color: vec4<f32>,
@@ -69,6 +73,8 @@ struct VsIn {
     @location(3) uv0: vec2<f32>,
     @location(4) uv1: vec2<f32>,
     @location(5) color: vec4<f32>,
+    @location(6) weights: vec4<f32>,
+    @location(7) joint_ids: vec4<u32>,
 };
 
 struct VsOut {
@@ -84,11 +90,25 @@ struct VsOut {
 @vertex
 fn vs_main(v: VsIn) -> VsOut {
     var o: VsOut;
-    let world = d.model * vec4<f32>(v.position, 1.0);
+    // Linear blend skinning: the skin matrix replaces the model matrix
+    // (glTF ignores a skinned mesh's node transform).
+    var model = d.model;
+    var normal_m = d.normal;
+    if (d.skin.x == 1u) {
+        let total = dot(v.weights, vec4<f32>(1.0));
+        let w = select(vec4<f32>(1.0, 0.0, 0.0, 0.0), v.weights / total, total > 0.0);
+        let base = d.skin.y;
+        model = joints[base + v.joint_ids.x] * w.x + joints[base + v.joint_ids.y] * w.y
+            + joints[base + v.joint_ids.z] * w.z + joints[base + v.joint_ids.w] * w.w;
+        // Joints are rigid or uniformly scaled in practice; the model
+        // matrix itself is a good enough normal matrix.
+        normal_m = model;
+    }
+    let world = model * vec4<f32>(v.position, 1.0);
     o.clip = g.view_proj * world;
     o.world = world.xyz;
-    o.normal = (d.normal * vec4<f32>(v.normal, 0.0)).xyz;
-    o.tangent = vec4<f32>((d.model * vec4<f32>(v.tangent.xyz, 0.0)).xyz, v.tangent.w);
+    o.normal = (normal_m * vec4<f32>(v.normal, 0.0)).xyz;
+    o.tangent = vec4<f32>((model * vec4<f32>(v.tangent.xyz, 0.0)).xyz, v.tangent.w);
     o.uv0 = v.uv0;
     o.uv1 = v.uv1;
     o.color = v.color;

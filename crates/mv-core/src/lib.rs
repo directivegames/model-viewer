@@ -11,7 +11,11 @@
 //! Supported extensions are listed in [`extensions::EXTENSIONS`]: Draco and
 //! meshopt compression, mesh quantization, GPU instancing, KTX2 (Basis
 //! Universal) and WebP textures, and the common material extensions.
+//!
+//! [`anim`] samples animations into poses and morphs and skins vertices on
+//! the CPU (for thumbnails and bounds).
 
+pub mod anim;
 mod data;
 mod draco;
 mod error;

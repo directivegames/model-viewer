@@ -1,12 +1,19 @@
-use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
+use glam::{Mat3, Mat4, Quat, Vec2, Vec3, Vec4};
 
 /// A loaded model, ready to render.
 #[derive(Debug, Default)]
 pub struct Scene {
     /// Meshes in their local space. A mesh can be drawn by several instances.
     pub meshes: Vec<Mesh>,
-    /// Every placement of a mesh in the world, from the flattened node tree.
+    /// Every placement of a mesh in the world, from the flattened node tree,
+    /// with world transforms of the rest pose.
     pub instances: Vec<Instance>,
+    /// The node tree, for animation.
+    pub nodes: Vec<Node>,
+    /// Root nodes of the shown scene.
+    pub roots: Vec<usize>,
+    pub skins: Vec<Skin>,
+    pub animations: Vec<Animation>,
     pub materials: Vec<Material>,
     pub textures: Vec<Texture>,
     /// Decoded images. `None` where the image could not be loaded.
@@ -45,14 +52,16 @@ impl Scene {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Mesh {
     pub name: Option<String>,
     pub primitives: Vec<Primitive>,
+    /// Default morph target weights.
+    pub weights: Vec<f32>,
 }
 
 /// One triangle list with a single material.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Primitive {
     pub positions: Vec<Vec3>,
     /// Always present: computed as flat normals when the file has none.
@@ -64,6 +73,11 @@ pub struct Primitive {
     pub uv1: Option<Vec<Vec2>>,
     /// `COLOR_0` as linear RGBA.
     pub colors: Option<Vec<Vec4>>,
+    /// `JOINTS_0` (indices into the skin's joints) and `WEIGHTS_0`.
+    pub joints: Option<Vec<[u16; 4]>>,
+    pub weights: Option<Vec<Vec4>>,
+    /// Morph targets: per-vertex offsets.
+    pub targets: Vec<MorphTarget>,
     /// Triangle list indices (three per triangle).
     pub indices: Vec<u32>,
     pub material: Option<usize>,
@@ -89,7 +103,85 @@ impl Primitive {
 pub struct Instance {
     pub mesh: usize,
     pub node_name: Option<String>,
+    /// World transform in the rest pose (identity for a skinned instance,
+    /// whose vertices are placed by its joints).
     pub world: Mat4,
+    /// The node that places this instance.
+    pub node: usize,
+    /// Extra transform after the node's (`EXT_mesh_gpu_instancing`).
+    pub local: Mat4,
+    pub skin: Option<usize>,
+}
+
+/// Per-vertex offsets of one morph target.
+#[derive(Debug, Clone, Default)]
+pub struct MorphTarget {
+    pub positions: Option<Vec<Vec3>>,
+    pub normals: Option<Vec<Vec3>>,
+    pub tangents: Option<Vec<Vec3>>,
+}
+
+/// A node of the scene tree.
+#[derive(Debug, Clone)]
+pub struct Node {
+    pub name: Option<String>,
+    pub parent: Option<usize>,
+    pub children: Vec<usize>,
+    pub translation: Vec3,
+    pub rotation: Quat,
+    pub scale: Vec3,
+    /// Morph weights set on the node (override the mesh's).
+    pub weights: Option<Vec<f32>>,
+}
+
+impl Node {
+    pub fn local(&self) -> Mat4 {
+        Mat4::from_scale_rotation_translation(self.scale, self.rotation, self.translation)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Skin {
+    pub joints: Vec<usize>,
+    pub inverse_bind: Vec<Mat4>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Animation {
+    pub name: Option<String>,
+    pub channels: Vec<Channel>,
+    /// Length in seconds (the last keyframe time).
+    pub duration: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Property {
+    Translation,
+    Rotation,
+    Scale,
+    Weights,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Interpolation {
+    Linear,
+    Step,
+    CubicSpline,
+}
+
+/// Animates one property of one node.
+#[derive(Debug, Clone)]
+pub struct Channel {
+    pub node: usize,
+    pub property: Property,
+    pub interpolation: Interpolation,
+    /// Keyframe times in seconds, ascending.
+    pub times: Vec<f32>,
+    /// Keyframe values, `width` floats each (three per key for cubic
+    /// splines: in-tangent, value, out-tangent).
+    pub values: Vec<f32>,
+    /// Floats per value: 3, 4 (rotation) or the morph target count.
+    pub width: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

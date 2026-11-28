@@ -6,6 +6,7 @@ use gltf::json::validation::{Error as Invalid, Validate};
 use gltf::mesh::{Mode, Semantic};
 use gltf::texture::{MagFilter, WrappingMode};
 
+use crate::anim::{self, Pose};
 use crate::data::Data;
 use crate::draco;
 use crate::extensions::{Support, support};
@@ -62,6 +63,7 @@ pub fn load_slice(bytes: &[u8], base_dir: Option<&Path>, options: &LoadOptions) 
         .meshes()
         .map(|mesh| Mesh {
             name: mesh.name().map(str::to_owned),
+            weights: mesh.weights().map(<[f32]>::to_vec).unwrap_or_default(),
             primitives: mesh
                 .primitives()
                 .filter_map(|p| {
@@ -80,10 +82,16 @@ pub fn load_slice(bytes: &[u8], base_dir: Option<&Path>, options: &LoadOptions) 
         )));
     }
 
+    let (nodes, roots) = convert_nodes(&document);
     let instances = flatten_nodes(&document, &data);
+    let skins = document.skins().map(|s| convert_skin(&s, &data)).collect();
+    let animations = document
+        .animations()
+        .map(|a| convert_animation(&a, &data))
+        .collect();
 
     let mut bounds = Aabb::EMPTY;
-    let mut info = ModelInfo {
+    let info = ModelInfo {
         meshes: meshes.len(),
         primitives: meshes.iter().map(|m| m.primitives.len()).sum(),
         nodes: document.nodes().len(),
@@ -97,29 +105,50 @@ pub fn load_slice(bytes: &[u8], base_dir: Option<&Path>, options: &LoadOptions) 
         generator: document.as_json().asset.generator.clone(),
         ..Default::default()
     };
-    for inst in &instances {
-        for prim in &meshes[inst.mesh].primitives {
-            info.triangles += prim.triangle_count();
-            info.vertices += prim.positions.len();
-            for &p in &prim.positions {
-                bounds.extend(inst.world.transform_point3(p));
-            }
-        }
-    }
-    if info.triangles == 0 {
-        return Err(Error::Empty);
-    }
-
-    Ok(Scene {
+    let mut scene = Scene {
         meshes,
         instances,
+        nodes,
+        roots,
+        skins,
+        animations,
         materials,
         textures,
         images,
         bounds,
         info,
         warnings,
-    })
+    };
+    // Bounds of the rest pose: skinned and morphed vertices where they are shown.
+    let pose = Pose::rest(&scene);
+    for inst in &scene.instances {
+        for prim in &scene.meshes[inst.mesh].primitives {
+            scene.info.triangles += prim.triangle_count();
+            scene.info.vertices += prim.positions.len();
+            match anim::deform(&scene, inst, prim, &pose) {
+                Some(d) => {
+                    let world = pose.instance_world(inst);
+                    for &p in &d.positions {
+                        bounds.extend(world.transform_point3(p));
+                    }
+                }
+                None => {
+                    for &p in &prim.positions {
+                        bounds.extend(inst.world.transform_point3(p));
+                    }
+                }
+            }
+        }
+    }
+    if scene.info.triangles == 0 {
+        return Err(if scene.animations.is_empty() {
+            Error::Empty
+        } else {
+            Error::AnimationOnly
+        });
+    }
+    scene.bounds = bounds;
+    Ok(scene)
 }
 
 /// Parses the container and validates the JSON, tolerating what the `gltf`
@@ -434,7 +463,20 @@ struct Attributes {
     uv0: Option<Vec<Vec2>>,
     uv1: Option<Vec<Vec2>>,
     colors: Option<Vec<Vec4>>,
+    joints: Option<Vec<[u16; 4]>>,
+    weights: Option<Vec<Vec4>>,
+    targets: Vec<MorphTarget>,
     indices: Option<Vec<u32>>,
+}
+
+/// `JOINTS_n` values (floats of any integer accessor) as indices.
+fn joint_indices(values: &[f32]) -> Vec<[u16; 4]> {
+    values
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|c| c.map(|j| j.clamp(0.0, u16::MAX as f32) as u16))
+        .collect()
 }
 
 fn from_accessors(p: &gltf::Primitive, data: &Data) -> Option<Attributes> {
@@ -446,6 +488,19 @@ fn from_accessors(p: &gltf::Primitive, data: &Data) -> Option<Attributes> {
         uv0: get(Semantic::TexCoords(0)).and_then(|a| data.vec2(&a)),
         uv1: get(Semantic::TexCoords(1)).and_then(|a| data.vec2(&a)),
         colors: get(Semantic::Colors(0)).and_then(|a| data.colors(&a)),
+        joints: get(Semantic::Joints(0))
+            .and_then(|a| data.floats(&a))
+            .filter(|(_, n)| *n == 4)
+            .map(|(v, _)| joint_indices(&v)),
+        weights: get(Semantic::Weights(0)).and_then(|a| data.vec4(&a)),
+        targets: p
+            .morph_targets()
+            .map(|t| MorphTarget {
+                positions: t.positions().and_then(|a| data.vec3(&a)),
+                normals: t.normals().and_then(|a| data.vec3(&a)),
+                tangents: t.tangents().and_then(|a| data.vec3(&a)),
+            })
+            .collect(),
         indices: match p.indices() {
             Some(a) => Some(data.indices(&a)?),
             None => None,
@@ -468,6 +523,12 @@ fn from_draco(d: &draco::Decoded) -> Option<Attributes> {
         uv0: rows(d, "TEXCOORD_0", 2, Vec2::from_slice),
         uv1: rows(d, "TEXCOORD_1", 2, Vec2::from_slice),
         colors,
+        joints: d
+            .get("JOINTS_0")
+            .filter(|(_, c)| *c == 4)
+            .map(|(v, _)| joint_indices(v)),
+        weights: rows(d, "WEIGHTS_0", 4, Vec4::from_slice),
+        targets: Vec::new(),
         indices: Some(d.indices.clone()),
     })
 }
@@ -516,6 +577,9 @@ fn convert_primitive(
         uv0: attributes.uv0,
         uv1: attributes.uv1,
         colors: attributes.colors,
+        joints: attributes.joints,
+        weights: attributes.weights,
+        targets: attributes.targets,
         positions: attributes.positions,
         indices,
         material: p.material().index(),
@@ -568,6 +632,23 @@ fn drop_mismatched_attributes(p: &mut Primitive) {
     if p.colors.as_ref().is_some_and(|v| v.len() != n) {
         p.colors = None;
     }
+    if p.joints.as_ref().is_some_and(|v| v.len() != n)
+        || p.weights.as_ref().is_some_and(|v| v.len() != n)
+    {
+        p.joints = None;
+        p.weights = None;
+    }
+    for t in &mut p.targets {
+        if t.positions.as_ref().is_some_and(|v| v.len() != n) {
+            t.positions = None;
+        }
+        if t.normals.as_ref().is_some_and(|v| v.len() != n) {
+            t.normals = None;
+        }
+        if t.tangents.as_ref().is_some_and(|v| v.len() != n) {
+            t.tangents = None;
+        }
+    }
 }
 
 /// Expands indexed vertices so every triangle has its own three vertices.
@@ -581,6 +662,13 @@ fn unindex(p: &mut Primitive) {
     p.uv0 = p.uv0.as_deref().map(|v| expand(v, &idx));
     p.uv1 = p.uv1.as_deref().map(|v| expand(v, &idx));
     p.colors = p.colors.as_deref().map(|v| expand(v, &idx));
+    p.joints = p.joints.as_deref().map(|v| expand(v, &idx));
+    p.weights = p.weights.as_deref().map(|v| expand(v, &idx));
+    for t in &mut p.targets {
+        t.positions = t.positions.as_deref().map(|v| expand(v, &idx));
+        t.normals = t.normals.as_deref().map(|v| expand(v, &idx));
+        t.tangents = t.tangents.as_deref().map(|v| expand(v, &idx));
+    }
     p.indices = (0..idx.len() as u32).collect();
 }
 
@@ -599,15 +687,14 @@ fn compute_flat_normals(p: &mut Primitive) {
         .collect();
 }
 
-/// Walks the default scene (or the first scene, or every root node when the
-/// file has no scenes) and returns one instance per mesh-bearing node, or one
-/// per `EXT_mesh_gpu_instancing` instance.
-fn flatten_nodes(document: &gltf::Document, data: &Data) -> Vec<Instance> {
-    let roots: Vec<gltf::Node> = match document
+/// Root nodes of the shown scene: the default scene, else the first scene,
+/// else every node that is nobody's child.
+fn scene_roots(document: &gltf::Document) -> Vec<usize> {
+    match document
         .default_scene()
         .or_else(|| document.scenes().next())
     {
-        Some(scene) => scene.nodes().collect(),
+        Some(scene) => scene.nodes().map(|n| n.index()).collect(),
         None => {
             let mut is_child = vec![false; document.nodes().len()];
             for node in document.nodes() {
@@ -615,12 +702,117 @@ fn flatten_nodes(document: &gltf::Document, data: &Data) -> Vec<Instance> {
                     is_child[c.index()] = true;
                 }
             }
-            document.nodes().filter(|n| !is_child[n.index()]).collect()
+            (0..is_child.len()).filter(|&i| !is_child[i]).collect()
         }
-    };
+    }
+}
+
+/// The node tree with local transforms, for animation.
+fn convert_nodes(document: &gltf::Document) -> (Vec<Node>, Vec<usize>) {
+    let mut nodes: Vec<Node> = document
+        .nodes()
+        .map(|n| {
+            let (t, r, s) = n.transform().decomposed();
+            Node {
+                name: n.name().map(str::to_owned),
+                parent: None,
+                children: n.children().map(|c| c.index()).collect(),
+                translation: Vec3::from(t),
+                rotation: Quat::from_array(r).normalize(),
+                scale: Vec3::from(s),
+                weights: n.weights().map(<[f32]>::to_vec),
+            }
+        })
+        .collect();
+    for i in 0..nodes.len() {
+        for c in nodes[i].children.clone() {
+            if let Some(child) = nodes.get_mut(c) {
+                child.parent.get_or_insert(i);
+            }
+        }
+    }
+    (nodes, scene_roots(document))
+}
+
+fn convert_skin(skin: &gltf::Skin, data: &Data) -> Skin {
+    let joints: Vec<usize> = skin.joints().map(|j| j.index()).collect();
+    let mut inverse_bind: Vec<Mat4> = skin
+        .inverse_bind_matrices()
+        .and_then(|a| data.floats(&a))
+        .filter(|(_, n)| *n == 16)
+        .map(|(v, _)| {
+            v.as_chunks::<16>()
+                .0
+                .iter()
+                .map(Mat4::from_cols_array)
+                .collect()
+        })
+        .unwrap_or_default();
+    inverse_bind.resize(joints.len(), Mat4::IDENTITY);
+    Skin {
+        joints,
+        inverse_bind,
+    }
+}
+
+fn convert_animation(a: &gltf::Animation, data: &Data) -> Animation {
+    let mut channels = Vec::new();
+    for ch in a.channels() {
+        let target = ch.target();
+        let property = match target.property() {
+            gltf::animation::Property::Translation => Property::Translation,
+            gltf::animation::Property::Rotation => Property::Rotation,
+            gltf::animation::Property::Scale => Property::Scale,
+            gltf::animation::Property::MorphTargetWeights => Property::Weights,
+        };
+        let sampler = ch.sampler();
+        let interpolation = match sampler.interpolation() {
+            gltf::animation::Interpolation::Linear => Interpolation::Linear,
+            gltf::animation::Interpolation::Step => Interpolation::Step,
+            gltf::animation::Interpolation::CubicSpline => Interpolation::CubicSpline,
+        };
+        let Some((times, _)) = data.floats(&sampler.input()) else {
+            continue;
+        };
+        let Some((values, _)) = data.floats(&sampler.output()) else {
+            continue;
+        };
+        let per_key = if interpolation == Interpolation::CubicSpline {
+            3
+        } else {
+            1
+        };
+        if times.is_empty() || values.len() % (times.len() * per_key) != 0 {
+            continue;
+        }
+        channels.push(Channel {
+            node: target.node().index(),
+            property,
+            interpolation,
+            width: values.len() / (times.len() * per_key),
+            times,
+            values,
+        });
+    }
+    let duration = channels
+        .iter()
+        .filter_map(|c| c.times.last().copied())
+        .fold(0.0f32, f32::max);
+    Animation {
+        name: a.name().map(str::to_owned),
+        channels,
+        duration,
+    }
+}
+
+/// Walks the scene tree and returns one instance per mesh-bearing node, or
+/// one per `EXT_mesh_gpu_instancing` instance.
+fn flatten_nodes(document: &gltf::Document, data: &Data) -> Vec<Instance> {
     let mut out = Vec::new();
-    for root in roots {
-        visit(document, data, &root, Mat4::IDENTITY, 0, &mut out);
+    for root in scene_roots(document) {
+        if let Some(node) = document.nodes().nth(root) {
+            visit(document, data, &node, Mat4::IDENTITY, 0, &mut out);
+        }
     }
     out
 }
@@ -639,24 +831,32 @@ fn visit(
     }
     let world = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
     if let Some(mesh) = node.mesh() {
-        let instance = |world| Instance {
+        let skin = node.skin().map(|s| s.index());
+        let instance = |local: Mat4| Instance {
             mesh: mesh.index(),
             node_name: node.name().map(str::to_owned),
-            world,
+            // A skinned mesh is placed by its joints, not by its node.
+            world: if skin.is_some() {
+                Mat4::IDENTITY
+            } else {
+                world * local
+            },
+            node: node.index(),
+            local,
+            skin,
         };
         match node
             .extension_value("EXT_mesh_gpu_instancing")
             .and_then(|e| gpu_instances(document, data, e))
         {
-            Some(list) => out.extend(list.into_iter().map(|m| instance(world * m))),
-            None => out.push(instance(world)),
+            Some(list) => out.extend(list.into_iter().map(instance)),
+            None => out.push(instance(Mat4::IDENTITY)),
         }
     }
     for child in node.children() {
         visit(document, data, &child, world, depth + 1, out);
     }
 }
-
 /// The local transforms of `EXT_mesh_gpu_instancing`.
 fn gpu_instances(document: &gltf::Document, data: &Data, ext: &Value) -> Option<Vec<Mat4>> {
     let attributes = ext.get("attributes")?;
