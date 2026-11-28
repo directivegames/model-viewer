@@ -22,6 +22,17 @@ pub enum Shading {
     Normals,
 }
 
+/// What one frame drew.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct FrameStats {
+    /// Draw calls of the scene pass (model, grid, wireframe overlay).
+    pub draw_calls: u32,
+    /// Triangles and vertices of the model's draws (once, not counting the
+    /// wireframe overlay).
+    pub triangles: u64,
+    pub vertices: u64,
+}
+
 /// User-visible render settings.
 #[derive(Debug, Clone, Copy)]
 pub struct Settings {
@@ -29,6 +40,8 @@ pub struct Settings {
     pub lighting: bool,
     pub wireframe: bool,
     pub grid: bool,
+    /// Show the stats overlay (frame rate, triangles, vertices, draw calls).
+    pub stats: bool,
     /// Linear RGB.
     pub background: [f32; 3],
 }
@@ -40,6 +53,7 @@ impl Default for Settings {
             lighting: true,
             wireframe: false,
             grid: true,
+            stats: true,
             background: [0.045, 0.05, 0.06],
         }
     }
@@ -135,6 +149,7 @@ struct GpuPrimitive {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     index_count: u32,
+    vertex_count: u32,
 }
 
 struct GpuDraw {
@@ -519,6 +534,7 @@ impl Renderer {
                         usage: wgpu::BufferUsages::INDEX,
                     }),
                     index_count: p.indices.len() as u32,
+                    vertex_count: p.positions.len() as u32,
                 });
             }
             prim_index.push(ids);
@@ -626,7 +642,7 @@ impl Renderer {
         scene: Option<&GpuScene>,
         camera: &OrbitCamera,
         settings: &Settings,
-    ) {
+    ) -> FrameStats {
         self.ensure_targets(device, size);
         let viewport = clamp_viewport(viewport, size);
         let aspect = viewport[2] / viewport[3];
@@ -732,7 +748,7 @@ impl Renderer {
         pass.set_viewport(viewport[0], viewport[1], viewport[2], viewport[3], 0.0, 1.0);
 
         let Some(scene) = scene else {
-            return;
+            return FrameStats::default();
         };
         let draw_one =
             |pass: &mut wgpu::RenderPass, d: &GpuDraw, pipeline: &wgpu::RenderPipeline| {
@@ -772,6 +788,18 @@ impl Renderer {
                 draw_one(&mut pass, d, pipeline);
             }
         }
+
+        let model_draws = (order.len() + blended.len()) as u32;
+        let mut stats = FrameStats {
+            draw_calls: model_draws * (1 + wire as u32) + settings.grid as u32,
+            ..Default::default()
+        };
+        for d in order.iter().chain(blended.iter().map(|(d, _)| d)) {
+            let p = &scene.primitives[d.primitive];
+            stats.triangles += (p.index_count / 3) as u64;
+            stats.vertices += p.vertex_count as u64;
+        }
+        stats
     }
 }
 

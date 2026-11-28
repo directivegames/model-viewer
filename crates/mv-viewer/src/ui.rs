@@ -2,7 +2,7 @@
 
 use egui::{Color32, RichText};
 
-use crate::renderer::{Settings, Shading};
+use crate::renderer::{FrameStats, Settings, Shading};
 
 /// What the UI shows about the current model.
 #[derive(Default)]
@@ -22,6 +22,15 @@ pub struct UiModel<'a> {
     pub error: Option<&'a str>,
     pub wireframe_supported: bool,
     pub integration: Option<&'a Integration>,
+    /// The stats overlay, when it is on and a model is shown.
+    pub stats: Option<&'a StatsView>,
+}
+
+/// What the stats overlay shows.
+pub struct StatsView {
+    /// Frames per second and frame time in ms; `None` while idle.
+    pub rate: Option<(f32, f32)>,
+    pub frame: FrameStats,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,6 +87,8 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.toggle_value(m.show_panel, "Details");
+                ui.toggle_value(&mut m.settings.stats, "Stats")
+                    .on_hover_text("S: frame rate, triangles, vertices, draw calls");
             });
         });
     });
@@ -102,6 +113,11 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
                     controls_section(ui);
                 });
             });
+    }
+
+    if let Some(stats) = m.stats {
+        let corner = ui.available_rect_before_wrap().min + egui::vec2(10.0, 10.0);
+        stats_overlay(ui.ctx(), corner, stats);
     }
 
     // Status in the middle of the viewport: loading, error or empty state.
@@ -129,6 +145,42 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
     actions
 }
 
+fn stats_overlay(ctx: &egui::Context, corner: egui::Pos2, s: &StatsView) {
+    egui::Area::new(egui::Id::unique("stats_overlay"))
+        .fixed_pos(corner)
+        .interactable(false)
+        .show(ctx, |ui| {
+            egui::Frame::new()
+                .fill(Color32::from_black_alpha(150))
+                .corner_radius(4.0)
+                .inner_margin(egui::Margin::symmetric(8, 6))
+                .show(ui, |ui| {
+                    // Fixed widths: text that changes size every frame would
+                    // make egui re-layout and repaint the overlay forever.
+                    let rate = match s.rate {
+                        Some((fps, ms)) => format!("{fps:>4.0} fps {ms:>5.1} ms"),
+                        None => format!("{:<17}", "idle"),
+                    };
+                    let rows = [
+                        ("FPS", rate),
+                        ("Triangles", thousands(s.frame.triangles as usize)),
+                        ("Vertices", thousands(s.frame.vertices as usize)),
+                        ("Draw calls", s.frame.draw_calls.to_string()),
+                    ];
+                    egui::Grid::new("stats_rows")
+                        .num_columns(2)
+                        .spacing([12.0, 2.0])
+                        .show(ui, |ui| {
+                            for (k, v) in rows {
+                                ui.label(RichText::new(k).monospace().color(Color32::GRAY));
+                                ui.label(RichText::new(v).monospace().color(Color32::WHITE));
+                                ui.end_row();
+                            }
+                        });
+                });
+        });
+}
+
 fn view_section(ui: &mut egui::Ui, s: &mut Settings, wireframe_supported: bool) {
     ui.heading("View");
     ui.horizontal(|ui| {
@@ -149,6 +201,7 @@ fn view_section(ui: &mut egui::Ui, s: &mut Settings, wireframe_supported: bool) 
     )
     .on_disabled_hover_text("This GPU does not support line rendering");
     ui.checkbox(&mut s.grid, "Grid (G)");
+    ui.checkbox(&mut s.stats, "Stats (S)");
     ui.horizontal(|ui| {
         ui.label("Background");
         ui.color_edit_button_rgb(&mut s.background);
@@ -206,6 +259,18 @@ fn model_section(ui: &mut egui::Ui, model: &ModelSummary) {
             } else {
                 e.clone()
             });
+            // How the viewer handles it, when not fully.
+            let note = match mv_core::extensions::support(e) {
+                mv_core::extensions::Support::Unknown => Some("not supported"),
+                _ => mv_core::extensions::note(e),
+            };
+            if let Some(note) = note {
+                ui.label(
+                    RichText::new(format!("   {note}"))
+                        .small()
+                        .color(Color32::GRAY),
+                );
+            }
         }
     }
     if !model.warnings.is_empty() {
@@ -295,6 +360,7 @@ fn controls_section(ui: &mut egui::Ui) {
                 ("R", "Reset view"),
                 ("1 / 2 / 3", "Shaded / base colour / normals"),
                 ("W, G, L", "Wireframe, grid, lighting"),
+                ("S", "Stats overlay"),
                 ("Ctrl+O", "Open file"),
             ] {
                 ui.label(k);

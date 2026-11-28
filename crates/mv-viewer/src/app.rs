@@ -25,6 +25,8 @@ pub enum UserEvent {
     Loaded(PathBuf, Result<Box<Prepared>, String>),
     /// An administrator step (thumbnails on/off) finished with this message.
     Elevated(String),
+    /// A delayed repaint is due.
+    Repaint,
 }
 
 pub fn run(initial: Option<PathBuf>) -> Result<(), String> {
@@ -69,6 +71,8 @@ struct State {
     drag: Option<Drag>,
     last_click: Option<(Instant, Vec2)>,
     modifiers: ModifiersState,
+    /// Deadlines for delayed repaints; see [`repaint_timer`].
+    repaint_timer: std::sync::mpsc::Sender<Instant>,
 }
 
 impl ApplicationHandler<UserEvent> for App {
@@ -76,7 +80,7 @@ impl ApplicationHandler<UserEvent> for App {
         if self.state.is_some() {
             return;
         }
-        match State::new(event_loop) {
+        match State::new(event_loop, self.proxy.clone()) {
             Ok(state) => {
                 self.state = Some(state);
                 if let Some(path) = self.initial.take() {
@@ -114,6 +118,7 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 state.window.request_redraw();
             }
+            UserEvent::Repaint => state.window.request_redraw(),
             UserEvent::Elevated(message) => {
                 state.viewer.integration = integration::with_message(Some(message));
                 state.window.request_redraw();
@@ -124,7 +129,10 @@ impl ApplicationHandler<UserEvent> for App {
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         let Some(state) = &mut self.state else { return };
         let response = state.egui_state.on_window_event(&state.window, &event);
-        if response.repaint {
+        // egui-winit asks for a repaint on RedrawRequested itself; honouring
+        // that would redraw forever. egui's own repaint requests come back
+        // through `FrameOutput::repaint_delay` instead.
+        if response.repaint && !matches!(event, WindowEvent::RedrawRequested) {
             state.window.request_redraw();
         }
         let egui_pointer = state.viewer.egui_ctx.egui_wants_pointer_input();
@@ -221,6 +229,7 @@ impl ApplicationHandler<UserEvent> for App {
                         "w" => v.settings.wireframe = !v.settings.wireframe,
                         "g" => v.settings.grid = !v.settings.grid,
                         "l" => v.settings.lighting = !v.settings.lighting,
+                        "s" => v.settings.stats = !v.settings.stats,
                         "1" => v.settings.shading = Shading::Shaded,
                         "2" => v.settings.shading = Shading::BaseColor,
                         "3" => v.settings.shading = Shading::Normals,
@@ -282,11 +291,20 @@ impl App {
 }
 
 impl State {
-    fn new(event_loop: &ActiveEventLoop) -> Result<State, String> {
+    fn new(
+        event_loop: &ActiveEventLoop,
+        proxy: EventLoopProxy<UserEvent>,
+    ) -> Result<State, String> {
         let attrs = Window::default_attributes()
             .with_title(APP_NAME)
+            .with_window_icon(app_icon())
             .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 800.0))
             .with_min_inner_size(winit::dpi::LogicalSize::new(400.0, 300.0));
+        #[cfg(windows)]
+        let attrs = {
+            use winit::platform::windows::WindowAttributesExtWindows;
+            attrs.with_taskbar_icon(app_icon())
+        };
         let window = Arc::new(event_loop.create_window(attrs).map_err(|e| e.to_string())?);
 
         let instance = gpu::instance();
@@ -317,6 +335,7 @@ impl State {
         surface.configure(&gpu.device, &config);
 
         let mut viewer = Viewer::new(&gpu.device, &gpu.queue, format);
+        viewer.measure_fps = true;
         viewer.integration = integration::summary();
         let egui_state = egui_winit::State::new(
             viewer.egui_ctx.clone(),
@@ -338,6 +357,7 @@ impl State {
             drag: None,
             last_click: None,
             modifiers: ModifiersState::empty(),
+            repaint_timer: repaint_timer(proxy),
         })
     }
 
@@ -380,11 +400,54 @@ impl State {
         self.gpu.queue.present(frame);
         self.egui_state
             .handle_platform_output(&self.window, out.platform_output);
+        // egui asks for a repaint now or after a delay (e.g. the stats
+        // overlay switching to idle). A delayed one goes through a timer
+        // thread that posts `UserEvent::Repaint`.
         if out.repaint_delay.is_zero() {
             self.window.request_redraw();
+        } else if out.repaint_delay < Duration::from_secs(60) {
+            let _ = self.repaint_timer.send(Instant::now() + out.repaint_delay);
         }
         out.actions
     }
+}
+
+/// A thread that sends `UserEvent::Repaint` at the latest requested
+/// deadline. Each new deadline replaces the pending one.
+fn repaint_timer(proxy: EventLoopProxy<UserEvent>) -> std::sync::mpsc::Sender<Instant> {
+    use std::sync::mpsc::RecvTimeoutError;
+    let (tx, rx) = std::sync::mpsc::channel::<Instant>();
+    std::thread::spawn(move || {
+        let mut due: Option<Instant> = None;
+        loop {
+            let received = match due {
+                None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
+                Some(t) => rx.recv_timeout(t.saturating_duration_since(Instant::now())),
+            };
+            match received {
+                Ok(t) => due = Some(t),
+                Err(RecvTimeoutError::Timeout) => {
+                    due = None;
+                    if proxy.send_event(UserEvent::Repaint).is_err() {
+                        return;
+                    }
+                }
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        }
+    });
+    tx
+}
+
+/// The window icon (the exe's own icon resource is used for its file and
+/// shortcuts).
+fn app_icon() -> Option<winit::window::Icon> {
+    let png = include_bytes!("../../../assets/icon/icon-256.png");
+    let img = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+        .ok()?
+        .into_rgba8();
+    let (w, h) = img.dimensions();
+    winit::window::Icon::from_rgba(img.into_raw(), w, h).ok()
 }
 
 fn display_name(path: &std::path::Path) -> String {

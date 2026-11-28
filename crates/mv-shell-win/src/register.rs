@@ -166,6 +166,12 @@ pub fn register(scope: Scope, exe: &Path, dll: Option<&Path>) -> Result<(), Stri
         let prog = format!(r"{CLASSES}\{}", t.prog_id);
         reg.set(&prog, None, t.description)?;
         reg.set(&format!(r"{prog}\shell\open\command"), None, &command)?;
+        // The app icon until Explorer has a thumbnail.
+        reg.set(
+            &format!(r"{prog}\DefaultIcon"),
+            None,
+            &format!("\"{}\",0", exe.display()),
+        )?;
 
         let ext = format!(r"{CLASSES}\{}", t.extension);
         reg.claim(&ext, t.prog_id)?;

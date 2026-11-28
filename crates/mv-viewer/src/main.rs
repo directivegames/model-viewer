@@ -16,6 +16,7 @@ mod integration;
 mod prepare;
 mod renderer;
 mod screenshot;
+mod stats;
 mod ui;
 mod viewer;
 

@@ -53,7 +53,13 @@ load shows its error in the window.
 | `R`, Home | Reset to the home view |
 | `1` / `2` / `3` | Shaded / base colour / normals |
 | `W`, `G`, `L` | Toggle wireframe, grid, lighting |
+| `S` | Toggle the stats overlay |
 | Ctrl+O | Open a file |
+
+The **stats overlay** (top left, on by default) shows the frame rate and frame
+time, and the triangles, vertices and draw calls of the last frame. The viewer
+only draws when something changes, so the frame rate reads `idle` when
+nothing moves; it measures while you orbit or zoom.
 
 The **Details** panel shows triangle, vertex, mesh, node, material and texture
 counts, the model's size, load time, generator, glTF extensions and any

@@ -3,8 +3,11 @@
 
 use crate::camera::OrbitCamera;
 use crate::prepare::Prepared;
-use crate::renderer::{GpuScene, Renderer, Settings};
-use crate::ui::{self, Integration, ModelSummary, UiAction, UiModel};
+use std::time::{Duration, Instant};
+
+use crate::renderer::{FrameStats, GpuScene, Renderer, Settings};
+use crate::stats::FrameTimer;
+use crate::ui::{self, Integration, ModelSummary, StatsView, UiAction, UiModel};
 
 pub struct Viewer {
     pub renderer: Renderer,
@@ -24,6 +27,11 @@ pub struct Viewer {
     egui_renderer: egui_wgpu::Renderer,
     /// The 3D viewport (the area not covered by panels), in pixels.
     pub viewport: [f32; 4],
+    /// What the previous frame drew, for the stats overlay.
+    frame_stats: FrameStats,
+    /// Measures the frame rate; off in screenshot mode.
+    pub measure_fps: bool,
+    timer: FrameTimer,
 }
 
 pub struct FrameOutput {
@@ -60,6 +68,9 @@ impl Viewer {
                 },
             ),
             viewport: [0.0, 0.0, 1.0, 1.0],
+            frame_stats: FrameStats::default(),
+            measure_fps: false,
+            timer: FrameTimer::default(),
         }
     }
 
@@ -118,7 +129,23 @@ impl Viewer {
         let mut central = egui::Rect::NOTHING;
         let ctx = self.egui_ctx.clone();
         let ui_visible = self.ui_visible;
+        let now = Instant::now();
+        let stats = (self.settings.stats && self.scene.is_some()).then(|| StatsView {
+            rate: if self.measure_fps {
+                self.timer.rate(now)
+            } else {
+                None
+            },
+            frame: self.frame_stats,
+        });
+        // While frames are coming, ask for one more after activity stops, so
+        // the overlay then says the viewer is idle instead of a stale rate.
+        // (Requested inside the pass: egui drops requests made between passes.)
+        let idle_check = stats.as_ref().is_some_and(|s| s.rate.is_some());
         let mut full = ctx.run_ui(raw_input, |ui| {
+            if idle_check {
+                ui.ctx().request_repaint_after(Duration::from_millis(600));
+            }
             if !ui_visible {
                 central = ui.available_rect_before_wrap();
                 return;
@@ -133,6 +160,7 @@ impl Viewer {
                     error: self.error.as_deref(),
                     wireframe_supported: self.renderer.wireframe_supported,
                     integration: self.integration.as_ref(),
+                    stats: stats.as_ref(),
                 },
             );
             central = ui.available_rect_before_wrap();
@@ -174,7 +202,7 @@ impl Viewer {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("frame"),
         });
-        self.renderer.render(
+        self.frame_stats = self.renderer.render(
             device,
             queue,
             &mut encoder,
@@ -211,6 +239,10 @@ impl Viewer {
         }
         // Every delta has been applied above.
         full.textures_delta.clear();
+
+        if self.measure_fps {
+            self.timer.tick(Instant::now());
+        }
 
         let repaint_delay = full
             .viewport_output

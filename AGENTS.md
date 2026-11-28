@@ -30,6 +30,11 @@ Design and roadmap: `docs/PLAN.md`. Build and usage: `README.md`.
   `cargo run --release -p mv-core --example survey -- <folder>...`; it groups
   load errors and warnings. Supported extensions are listed in
   `crates/mv-core/src/extensions.rs` (keep it and the README table in step).
+- The app icon is drawn by `assets/icon/make_icon.py` (Pillow); the generated
+  `icon.png`, `icon-256.png` and `ModelViewer.ico` are committed. The exe embeds
+  the `.ico` through `crates/mv-viewer/build.rs` (winresource, rc.exe).
+- The window only redraws on input, egui requests or loading; keep it that
+  way (the stats overlay shows `idle` when nothing is drawn).
 - Keep the dependency list small; every new crate is compiled into shipped
   binaries. Prefer `default-features = false` and enable only what is used.
 - Test models in `tests/models/` keep their upstream licence files. Add new

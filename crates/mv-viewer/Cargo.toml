@@ -25,5 +25,8 @@ winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 shell = { package = "mv-shell-win", version = "0.1.0", path = "../mv-shell-win" }
 windows = { version = "0.62", features = ["Win32_System_Console"] }
 
+[build-dependencies]
+winresource = "0.1.34"
+
 [dev-dependencies]
 naga = { version = "30", features = ["wgsl-in"] }
