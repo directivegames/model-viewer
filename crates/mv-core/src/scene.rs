@@ -1,0 +1,353 @@
+use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
+
+/// A loaded model, ready to render.
+#[derive(Debug, Default)]
+pub struct Scene {
+    /// Meshes in their local space. A mesh can be drawn by several instances.
+    pub meshes: Vec<Mesh>,
+    /// Every placement of a mesh in the world, from the flattened node tree.
+    pub instances: Vec<Instance>,
+    pub materials: Vec<Material>,
+    pub textures: Vec<Texture>,
+    /// Decoded images. `None` where the image could not be loaded.
+    pub images: Vec<Option<Image>>,
+    /// World-space bounds of all instanced geometry.
+    pub bounds: Aabb,
+    pub info: ModelInfo,
+    /// Non-fatal problems found while loading.
+    pub warnings: Vec<Warning>,
+}
+
+impl Scene {
+    /// Iterates over every drawn primitive with its world transform.
+    pub fn draws(&self) -> impl Iterator<Item = (&Primitive, &Mat4)> {
+        self.instances.iter().flat_map(move |inst| {
+            self.meshes[inst.mesh]
+                .primitives
+                .iter()
+                .map(move |p| (p, &inst.world))
+        })
+    }
+
+    /// The material for a primitive, falling back to the glTF default material.
+    pub fn material(&self, primitive: &Primitive) -> &Material {
+        primitive
+            .material
+            .and_then(|i| self.materials.get(i))
+            .unwrap_or(&DEFAULT_MATERIAL)
+    }
+
+    /// The decoded image behind a texture reference, if it loaded.
+    pub fn image(&self, tex: &TexRef) -> Option<(&Image, &Sampler)> {
+        let texture = self.textures.get(tex.texture)?;
+        let image = self.images.get(texture.image?)?.as_ref()?;
+        Some((image, &texture.sampler))
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct Mesh {
+    pub name: Option<String>,
+    pub primitives: Vec<Primitive>,
+}
+
+/// One triangle list with a single material.
+#[derive(Debug, Default)]
+pub struct Primitive {
+    pub positions: Vec<Vec3>,
+    /// Always present: computed as flat normals when the file has none.
+    pub normals: Vec<Vec3>,
+    /// `TANGENT` (xyz + handedness in w), when the file provides it.
+    pub tangents: Option<Vec<Vec4>>,
+    /// `TEXCOORD_0` and `TEXCOORD_1`.
+    pub uv0: Option<Vec<Vec2>>,
+    pub uv1: Option<Vec<Vec2>>,
+    /// `COLOR_0` as linear RGBA.
+    pub colors: Option<Vec<Vec4>>,
+    /// Triangle list indices (three per triangle).
+    pub indices: Vec<u32>,
+    pub material: Option<usize>,
+    /// Local-space bounds.
+    pub bounds: Aabb,
+}
+
+impl Primitive {
+    pub fn triangle_count(&self) -> usize {
+        self.indices.len() / 3
+    }
+
+    pub fn uv(&self, set: u32) -> Option<&[Vec2]> {
+        match set {
+            0 => self.uv0.as_deref(),
+            1 => self.uv1.as_deref(),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Instance {
+    pub mesh: usize,
+    pub node_name: Option<String>,
+    pub world: Mat4,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AlphaMode {
+    #[default]
+    Opaque,
+    Mask,
+    Blend,
+}
+
+/// glTF metallic-roughness material.
+#[derive(Debug, Clone)]
+pub struct Material {
+    pub name: Option<String>,
+    pub base_color: Vec4,
+    pub base_color_texture: Option<TexRef>,
+    pub metallic: f32,
+    pub roughness: f32,
+    /// Roughness in G, metallic in B.
+    pub metallic_roughness_texture: Option<TexRef>,
+    pub normal_texture: Option<TexRef>,
+    pub normal_scale: f32,
+    /// Occlusion in R.
+    pub occlusion_texture: Option<TexRef>,
+    pub occlusion_strength: f32,
+    /// Emissive colour, already multiplied by `KHR_materials_emissive_strength`.
+    pub emissive: Vec3,
+    pub emissive_texture: Option<TexRef>,
+    pub alpha_mode: AlphaMode,
+    pub alpha_cutoff: f32,
+    pub double_sided: bool,
+    /// `KHR_materials_unlit`.
+    pub unlit: bool,
+}
+
+/// The glTF default material, used by primitives without one.
+pub static DEFAULT_MATERIAL: Material = Material {
+    name: None,
+    base_color: Vec4::ONE,
+    base_color_texture: None,
+    metallic: 1.0,
+    roughness: 1.0,
+    metallic_roughness_texture: None,
+    normal_texture: None,
+    normal_scale: 1.0,
+    occlusion_texture: None,
+    occlusion_strength: 1.0,
+    emissive: Vec3::ZERO,
+    emissive_texture: None,
+    alpha_mode: AlphaMode::Opaque,
+    alpha_cutoff: 0.5,
+    double_sided: false,
+    unlit: false,
+};
+
+impl Default for Material {
+    fn default() -> Self {
+        DEFAULT_MATERIAL.clone()
+    }
+}
+
+/// A material's use of a texture.
+#[derive(Debug, Clone, Copy)]
+pub struct TexRef {
+    /// Index into [`Scene::textures`].
+    pub texture: usize,
+    /// Which `TEXCOORD_n` set to sample with.
+    pub tex_coord: u32,
+    /// `KHR_texture_transform`, as a matrix applied to `(u, v, 1)`.
+    pub transform: Option<UvTransform>,
+}
+
+impl TexRef {
+    /// Applies the texture transform, if any, to a UV coordinate.
+    pub fn apply(&self, uv: Vec2) -> Vec2 {
+        match &self.transform {
+            Some(t) => t.apply(uv),
+            None => uv,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct UvTransform {
+    pub matrix: Mat3,
+}
+
+impl UvTransform {
+    /// Builds the matrix the `KHR_texture_transform` spec defines:
+    /// translation × rotation × scale.
+    pub fn new(offset: Vec2, rotation: f32, scale: Vec2) -> Self {
+        let (s, c) = rotation.sin_cos();
+        let t = Mat3::from_cols(Vec3::X, Vec3::Y, offset.extend(1.0));
+        let r = Mat3::from_cols(Vec3::new(c, -s, 0.0), Vec3::new(s, c, 0.0), Vec3::Z);
+        let sc = Mat3::from_diagonal(scale.extend(1.0));
+        Self { matrix: t * r * sc }
+    }
+
+    pub fn apply(&self, uv: Vec2) -> Vec2 {
+        (self.matrix * uv.extend(1.0)).truncate()
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Texture {
+    /// Index into [`Scene::images`]; `None` when the texture has no usable source.
+    pub image: Option<usize>,
+    pub sampler: Sampler,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Wrap {
+    #[default]
+    Repeat,
+    MirroredRepeat,
+    ClampToEdge,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Sampler {
+    pub wrap_u: Wrap,
+    pub wrap_v: Wrap,
+    /// `true` when the file asks for nearest-neighbour magnification.
+    pub nearest: bool,
+}
+
+/// A decoded image as tightly packed RGBA8 (not premultiplied).
+///
+/// Colour textures (base colour, emissive) hold sRGB values; data textures
+/// (normal, metallic-roughness, occlusion) hold linear values.
+#[derive(Clone)]
+pub struct Image {
+    pub name: Option<String>,
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+impl std::fmt::Debug for Image {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Image")
+            .field("name", &self.name)
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Axis-aligned bounding box. An empty box has `min > max`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Aabb {
+    pub min: Vec3,
+    pub max: Vec3,
+}
+
+impl Default for Aabb {
+    fn default() -> Self {
+        Self::EMPTY
+    }
+}
+
+impl Aabb {
+    pub const EMPTY: Aabb = Aabb {
+        min: Vec3::splat(f32::INFINITY),
+        max: Vec3::splat(f32::NEG_INFINITY),
+    };
+
+    pub fn is_empty(&self) -> bool {
+        self.min.x > self.max.x || self.min.y > self.max.y || self.min.z > self.max.z
+    }
+
+    pub fn extend(&mut self, p: Vec3) {
+        self.min = self.min.min(p);
+        self.max = self.max.max(p);
+    }
+
+    pub fn union(&mut self, other: &Aabb) {
+        if !other.is_empty() {
+            self.extend(other.min);
+            self.extend(other.max);
+        }
+    }
+
+    pub fn center(&self) -> Vec3 {
+        if self.is_empty() {
+            Vec3::ZERO
+        } else {
+            (self.min + self.max) * 0.5
+        }
+    }
+
+    pub fn size(&self) -> Vec3 {
+        if self.is_empty() {
+            Vec3::ZERO
+        } else {
+            self.max - self.min
+        }
+    }
+
+    /// Radius of the bounding sphere around [`Aabb::center`].
+    pub fn radius(&self) -> f32 {
+        self.size().length() * 0.5
+    }
+
+    /// The bounds of this box after a transform (the box of its eight corners).
+    pub fn transformed(&self, m: &Mat4) -> Aabb {
+        let mut out = Aabb::EMPTY;
+        if self.is_empty() {
+            return out;
+        }
+        for i in 0..8 {
+            let corner = Vec3::new(
+                if i & 1 == 0 { self.min.x } else { self.max.x },
+                if i & 2 == 0 { self.min.y } else { self.max.y },
+                if i & 4 == 0 { self.min.z } else { self.max.z },
+            );
+            out.extend(m.transform_point3(corner));
+        }
+        out
+    }
+}
+
+/// Facts about the file, for the viewer's info panel.
+#[derive(Debug, Default, Clone)]
+pub struct ModelInfo {
+    /// Drawn triangles, counting every instance.
+    pub triangles: usize,
+    /// Drawn vertices, counting every instance.
+    pub vertices: usize,
+    pub meshes: usize,
+    pub primitives: usize,
+    pub nodes: usize,
+    pub materials: usize,
+    pub textures: usize,
+    pub images: usize,
+    pub animations: usize,
+    pub skins: usize,
+    pub extensions_used: Vec<String>,
+    pub extensions_required: Vec<String>,
+    pub generator: Option<String>,
+}
+
+/// A non-fatal loading problem.
+#[derive(Debug, Clone)]
+pub struct Warning(pub String);
+
+impl std::fmt::Display for Warning {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// Distance from the target at which a sphere of `radius` fills a vertical
+/// field of view of `fov_y` radians (and a horizontal one at `aspect`).
+pub fn framing_distance(radius: f32, fov_y: f32, aspect: f32) -> f32 {
+    let radius = if radius > 0.0 { radius } else { 1.0 };
+    let half_y = fov_y * 0.5;
+    let half_x = (half_y.tan() * aspect).atan();
+    let half = half_y.min(half_x);
+    radius / half.sin()
+}

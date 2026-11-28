@@ -1,0 +1,14 @@
+[package]
+name = "mv-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+mv-core = { version = "0.1.0", path = "../mv-core" }
+mv-thumb = { version = "0.1.0", path = "../mv-thumb" }
+
+[[bin]]
+name = "mv-thumb"
+path = "src/main.rs"

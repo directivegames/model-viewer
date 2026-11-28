@@ -1,0 +1,21 @@
+[workspace]
+resolver = "3"
+members = ["crates/mv-core", "crates/mv-thumb", "crates/mv-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+# Thumbnail handlers run inside Explorer's helper process: a panic must not
+# unwind across the COM boundary, so release builds abort instead.
+panic = "abort"
+
+# Image decoding and mesh processing are painfully slow unoptimised; keep
+# dependencies fast even in debug builds.
+[profile.dev.package."*"]
+opt-level = 3

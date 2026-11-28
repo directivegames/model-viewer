@@ -1,0 +1,11 @@
+[package]
+name = "mv-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+base64 = "0.23.1"
+glam = "0.34.3"
+gltf = { version = "1.4.1", default-features = false, features = ["utils", "names", "extras", "KHR_materials_emissive_strength", "KHR_texture_transform", "KHR_materials_unlit"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
