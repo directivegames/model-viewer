@@ -25,6 +25,9 @@ winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 shell = { package = "mv-shell-win", version = "0.1.0", path = "../mv-shell-win" }
 windows = { version = "0.62", features = ["Win32_System_Console"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+
 [build-dependencies]
 winresource = "0.1.34"
 

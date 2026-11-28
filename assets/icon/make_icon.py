@@ -1,8 +1,9 @@
 """Draws the Model Viewer app icon.
 
 An isometric cube with an orbit ring and a "camera" dot on a deep blue to
-teal rounded square. Writes icon.png (1024 px), icon-256.png (window icon)
-and ModelViewer.ico (16-256 px) next to this script.
+teal rounded square. Writes icon.png (1024 px), icon-256.png (window icon),
+ModelViewer.ico (Windows, 16-256 px) and ModelViewer.icns (macOS, 16-1024 px,
+on Apple's icon grid: an 824 px body with a soft shadow) next to this script.
 
     python assets/icon/make_icon.py
 
@@ -145,7 +146,26 @@ def main():
     master.resize((256, 256), Image.LANCZOS).save(os.path.join(HERE, "icon-256.png"))
     sizes = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
     master.save(os.path.join(HERE, "ModelViewer.ico"), sizes=sizes)
-    print("wrote icon.png, icon-256.png, ModelViewer.ico")
+    macos_icon(master).save(os.path.join(HERE, "ModelViewer.icns"))
+    print("wrote icon.png, icon-256.png, ModelViewer.ico, ModelViewer.icns")
+
+
+def macos_icon(master):
+    """The icon on macOS's grid: the rounded square at 824 of 1024 px,
+    centred, with a soft drop shadow, like the system's app icons."""
+    body = 824
+    # The master's square fills 92% of it; scale so the square is `body`.
+    scaled = int(round(body / 0.92))
+    art = master.resize((scaled, scaled), Image.LANCZOS)
+    canvas = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    off = (S - scaled) // 2
+    shadow_alpha = art.getchannel("A").point(lambda a: a * 0.45)
+    shadow = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    shadow.paste((0, 0, 0, 255), (off, off + 12), shadow_alpha)
+    shadow = shadow.filter(ImageFilter.GaussianBlur(14))
+    canvas.alpha_composite(shadow)
+    canvas.alpha_composite(art, (off, off))
+    return canvas
 
 
 if __name__ == "__main__":

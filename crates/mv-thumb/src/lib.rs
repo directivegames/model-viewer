@@ -8,6 +8,7 @@
 
 mod camera;
 mod raster;
+pub mod shell;
 mod texture;
 
 use std::path::Path;

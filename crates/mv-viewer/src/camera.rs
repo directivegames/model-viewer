@@ -11,6 +11,8 @@ const HOME_YAW: f32 = 35.0 * std::f32::consts::PI / 180.0;
 const HOME_PITCH: f32 = 20.0 * std::f32::consts::PI / 180.0;
 /// How much larger than the model the framed view is.
 const MARGIN: f32 = 1.12;
+/// Distance factor per zoom step (one mouse-wheel notch).
+pub const ZOOM_STEP: f32 = 0.85;
 const PITCH_LIMIT: f32 = 89.0 * std::f32::consts::PI / 180.0;
 
 #[derive(Debug, Clone, Copy)]
@@ -138,7 +140,7 @@ impl OrbitCamera {
     /// Zooms by `steps` (positive = closer) towards the cursor at `ndc`
     /// (−1..1, y up) in a viewport with the given aspect ratio.
     pub fn zoom(&mut self, steps: f32, ndc: Vec2, aspect: f32) {
-        let factor = 0.85_f32.powf(steps);
+        let factor = ZOOM_STEP.powf(steps);
         let min = self.scene_radius * 1e-3;
         let max = self.scene_radius * 100.0;
         let new_distance = (self.distance * factor).clamp(min, max);

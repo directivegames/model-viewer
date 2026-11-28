@@ -37,11 +37,12 @@ second and behaves identically on every platform.
 
 ```
 crates/mv-core/       glTF → scene (meshes, materials, textures, transforms, bounds)
-crates/mv-thumb/      CPU thumbnail renderer (+ C ABI for the Quick Look shim)
+crates/mv-thumb/      CPU thumbnail renderer (+ size rules shared by both shells)
+crates/mv-quicklook/  C interface to mv-thumb for the Quick Look extension
 crates/mv-cli/        mv-thumb CLI: model → PNG, for testing and scripts
 crates/mv-viewer/     viewer app: window, renderer, UI, screenshot mode
 crates/mv-shell-win/  Explorer thumbnail DLL + registration (phase 4)
-platform/macos/       Info.plist, Quick Look extension, bundle script (phase 5)
+platform/macos/       Info.plist, Quick Look extension (Swift), bundle.sh (phase 5)
 xtask/                packaging commands (phase 6)
 tests/models/         Khronos sample models with their licences
 ```
@@ -92,8 +93,13 @@ Later: AVIF textures; image-based lighting; clearcoat and sheen; more formats
   works; `.gltf` with external buffers or images falls back to whatever it can
   load (untextured, or a placeholder).
 - **macOS needs a Mac** to build and test; the Quick Look extension needs the
-  Xcode command line tools.
+  Xcode command line tools. Phase 5 was written on Windows: the Rust code
+  type-checks for macOS, nothing else has run (checklist in `docs/macos.md`).
+- **Ad-hoc signed Quick Look extensions** may not load on every macOS
+  version; a development certificate (`SIGN_IDENTITY`) is the fallback.
 - **Finder open-file event.** `winit` does not expose `application:openURLs:`;
-  it is added with `objc2` on the app delegate.
+  it is added with `objc2` to winit's app delegate class at run time
+  (`class_addMethod`), which depends on winit creating the delegate in
+  `EventLoop::build` (true for 0.30). Recheck when upgrading winit.
 - **Signing.** Unsigned builds trigger SmartScreen/Gatekeeper warnings on other
   machines. Real signing needs certificates.

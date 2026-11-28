@@ -22,6 +22,9 @@ const APP_NAME: &str = "Model Viewer";
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 
 pub enum UserEvent {
+    /// A file to open (from Finder on macOS).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    Open(PathBuf),
     Loaded(PathBuf, Result<Box<Prepared>, String>),
     /// An administrator step (thumbnails on/off) finished with this message.
     Elevated(String),
@@ -34,6 +37,8 @@ pub fn run(initial: Option<PathBuf>) -> Result<(), String> {
         .build()
         .map_err(|e| e.to_string())?;
     event_loop.set_control_flow(ControlFlow::Wait);
+    #[cfg(target_os = "macos")]
+    crate::macos::install_open_handler(event_loop.create_proxy());
     let mut app = App {
         proxy: event_loop.create_proxy(),
         initial,
@@ -95,8 +100,17 @@ impl ApplicationHandler<UserEvent> for App {
     }
 
     fn user_event(&mut self, _: &ActiveEventLoop, event: UserEvent) {
+        if let UserEvent::Open(path) = event {
+            // Finder's documents may arrive before the window exists.
+            match self.state {
+                Some(_) => self.open(path),
+                None => self.initial = Some(path),
+            }
+            return;
+        }
         let Some(state) = &mut self.state else { return };
         match event {
+            UserEvent::Open(_) => unreachable!("handled above"),
             UserEvent::Loaded(path, result) => {
                 // Ignore results for a file the user has since replaced.
                 let current = state.viewer.loading.as_deref() == Some(&display_name(&path));
@@ -183,7 +197,11 @@ impl ApplicationHandler<UserEvent> for App {
                 ..
             } => match button_state {
                 ElementState::Pressed if !egui_pointer && state.in_viewport() => {
+                    // Shift or Alt + left drag pans too, for trackpads and
+                    // one-button mice.
+                    let pan_mod = state.modifiers.shift_key() || state.modifiers.alt_key();
                     state.drag = match button {
+                        MouseButton::Left if pan_mod => Some(Drag::Pan),
                         MouseButton::Left => Some(Drag::Orbit),
                         MouseButton::Right | MouseButton::Middle => Some(Drag::Pan),
                         _ => None,
@@ -208,6 +226,15 @@ impl ApplicationHandler<UserEvent> for App {
                     MouseScrollDelta::LineDelta(_, y) => y,
                     MouseScrollDelta::PixelDelta(p) => p.y as f32 / 60.0,
                 };
+                let ndc = state.cursor_ndc();
+                let aspect = state.viewer.aspect();
+                state.viewer.camera.zoom(steps, ndc, aspect);
+                state.window.request_redraw();
+            }
+            // Trackpad pinch (macOS): `delta` is the relative change in
+            // magnification, positive when spreading the fingers.
+            WindowEvent::PinchGesture { delta, .. } if !egui_pointer && state.in_viewport() => {
+                let steps = (1.0 + delta as f32).max(0.1).ln() / -crate::camera::ZOOM_STEP.ln();
                 let ndc = state.cursor_ndc();
                 let aspect = state.viewer.aspect();
                 state.viewer.camera.zoom(steps, ndc, aspect);

@@ -14,7 +14,7 @@ for the design and roadmap.
 | 2. Core loader + CPU thumbnail renderer + CLI | done |
 | 3. Viewer | done on Windows; type-checks for macOS but not yet run there |
 | 4. Explorer integration | file association done; thumbnail DLL done and tested through the Windows shell, not yet seen in Explorer (needs the administrator step) |
-| 5. macOS | not started |
+| 5. macOS | written, not yet built or run on a Mac: `.app` bundle, Finder open events, Quick Look thumbnails; see [docs/macos.md](docs/macos.md) |
 | 6. Packaging | not started |
 
 ## Build
@@ -34,6 +34,9 @@ next to the exe) and `target/release/mv-thumb.exe` (the thumbnail CLI).
 Release builds of the viewer are GUI applications: they open no console
 window (command-line modes print to the terminal that started them).
 
+On macOS, `platform/macos/bundle.sh` builds `target/macos/ModelViewer.app`
+with the Quick Look thumbnail extension; see [docs/macos.md](docs/macos.md).
+
 ## Viewer
 
 ```sh
@@ -41,14 +44,15 @@ ModelViewer [model.glb|model.gltf]
 ```
 
 Open a model by passing it on the command line, dropping it on the window, or
-with **Open…** / Ctrl+O. Loading runs in the background; a file that fails to
+with **Open…** / Ctrl+O (Cmd+O on macOS). On macOS, Finder's double-click
+and Open With send the file to the running viewer. Loading runs in the background; a file that fails to
 load shows its error in the window.
 
 | Input | Action |
 |---|---|
 | Left drag | Orbit |
-| Right or middle drag | Pan |
-| Wheel | Zoom towards the cursor |
+| Right or middle drag, Shift/Alt + left drag | Pan |
+| Wheel, trackpad pinch | Zoom towards the cursor |
 | Double-click, `F` | Frame the model |
 | `R`, Home | Reset to the home view |
 | `1` / `2` / `3` | Shaded / base colour / normals |
@@ -181,6 +185,7 @@ Options:
 | `mv-viewer` | `ModelViewer` app: winit window, wgpu renderer, egui overlay, orbit camera, screenshot mode, `--register`. |
 | `mv-basisu` | KTX2 / Basis Universal decoding: the official transcoder (vendored C++, see `crates/mv-basisu/vendor/NOTICE.md`) behind a small C shim. |
 | `mv-shell-win` | `ModelViewerShell.dll`: Explorer thumbnail handler (COM `IThumbnailProvider`), plus the registry code the viewer uses for `--register`. |
+| `mv-quicklook` | `libmv_quicklook.a`: C interface to the thumbnail renderer for the macOS Quick Look extension (`platform/macos/quicklook/`). |
 
 ## Test models
 

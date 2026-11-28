@@ -13,6 +13,8 @@ mod app;
 mod camera;
 mod gpu;
 mod integration;
+#[cfg(target_os = "macos")]
+mod macos;
 mod prepare;
 mod renderer;
 mod screenshot;
@@ -125,6 +127,11 @@ fn parse_args() -> Result<Command, String> {
     let mut opts = ShotOptions::default();
 
     while let Some(arg) = args.next() {
+        // Old macOS versions pass a process serial number to apps started
+        // from Finder.
+        if cfg!(target_os = "macos") && arg.to_str().is_some_and(|s| s.starts_with("-psn_")) {
+            continue;
+        }
         let Some(flag) = arg
             .to_str()
             .filter(|s| s.starts_with("--") || *s == "-h")

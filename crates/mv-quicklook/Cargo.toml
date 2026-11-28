@@ -1,0 +1,16 @@
+[package]
+name = "mv-quicklook"
+description = "C interface to the thumbnail renderer for the macOS Quick Look extension"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lib]
+# The Quick Look extension (Swift) links the static library; the rlib is for
+# the tests.
+name = "mv_quicklook"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+mv-core = { version = "0.1.0", path = "../mv-core" }
+mv-thumb = { version = "0.1.0", path = "../mv-thumb" }

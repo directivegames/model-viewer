@@ -31,10 +31,20 @@ Design and roadmap: `docs/PLAN.md`. Build and usage: `README.md`.
   load errors and warnings. Supported extensions are listed in
   `crates/mv-core/src/extensions.rs` (keep it and the README table in step).
 - The app icon is drawn by `assets/icon/make_icon.py` (Pillow); the generated
-  `icon.png`, `icon-256.png` and `ModelViewer.ico` are committed. The exe embeds
+  `icon.png`, `icon-256.png`, `ModelViewer.ico` and `ModelViewer.icns` (macOS
+  bundle) are committed. The exe embeds
   the `.ico` through `crates/mv-viewer/build.rs` (winresource, rc.exe).
 - The window only redraws on input, egui requests or loading; keep it that
   way (the stats overlay shows `idle` when nothing is drawn).
+- macOS (`platform/macos/`, `crates/mv-viewer/src/macos.rs`,
+  `crates/mv-quicklook`) has not been run on a Mac yet; `docs/macos.md` has
+  the checklist. From Windows, type-check it with the
+  `aarch64-apple-darwin` target and a stand-in C/C++ compiler (cc-rs needs
+  one; nothing is linked): build a tiny program that creates every `-o`
+  output and `.a` file empty, point `CC_aarch64_apple_darwin`,
+  `CXX_aarch64_apple_darwin`, `AR_aarch64_apple_darwin` at it, set `SDKROOT`
+  to any directory, then
+  `cargo clippy --workspace --all-targets --target aarch64-apple-darwin`.
 - Keep the dependency list small; every new crate is compiled into shipped
   binaries. Prefer `default-features = false` and enable only what is used.
 - Test models in `tests/models/` keep their upstream licence files. Add new

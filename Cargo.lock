@@ -1083,6 +1083,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mv-quicklook"
+version = "0.1.0"
+dependencies = [
+ "mv-core",
+ "mv-thumb",
+]
+
+[[package]]
 name = "mv-shell-win"
 version = "0.1.0"
 dependencies = [
@@ -1114,6 +1122,7 @@ dependencies = [
  "mv-core",
  "mv-shell-win",
  "naga",
+ "objc2 0.6.5",
  "pollster",
  "rfd",
  "wgpu",
