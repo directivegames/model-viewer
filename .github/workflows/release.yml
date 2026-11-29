@@ -175,11 +175,14 @@ jobs:
           [[ $TAG == *-* ]] && prerelease=(--prerelease)
           cat > notes.md <<'EOF'
           Downloads:
-          - **Windows** (x64): `ModelViewer-<version>-windows-x64.zip`: unzip and run `ModelViewer.exe`.
-          - **macOS** (Apple silicon and Intel, macOS 11+): `ModelViewer-<version>-macos-universal.zip`: move `ModelViewer.app` to Applications.
+          - **Windows** (x64): `ModelViewer-@VERSION@-windows-x64.zip`: unzip and run `ModelViewer.exe`.
+          - **macOS** (Apple silicon and Intel, macOS 11+): `ModelViewer-@VERSION@-macos-universal.zip`: move `ModelViewer.app` to Applications.
 
           The builds are not code-signed: Windows SmartScreen and macOS Gatekeeper warn on first start. `README.txt` in each zip explains how to open them anyway. `SHA256SUMS.txt` lists the checksums.
           EOF
+          # The heredoc is quoted (the Markdown has backticks); fill in the
+          # version afterwards.
+          sed -i "s/@VERSION@/${TAG#v}/g" notes.md
           gh release create "$TAG" dist/*.zip dist/SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" \
             --title "Model Viewer ${TAG#v}" \
