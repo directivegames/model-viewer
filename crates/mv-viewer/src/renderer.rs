@@ -871,10 +871,8 @@ impl Renderer {
         let viewport = clamp_viewport(viewport, size);
         let aspect = viewport[2] / viewport[3];
         let view_proj = camera.proj(aspect) * camera.view();
-        let (right, up) = camera.basis();
-        let back = (camera.eye() - camera.target).normalize_or(Vec3::Z);
-        // Key light above-left of the camera, so lighting follows the view.
-        let light_dir = (-right * 0.45 + up * 0.75 + back * 0.6).normalize();
+        // The key light stays put in the world while the camera orbits.
+        let light_dir = OrbitCamera::key_light();
 
         let bounds = scene.map(|s| s.bounds).unwrap_or_default();
         let radius = bounds.radius().max(1e-3);

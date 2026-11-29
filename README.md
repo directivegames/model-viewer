@@ -38,9 +38,9 @@ the window.
 | Left drag | Orbit |
 | Right or middle drag, Shift/Alt + left drag | Pan |
 | Wheel, trackpad pinch | Zoom towards the cursor |
-| Double-click, `F` | Frame the model |
-| `R`, Home | Reset to the home view |
-| Click an axis end on the gizmo | Look along that axis (front, top, …) |
+| Double-click, `F` | Frame the model (the camera glides there) |
+| `R`, Home | Reset to the home view (glides) |
+| Click an axis end on the gizmo | Look along that axis: front, top, … (glides) |
 | `1` / `2` / `3` | Shaded / base colour / normals |
 | `L`, `S`, `W`, `G` | Toggle lighting, shadows, wireframe, grid |
 | `A`, `V` | Toggle the axis gizmo, vsync |
@@ -80,9 +80,12 @@ Settings live in `%APPDATA%\ModelViewer\settings.json` on Windows and
 - Metallic-roughness PBR: base colour, metallic-roughness, normal, occlusion
   and emissive textures, vertex colours, alpha mask and blend (sorted),
   double-sided materials; 4× MSAA; mipmapped, anisotropic texture filtering.
-- **Shadows** (Shaded view with lighting on): the key light, above and to
-  the left of the camera and turning with it, casts shadows on the model and
-  on the ground under it from a 2048² shadow map fitted to the model.
+- The key light is fixed in the world, above and to the left as seen from
+  the home view, so orbiting moves the camera around a still light (from
+  behind, the model is backlit).
+- **Shadows** (Shaded view with lighting on): the key light casts shadows on
+  the model and on the ground under it from a 2048² shadow map fitted to the
+  model.
   Alpha-masked and blended parts cast cut-out shadows; the ground shadow
   fades out as the light nears the horizon.
 - The view redraws continuously. With vsync on (the default) the frame rate

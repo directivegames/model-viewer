@@ -313,8 +313,11 @@ impl ApplicationHandler<UserEvent> for App {
                 let delta = pos - state.cursor;
                 state.cursor = pos;
                 match state.drag {
-                    Some(Drag::Orbit) => state.viewer.camera.orbit(delta),
-                    Some(Drag::Pan) => state.viewer.camera.pan(delta, state.viewer.viewport[3]),
+                    Some(Drag::Orbit) => state.viewer.camera_mut().orbit(delta),
+                    Some(Drag::Pan) => {
+                        let height = state.viewer.viewport[3];
+                        state.viewer.camera_mut().pan(delta, height);
+                    }
                     None => return,
                 }
                 state.window.request_redraw();
@@ -356,7 +359,7 @@ impl ApplicationHandler<UserEvent> for App {
                 };
                 let ndc = state.cursor_ndc();
                 let aspect = state.viewer.aspect();
-                state.viewer.camera.zoom(steps, ndc, aspect);
+                state.viewer.camera_mut().zoom(steps, ndc, aspect);
                 state.window.request_redraw();
             }
             // Trackpad pinch (macOS): `delta` is the relative change in
@@ -365,7 +368,7 @@ impl ApplicationHandler<UserEvent> for App {
                 let steps = (1.0 + delta as f32).max(0.1).ln() / -crate::camera::ZOOM_STEP.ln();
                 let ndc = state.cursor_ndc();
                 let aspect = state.viewer.aspect();
-                state.viewer.camera.zoom(steps, ndc, aspect);
+                state.viewer.camera_mut().zoom(steps, ndc, aspect);
                 state.window.request_redraw();
             }
             // Frame stepping repeats while the key is held.

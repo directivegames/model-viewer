@@ -153,6 +153,31 @@ impl OrbitCamera {
         self.back()
     }
 
+    /// Direction towards the key light, fixed in the world: above and to the
+    /// left as seen from the home view, slightly in front of the model, so
+    /// the home view looks lit from the upper left and orbiting moves the
+    /// camera around a still light.
+    pub fn key_light() -> Vec3 {
+        let home = Self::default();
+        let (right, up) = home.basis();
+        (-right * 0.45 + up * 0.75 + home.back() * 0.6).normalize()
+    }
+
+    /// The camera `t` (0..1) of the way from `self` to `to`: yaw the short
+    /// way round, distance geometrically so the zoom looks even.
+    pub fn lerp(&self, to: &OrbitCamera, t: f32) -> OrbitCamera {
+        use std::f32::consts::{PI, TAU};
+        let dyaw = (to.yaw - self.yaw + PI).rem_euclid(TAU) - PI;
+        let ratio = (to.distance / self.distance.max(1e-9)).max(1e-9);
+        OrbitCamera {
+            target: self.target.lerp(to.target, t),
+            yaw: self.yaw + dyaw * t,
+            pitch: self.pitch + (to.pitch - self.pitch) * t,
+            distance: self.distance * ratio.powf(t),
+            scene_radius: to.scene_radius,
+        }
+    }
+
     /// Rotates by a mouse drag of `delta` physical pixels.
     pub fn orbit(&mut self, delta: Vec2) {
         self.yaw -= delta.x * 0.008;
@@ -230,6 +255,39 @@ mod tests {
             cam.look_from(axis, false);
             assert!(cam.back().dot(-dir) > 0.99, "-{axis:?}");
         }
+    }
+
+    #[test]
+    fn lerp_takes_the_short_way_and_ends_on_target() {
+        let a = OrbitCamera {
+            yaw: 170f32.to_radians(),
+            distance: 1.0,
+            ..OrbitCamera::default()
+        };
+        let b = OrbitCamera {
+            yaw: -170f32.to_radians(),
+            distance: 4.0,
+            target: Vec3::X,
+            ..OrbitCamera::default()
+        };
+        // Halfway is at 180 degrees, not through 0, and at distance 2.
+        let mid = a.lerp(&b, 0.5);
+        assert!(
+            (mid.yaw.cos() + 1.0).abs() < 1e-4,
+            "{}",
+            mid.yaw.to_degrees()
+        );
+        assert!((mid.distance - 2.0).abs() < 1e-4);
+        let end = a.lerp(&b, 1.0);
+        assert!(end.back().distance(b.back()) < 1e-4);
+        assert!(end.target.distance(b.target) < 1e-6 && (end.distance - 4.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn key_light_is_above_and_fixed() {
+        let l = OrbitCamera::key_light();
+        assert!(l.y > 0.5 && (l.length() - 1.0).abs() < 1e-5);
+        assert_eq!(l, OrbitCamera::key_light());
     }
 
     #[test]

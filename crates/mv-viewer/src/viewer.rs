@@ -15,6 +15,16 @@ use crate::ui::{self, Clip, GizmoView, Integration, ModelSummary, StatsView, UiA
 const NOTICE_TIME: std::time::Duration = std::time::Duration::from_millis(2500);
 /// How long the Copy View flash takes to fade out.
 const FLASH_TIME: std::time::Duration = std::time::Duration::from_millis(350);
+/// How long Frame, Reset and the gizmo's views take to glide into place.
+const CAMERA_MOVE_TIME: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// The camera gliding from one view to another.
+#[derive(Debug, Clone, Copy)]
+struct CameraMove {
+    from: OrbitCamera,
+    to: OrbitCamera,
+    start: Instant,
+}
 
 /// Animation playback.
 #[derive(Debug, Clone)]
@@ -68,6 +78,7 @@ pub struct Viewer {
     pub notice: Option<(String, Instant)>,
     /// When the view was copied: the view flashes white, fading out.
     pub flash: Option<Instant>,
+    camera_move: Option<CameraMove>,
     pub egui_ctx: egui::Context,
     egui_renderer: egui_wgpu::Renderer,
     /// The 3D viewport (the area not covered by panels), in pixels.
@@ -106,6 +117,7 @@ impl Viewer {
             show_updates: false,
             notice: None,
             flash: None,
+            camera_move: None,
             egui_ctx,
             egui_renderer: egui_wgpu::Renderer::new(
                 device,
@@ -132,6 +144,7 @@ impl Viewer {
     pub fn set_model(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, prepared: Prepared) {
         let scene = self.renderer.upload(device, queue, &prepared);
         self.camera = OrbitCamera::home(&scene.bounds, self.aspect());
+        self.camera_move = None;
         self.summary = Some(ModelSummary {
             file_name: prepared
                 .path
@@ -276,16 +289,51 @@ impl Viewer {
         Ok((size.0, size.1, pixels))
     }
 
+    /// Frames the model (F, double-click), gliding there.
     pub fn frame_model(&mut self) {
         if let Some(scene) = &self.scene {
-            let aspect = self.aspect();
-            self.camera.frame(&scene.bounds, aspect);
+            let mut to = self.camera;
+            to.frame(&scene.bounds, self.aspect());
+            self.move_camera(to);
         }
     }
 
+    /// Back to the home view (R, Home), gliding there.
     pub fn reset_view(&mut self) {
         if let Some(scene) = &self.scene {
-            self.camera = OrbitCamera::home(&scene.bounds, self.aspect());
+            let to = OrbitCamera::home(&scene.bounds, self.aspect());
+            self.move_camera(to);
+        }
+    }
+
+    /// Starts gliding from the current view to `to`.
+    fn move_camera(&mut self, to: OrbitCamera) {
+        self.camera_move = Some(CameraMove {
+            from: self.camera,
+            to,
+            start: Instant::now(),
+        });
+    }
+
+    /// The camera, for direct manipulation (orbit, pan, zoom): stops any
+    /// glide, so the user's input wins.
+    pub fn camera_mut(&mut self) -> &mut OrbitCamera {
+        self.camera_move = None;
+        &mut self.camera
+    }
+
+    /// Moves a glide on to `now`, with an ease-out.
+    fn advance_camera(&mut self, now: Instant) {
+        let Some(m) = self.camera_move else {
+            return;
+        };
+        let t = now.duration_since(m.start).as_secs_f32() / CAMERA_MOVE_TIME.as_secs_f32();
+        if t >= 1.0 {
+            self.camera = m.to;
+            self.camera_move = None;
+        } else {
+            let eased = 1.0 - (1.0 - t).powi(3);
+            self.camera = m.from.lerp(&m.to, eased);
         }
     }
 
@@ -303,6 +351,7 @@ impl Viewer {
         let ctx = self.egui_ctx.clone();
         let ui_visible = self.ui_visible;
         let now = Instant::now();
+        self.advance_camera(now);
         if self
             .notice
             .as_ref()
@@ -368,12 +417,18 @@ impl Viewer {
         if (self.aspect() - old_aspect).abs() > 1e-3 && self.scene.is_some() {
             let s = (old_aspect.min(1.0) / self.aspect().min(1.0)).max(1e-3);
             self.camera.distance *= s;
+            if let Some(m) = &mut self.camera_move {
+                m.from.distance *= s;
+                m.to.distance *= s;
+            }
         }
 
         // The other actions are handled by the window.
         for action in &actions {
             if let UiAction::LookFrom(axis, positive) = action {
-                self.camera.look_from(*axis, *positive);
+                let mut to = self.camera_move.map_or(self.camera, |m| m.to);
+                to.look_from(*axis, *positive);
+                self.move_camera(to);
             }
         }
 
