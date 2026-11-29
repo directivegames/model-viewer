@@ -1,0 +1,59 @@
+# Supported formats
+
+What Model Viewer reads from each file type. Back to the [README](../README.md).
+
+## glTF 2.0 (`.glb`, `.gltf`)
+
+| Extension | Support |
+|---|---|
+| `KHR_draco_mesh_compression` | yes |
+| `EXT_meshopt_compression`, `KHR_meshopt_compression` | yes, all filters |
+| `KHR_mesh_quantization` | yes |
+| `EXT_mesh_gpu_instancing` | yes |
+| `KHR_texture_basisu` | yes: KTX2 with ETC1S or UASTC, zstd; not HDR |
+| `EXT_texture_webp` | yes |
+| `EXT_texture_avif` | no: the plain image is used if the file has one, else the texture is left out |
+| `KHR_texture_transform` | yes |
+| `KHR_materials_unlit`, `_emissive_strength`, `_ior` | yes |
+| `KHR_materials_specular` | factors (textures ignored) |
+| `KHR_materials_pbrSpecularGlossiness` | converted to metallic-roughness |
+| `KHR_materials_transmission` | drawn as transparency |
+| `KHR_materials_volume`, `_clearcoat`, `_sheen`, `_iridescence`, `_anisotropy`, `_dispersion`, `_diffuse_transmission`, `_variants`, `KHR_lights_punctual` | loaded, no visible effect |
+
+An unknown required extension is reported as a warning and the model still
+loads. The Details panel colours each extension a file uses by how well it
+is supported.
+
+## FBX and USD
+
+Both are converted on load to what glTF would describe (Y up, metres,
+metallic-roughness materials), so the viewer, thumbnails and every view
+work the same. The Details panel's generator line names the source, for
+example `Maya 2014 (FBX 7.4 binary)` or `USD (Z up, 0.01 m per unit)`.
+
+| | FBX (`.fbx`) | USD (`.usd`, `.usda`, `.usdc`, `.usdz`) |
+|---|---|---|
+| Files | binary and ASCII | references, payloads, variants, instancing |
+| Geometry | polygons, normals, two UV sets, vertex colours; NURBS and lines not shown | `Mesh`, normals (smoothed for subdivision surfaces without them), UVs, `displayColor`; built-in shapes (Cube, Sphere, …) not shown |
+| Materials | Lambert, Phong and PBR; base colour, normal, occlusion and emissive textures; metalness and roughness as factors | `UsdPreviewSurface`: base colour, emissive, normal and occlusion textures; metallic, roughness, opacity and IOR as factors; per-face materials |
+| Textures | embedded, or next to the file (also in `textures/`); PNG, JPEG, TGA, BMP, WebP | inside the `.usdz`, or resolved as USD does |
+| Animation | node animation; skinning; blend shapes, without their animated weights | not yet: meshes show their authored points |
+
+## Rendering
+
+- Metallic-roughness PBR: base colour, metallic-roughness, normal, occlusion
+  and emissive textures, vertex colours, alpha mask and blend, double-sided
+  materials; 4× MSAA and anisotropic texture filtering.
+- One key light, fixed in the world, with shadows on the model and the
+  ground, plus soft ambient light.
+- Direct3D 12 or Vulkan on Windows, Metal on macOS.
+
+## Animation
+
+- Node animation (translation, rotation, scale) and morph targets, with
+  linear, step and cubic-spline keys; skinning with four joints per vertex.
+- The first animation plays when a model opens.
+- A file with animations but no meshes (a clip meant for another model)
+  opens as its skeleton, playing the animation.
+- Thumbnails show models in their rest pose, and animation-only files as
+  their skeleton.

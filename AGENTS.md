@@ -2,7 +2,10 @@
 
 Rust cargo workspace for a 3D model viewer (glTF, FBX, USD) with
 Explorer/Finder thumbnails.
-Design and roadmap: `docs/PLAN.md`. Build and usage: `README.md`.
+Design and roadmap: `docs/PLAN.md`. Build, checks and tools:
+`docs/development.md`. `README.md` is for end users: short, with
+screenshots (`docs/images/`, made with `--screenshot`, commands in
+`docs/development.md`); developer detail goes in `docs/`.
 
 - Default branch: `main`. Commit and push straight to `main`; do not create
   feature branches or pull requests unless the user asks for one.
@@ -35,12 +38,14 @@ Design and roadmap: `docs/PLAN.md`. Build and usage: `README.md`.
 - To check loader coverage on a folder of models, run
   `cargo run --release -p mv-core --example survey -- <folder>...`; it groups
   load errors and warnings. Supported glTF extensions are listed in
-  `crates/mv-core/src/extensions.rs` (keep it and the README table in step).
+  `crates/mv-core/src/extensions.rs` (keep it and the table in
+  `docs/formats.md` in step).
 - File formats: `mv-core` loads glTF (`load.rs`), FBX (`fbx.rs`, through the
   ufbx C library) and USD (`usd.rs`, through the pure-Rust `openusd`) into
   the same `Scene`. A new file extension goes in `mv_core::FILE_EXTENSIONS`,
   `mv-shell-win`'s `register::FILE_TYPES` (a test keeps them equal), the
-  macOS `Info.plist` types and `macos.rs`, the open dialog and the README.
+  macOS `Info.plist` types and `macos.rs`, the open dialog, the README and
+  `docs/formats.md`.
   `tests/models/Cube/make_cube.py` writes the FBX and USD test models.
   A file with animations but no meshes loads only with
   `LoadOptions::animation_only` (the viewer and thumbnails set it); the
