@@ -1,10 +1,12 @@
 # macOS
 
-> **Not yet built or run on a Mac.** Everything here was written on Windows.
-> The Rust code type-checks for `aarch64-apple-darwin` (see AGENTS.md), but
-> the C++ and Swift parts, the bundle script, the plists and signing have
-> never been compiled or tried. Expect fixes on the first real build. The
-> checklist at the end lists what to verify.
+> **Tested in CI, not yet by hand.** The release workflow
+> (`.github/workflows/release.yml`) builds the universal app on a GitHub
+> macOS runner and smoke-tests it: a Metal render, a Finder-style open of a
+> `.glb` (LaunchServices launches the app and sends the file), and a Quick
+> Look thumbnail through `qlmanage`. Interactive use on a real Mac (input,
+> Finder's own thumbnail views) has not been tried; see the checklist at the
+> end.
 
 ## What it adds
 
@@ -96,26 +98,28 @@ systems: Privacy & Security → Extensions → Quick Look). Then run
   different type, add it to `LSItemContentTypes` in `Info.plist` and to
   `QLSupportedContentTypes` in `quicklook/Info.plist`.
 
-## First-run checklist
+## Checklist
 
-Not yet verified anywhere:
+Verified by the release workflow on a GitHub macOS runner (Apple silicon,
+macOS 26), every run:
 
-- [ ] `bundle.sh` completes: Rust build with the C++ parts (`mv-basisu`,
-      meshoptimizer), `swiftc` link of the extension (symbols from
-      `libmv_quicklook.a`, `-lc++ -liconv`), `plutil`, `codesign --verify`.
-- [ ] The app starts from Finder and from `open`; its icon shows in the Dock
-      and Finder; Cmd+Q quits.
-- [ ] Rendering on Metal matches Windows (compare with
-      `ModelViewer --screenshot`); MSAA, wireframe (`POLYGON_MODE_LINE`),
-      stats overlay, Retina scaling of the egui panel.
-- [ ] Double-clicking a `.glb` opens it, both when the app is not running
-      and when it is.
+- [x] `bundle.sh --universal` completes: Rust build with the C++ parts,
+      `swiftc` link of the extension, `plutil`, ad-hoc `codesign --verify
+      --strict --deep`; both binaries contain arm64 and x86_64.
+- [x] `ModelViewer --screenshot` renders the Duck on Metal, matching Windows.
+- [x] `open -a ModelViewer.app Duck.glb` (the "open documents" event, not an
+      argument) launches the app and loads the model; a screen capture shows
+      the window with its title, the Dock icon and a Retina-scaled panel.
+- [x] With the app in /Applications, `qlmanage -t -x` produces the thumbnail
+      through the ad-hoc signed extension (identical to Explorer's).
+
+Not yet verified (needs a person at a Mac):
+
+- [ ] Cmd+Q; double-clicking a `.glb` while the app is already running.
 - [ ] Drag and drop onto the window, Open… (Cmd+O, `rfd` dialog), pinch zoom,
       Shift-drag pan, trackpad scrolling speed.
-- [ ] `pluginkit` lists the extension; `qlmanage -t -x` writes a thumbnail;
-      Finder shows thumbnails (icon view, column view, Get Info). Check whether
-      an ad-hoc signed extension loads at all; if not, try
-      `SIGN_IDENTITY` with a development certificate.
+- [ ] Finder shows the thumbnails (icon view, column view, Get Info), and
+      on a Mac where the zip was downloaded (quarantine).
 - [ ] Thumbnails of skinned models (rest pose), KTX2 and Draco models, and a
       large file (time and memory inside the extension).
-- [ ] `--universal` produces a two-architecture binary (`lipo -archs`).
+- [ ] MSAA and wireframe on real Apple GPUs; Intel Macs.

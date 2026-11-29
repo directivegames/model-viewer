@@ -74,6 +74,18 @@ git push origin v0.2.0
 - **macos** (`macos-latest`, Apple silicon): `cargo xtask dist --universal`,
   then checks the bundle (architectures, `codesign --verify`, the extension's
   Rust symbols, `ModelViewer --help`).
+- **Smoke tests**, in both build jobs before the upload (a failure stops
+  the release):
+  - Windows: a `--screenshot` render of the Duck, and its thumbnail through
+    the real shell (`--register --all-users` on the runner, then the
+    `shell_thumbnail` example: thumbnail cache and isolated `dllhost`).
+  - macOS: a Metal render; a Finder-style open (`open -a`, checked through
+    the viewer's `opened <path>` log line, plus a screen capture); and the
+    Quick Look thumbnail (`qlmanage -t -x` with the app in /Applications).
+  - `cargo xtask check-image --colour 230,190,40` checks that each image
+    shows the yellow Duck on a uniform background, so a blank frame or a
+    generic file icon fails. The images are kept as `smoke-windows` /
+    `smoke-macos` artifacts.
 - **release** (tags only): creates the GitHub release with both zips and
   `SHA256SUMS.txt`, short download notes and GitHub's generated change
   list. A tag with a hyphen (`v0.2.0-beta.1`) makes a pre-release.

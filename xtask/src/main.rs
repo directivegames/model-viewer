@@ -6,6 +6,7 @@
 //! cargo xtask notices [-o <file>] [--target <triple>]...
 //! ```
 
+mod check_image;
 mod notices;
 
 use std::fs::File;
@@ -28,6 +29,11 @@ Usage:
   cargo xtask notices [-o <file>] [--target <triple>]...
       Write the third-party notices (default: target/dist/THIRD-PARTY-NOTICES.txt
       for this platform's targets).
+
+  cargo xtask check-image <png>... [--min-coverage <percent>] [--colour R,G,B]
+      Fail unless each image shows a rendered model on a uniform background
+      (default: at least 5% of the pixels covered; with --colour, 10% of
+      them near that colour, e.g. the Duck's yellow); for CI smoke tests.
 
 Environment (dist):
   MV_SIGN              Windows: command that signs one file, run on the exe
@@ -65,6 +71,7 @@ fn main() {
     let result = match args.first().map(String::as_str) {
         Some("dist") => dist(&args[1..]),
         Some("notices") => notices_cmd(&args[1..]),
+        Some("check-image") => check_image_cmd(&args[1..]),
         Some("-h" | "--help") | None => {
             println!("{USAGE}");
             Ok(())
@@ -120,6 +127,51 @@ fn run(cmd: &mut Command) -> Result<(), String> {
     } else {
         Err(format!("{shown} failed ({status})"))
     }
+}
+
+fn check_image_cmd(args: &[String]) -> Result<(), String> {
+    let mut min_coverage = 5.0;
+    let mut colour = None;
+    let mut files = Vec::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--min-coverage" => {
+                let v = it.next().ok_or("--min-coverage needs a number")?;
+                min_coverage = v
+                    .parse()
+                    .map_err(|_| format!("--min-coverage: bad number `{v}`"))?;
+            }
+            "--colour" => {
+                let v = it.next().ok_or("--colour needs R,G,B")?;
+                let parts: Vec<u8> = v.split(',').filter_map(|c| c.trim().parse().ok()).collect();
+                let [r, g, b] = parts[..] else {
+                    return Err(format!("--colour: expected R,G,B, got `{v}`"));
+                };
+                colour = Some([r, g, b]);
+            }
+            _ => files.push(PathBuf::from(a)),
+        }
+    }
+    if files.is_empty() {
+        return Err(format!(
+            "check-image needs at least one image
+
+{USAGE}"
+        ));
+    }
+    for f in files {
+        let r = check_image::check(&f, min_coverage, colour)?;
+        println!(
+            "{}: {}x{}, {:.1}% covered, {} colours: ok",
+            f.display(),
+            r.width,
+            r.height,
+            r.coverage,
+            r.colours
+        );
+    }
+    Ok(())
 }
 
 fn notices_cmd(args: &[String]) -> Result<(), String> {

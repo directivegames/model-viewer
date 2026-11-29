@@ -94,11 +94,9 @@ Later: AVIF textures; image-based lighting; clearcoat and sheen; more formats
   only a stream, and Quick Look's sandbox may block sibling files. `.glb` always
   works; `.gltf` with external buffers or images falls back to whatever it can
   load (untextured, or a placeholder).
-- **macOS needs a Mac** to build and test; the Quick Look extension needs the
-  Xcode command line tools. Phase 5 was written on Windows: the Rust code
-  type-checks for macOS, nothing else has run (checklist in `docs/macos.md`).
-- **Ad-hoc signed Quick Look extensions** may not load on every macOS
-  version; a development certificate (`SIGN_IDENTITY`) is the fallback.
+- **macOS is built and tested in CI** (GitHub macOS runner), not on a
+  developer's Mac; interactive checks are still open (`docs/macos.md`). The
+  ad-hoc signed Quick Look extension loads there.
 - **Finder open-file event.** `winit` does not expose `application:openURLs:`;
   it is added with `objc2` to winit's app delegate class at run time
   (`class_addMethod`), which depends on winit creating the delegate in

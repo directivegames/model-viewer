@@ -8,6 +8,10 @@
 # The tag must match `version` in Cargo.toml ([workspace.package]). A tag
 # with a hyphen (v0.2.0-beta.1) makes a pre-release. Builds are not
 # code-signed (macOS: ad hoc); see docs/packaging.md.
+#
+# Before uploading, each job smoke-tests the build: a rendered frame, the
+# file-browser thumbnail through the OS (Explorer / Quick Look) and, on
+# macOS, a Finder-style open. The images are kept as smoke-* artifacts.
 
 name: Release
 
@@ -43,6 +47,28 @@ jobs:
         run: bash .github/scripts/check-version.sh "${GITHUB_REF_NAME#v}"
       - name: Build the zip
         run: cargo xtask dist
+      - name: Smoke test (render, Explorer thumbnail)
+        shell: bash
+        run: |
+          set -x
+          dir=$(ls -d target/dist/ModelViewer-*-windows-*/ | head -n 1)
+          model=tests/models/Duck/glTF-Binary/Duck.glb
+          mkdir -p smoke
+          # A frame through the GPU backend (the runner has no GPU, so this
+          # is whatever adapter wgpu finds, e.g. WARP).
+          "$dir/ModelViewer.exe" --screenshot smoke/windows-render.png             --size 800x500 --no-ui "$model"
+          # Thumbnail handler of the packaged DLL through the real shell
+          # (thumbnail cache + isolated dllhost). The runner is an
+          # administrator, so --all-users needs no prompt.
+          "$dir/ModelViewer.exe" --register --all-users
+          cargo run --release --locked --target-dir target/dist/build             -p mv-shell-win --example shell_thumbnail --             "$model" smoke/windows-explorer-thumbnail.png 256
+          cargo xtask check-image --colour 230,190,40             smoke/windows-render.png smoke/windows-explorer-thumbnail.png
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: smoke-windows
+          path: smoke/
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v7
         with:
           name: windows
@@ -74,6 +100,48 @@ jobs:
           codesign --verify --strict --deep --verbose=2 "$app"
           nm -gU "$app/Contents/PlugIns/ModelViewerThumbnail.appex/Contents/MacOS/ModelViewerThumbnail" | grep -c mv_quicklook || true
           "$app/Contents/MacOS/ModelViewer" --help
+      - name: Smoke test (render, Finder open, Quick Look thumbnail)
+        run: |
+          set -x
+          model="$PWD/tests/models/Duck/glTF-Binary/Duck.glb"
+          mkdir -p smoke
+          # A frame through Metal.
+          target/macos/ModelViewer.app/Contents/MacOS/ModelViewer             --screenshot smoke/macos-render.png --size 800x500 --no-ui "$model"
+
+          # Install as a user would and register with LaunchServices.
+          cp -R target/macos/ModelViewer.app /Applications/
+          app=/Applications/ModelViewer.app
+          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
+          mdls -name kMDItemContentType -name kMDItemContentTypeTree "$model" || true
+
+          # Finder's path: LaunchServices starts the app and sends the file
+          # as an "open documents" event (not as an argument). The viewer
+          # logs "opened <path>" on stderr once the model is loaded.
+          open -a "$app" --stderr "$PWD/smoke/macos-open-stderr.txt" "$model"
+          for _ in $(seq 60); do
+            grep -q "opened .*Duck.glb" smoke/macos-open-stderr.txt 2>/dev/null && break
+            sleep 1
+          done
+          sleep 2
+          screencapture -x smoke/macos-screen.png || true
+          pkill -x ModelViewer || true
+          cat smoke/macos-open-stderr.txt
+          grep -q "opened .*Duck.glb" smoke/macos-open-stderr.txt
+
+          # Quick Look thumbnail extension.
+          pluginkit -a "$app/Contents/PlugIns/ModelViewerThumbnail.appex"
+          pluginkit -m -v -p com.apple.quicklook.thumbnail | grep -i model || true
+          qlmanage -r
+          qlmanage -r cache
+          qlmanage -t -x -s 512 -o smoke "$model"
+          mv smoke/Duck.glb.png smoke/macos-quicklook-thumbnail.png
+          cargo xtask check-image --colour 230,190,40             smoke/macos-render.png smoke/macos-quicklook-thumbnail.png
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: smoke-macos
+          path: smoke/
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v7
         with:
           name: macos
@@ -90,6 +158,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
+          pattern: "{windows,macos}"
           path: dist
           merge-multiple: true
       - name: Checksums

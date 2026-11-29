@@ -12,9 +12,9 @@ for the design and roadmap.
 |---|---|
 | 1. Scaffold | done |
 | 2. Core loader + CPU thumbnail renderer + CLI | done |
-| 3. Viewer | done on Windows; type-checks for macOS but not yet run there |
+| 3. Viewer | done; on macOS checked in CI (Metal render, Finder open), not yet used by hand |
 | 4. Explorer integration | file association done; thumbnail DLL done and tested through the Windows shell, not yet seen in Explorer (needs the administrator step) |
-| 5. macOS | written, not yet built or run on a Mac: `.app` bundle, Finder open events, Quick Look thumbnails; see [docs/macos.md](docs/macos.md) |
+| 5. macOS | done: `.app` bundle, Finder open events, Quick Look thumbnails; built and smoke-tested in CI, not yet used by hand; see [docs/macos.md](docs/macos.md) |
 | 6. Packaging | `cargo xtask dist`: release zip with README and third-party notices; Windows zip built and checked; macOS path and signing untested; see [docs/packaging.md](docs/packaging.md) |
 
 ## Build

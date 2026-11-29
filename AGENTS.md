@@ -37,8 +37,9 @@ Design and roadmap: `docs/PLAN.md`. Build and usage: `README.md`.
 - The window only redraws on input, egui requests or loading; keep it that
   way (the stats overlay shows `idle` when nothing is drawn).
 - macOS (`platform/macos/`, `crates/mv-viewer/src/macos.rs`,
-  `crates/mv-quicklook`) has not been run on a Mac yet; `docs/macos.md` has
-  the checklist. From Windows, type-check it with the
+  `crates/mv-quicklook`) is built and smoke-tested by the release workflow
+  on a GitHub macOS runner (run it by hand to check a change);
+  `docs/macos.md` has the checklist. From Windows, type-check it with the
   `aarch64-apple-darwin` target and a stand-in C/C++ compiler (cc-rs needs
   one; nothing is linked): build a tiny program that creates every `-o`
   output and `.a` file empty, point `CC_aarch64_apple_darwin`,

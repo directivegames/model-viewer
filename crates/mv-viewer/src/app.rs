@@ -117,6 +117,12 @@ impl ApplicationHandler<UserEvent> for App {
                 if !current {
                     return;
                 }
+                // One line per load on stderr: useful from a terminal, and
+                // CI checks it to see that a Finder "open" reached the app.
+                match &result {
+                    Ok(_) => eprintln!("ModelViewer: opened {}", path.display()),
+                    Err(e) => eprintln!("ModelViewer: cannot open {}: {e}", path.display()),
+                }
                 match result {
                     Ok(prepared) => {
                         let Gpu { device, queue, .. } = &state.gpu;
