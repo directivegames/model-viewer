@@ -15,6 +15,8 @@ pub struct UpdateView {
     pub auto_check: bool,
     /// Why this copy cannot install updates itself (a development build).
     pub cannot_install: Option<String>,
+    /// The update installs when the app restarts (Windows: the setup runs).
+    pub installs_on_restart: bool,
 }
 
 /// The update button with its top-right corner at `corner`, shown while an
@@ -149,10 +151,12 @@ fn body(ui: &mut Ui, u: &UpdateView, actions: &mut Vec<UiAction>) {
             });
         }
         Status::Installed(r) => {
-            ui.label(
-                RichText::new(format!("{} is installed. Restart to use it.", r.version))
-                    .color(style::GOOD),
-            );
+            let text = if u.installs_on_restart {
+                format!("{} is downloaded. Restart to install it.", r.version)
+            } else {
+                format!("{} is installed. Restart to use it.", r.version)
+            };
+            ui.label(RichText::new(text).color(style::GOOD));
         }
         Status::Failed(e) => {
             ui.add(

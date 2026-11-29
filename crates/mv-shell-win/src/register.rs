@@ -171,22 +171,21 @@ impl Status {
     }
 }
 
-/// The uninstall entry the Windows installer writes for the current user
-/// (Inno Setup: `{AppId}_is1`; the AppId is in `platform/windows/installer.iss`).
-pub const INSTALLER_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{A6996741-020F-41AD-A27F-7EFEF650C439}_is1";
+/// The uninstall entry the Windows installer writes, under HKCU for a
+/// just-me install and HKLM for all users (Inno Setup: `{AppId}_is1`; the
+/// AppId is in `platform/windows/installer.iss`).
+const INSTALLER_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{A6996741-020F-41AD-A27F-7EFEF650C439}_is1";
 
-/// After the app updated itself in `dir`, shows `version` in Settings →
-/// Apps when the installer put it there. Does nothing for a copy from the
-/// zip, or one installed elsewhere.
-pub fn note_installed_version(dir: &Path, version: &str) -> Result<(), String> {
-    let reg = Scope::User.reg();
-    let Some(location) = reg.get(INSTALLER_KEY, Some("InstallLocation")) else {
-        return Ok(());
-    };
-    if same_folder(Path::new(&location), dir) {
-        reg.set(INSTALLER_KEY, Some("DisplayVersion"), version)?;
-    }
-    Ok(())
+/// How the installer installed the copy in `dir`: [`Scope::User`] (just
+/// me), [`Scope::Machine`] (all users), or `None` when it did not (a
+/// development build, a copy from an old release zip, or another install).
+pub fn installer_scope(dir: &Path) -> Option<Scope> {
+    [Scope::User, Scope::Machine].into_iter().find(|scope| {
+        scope
+            .reg()
+            .get(INSTALLER_KEY, Some("InstallLocation"))
+            .is_some_and(|location| same_folder(Path::new(&location), dir))
+    })
 }
 
 /// Paths of the same folder, ignoring case and a trailing separator.

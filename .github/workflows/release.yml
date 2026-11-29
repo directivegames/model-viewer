@@ -1,6 +1,6 @@
-# Builds the Windows and macOS release zips and installers (Windows setup
-# exe, macOS disk image) with `cargo xtask dist` and, for a version tag,
-# publishes them as a GitHub release.
+# Builds the Windows and macOS installers (Windows setup exe, macOS disk
+# image) with `cargo xtask dist` and, for a version tag, publishes them as
+# a GitHub release.
 #
 #   git tag v0.1.0 && git push origin v0.1.0   -> build + release v0.1.0
 #   Actions > Release > Run workflow           -> build only (files as
@@ -14,8 +14,8 @@
 # Before uploading, each job smoke-tests the build as a user installs it
 # (the setup exe silently, the app from the disk image): a rendered frame,
 # the file-browser thumbnail through the OS (Explorer / Quick Look), on
-# macOS a Finder-style open, on Windows the uninstaller. The images are
-# kept as smoke-* artifacts.
+# macOS a Finder-style open, on Windows a self-update, the uninstaller and
+# an all-users install. The images are kept as smoke-* artifacts.
 
 name: Release
 
@@ -55,7 +55,7 @@ env:
 
 jobs:
   windows:
-    name: Windows zip
+    name: Windows installer
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -74,9 +74,9 @@ jobs:
           if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
             choco install innosetup --yes --no-progress
           }
-      - name: Build the zip and the installer
+      - name: Build the installer
         run: cargo xtask dist
-      - name: Smoke test (install, render, Explorer thumbnail, uninstall)
+      - name: Smoke test (install, render, thumbnail, update, uninstall; all users)
         shell: bash
         env:
           # Pass /VERYSILENT etc. to Windows programs as they are, not as
@@ -86,15 +86,32 @@ jobs:
           set -x
           model=tests/models/Duck/glTF-Binary/Duck.glb
           clsid='HKLM\Software\Classes\CLSID\{6ACE45E0-837A-43A9-AA4B-58BF7BF3E323}'
+          entry='Software\Microsoft\Windows\CurrentVersion\Uninstall\{A6996741-020F-41AD-A27F-7EFEF650C439}_is1'
           mkdir -p smoke
-          # Install as a user would: silently, with both tasks. The runner
-          # is an administrator, so the elevated thumbnail step needs no
-          # prompt.
           setup=$(ls target/dist/ModelViewer-*-windows-*-setup.exe | head -n 1)
-          "$setup" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART \
-            /TASKS=associate,thumbnails "/LOG=$(cygpath -w "$PWD/smoke/windows-setup.log")"
+          log() { echo "/LOG=$(cygpath -w "$PWD/smoke/$1")"; }
+          # unins000.exe hands over to a copy of itself in %TEMP% and returns
+          # at once, so wait for the folder to go; then nothing may be left.
+          uninstall() {
+            "$1/unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+            for _ in $(seq 90); do [ -e "$1" ] || break; sleep 1; done
+            if [ -e "$1" ]; then ls -la "$1"; echo "the uninstaller left $1"; exit 1; fi
+            if reg query "$clsid" > /dev/null 2>&1; then
+              echo "the uninstaller left the thumbnail handler registered"; exit 1
+            fi
+            if reg query "$2\\$entry" > /dev/null 2>&1; then
+              echo "the uninstaller left its entry in $2"; exit 1
+            fi
+          }
+
+          # 1. Just me, as a user would: silently, with both tasks. The
+          # runner is an administrator, so the elevated thumbnail step needs
+          # no prompt.
+          "$setup" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER \
+            /TASKS=associate,thumbnails "$(log windows-setup-user.log)"
           dir="$(cygpath "$LOCALAPPDATA")/Programs/Model Viewer"
           ls -l "$dir"
+          reg query "HKCU\\$entry" /v InstallLocation
           reg query "$clsid\\InprocServer32" /ve | tee smoke/windows-clsid.txt
           grep -q 'Programs\\Model Viewer\\ModelViewerShell.dll' smoke/windows-clsid.txt
           # A frame through the GPU backend (the runner has no GPU, so this
@@ -108,14 +125,41 @@ jobs:
             "$model" smoke/windows-explorer-thumbnail.png 256
           cargo xtask check-image --colour 230,190,40 \
             smoke/windows-render.png smoke/windows-explorer-thumbnail.png
-          # Uninstall. unins000.exe hands over to a copy of itself in %TEMP%
-          # and returns at once, so wait for the folder to go.
-          "$dir/unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
-          for _ in $(seq 90); do [ -e "$dir" ] || break; sleep 1; done
-          if [ -e "$dir" ]; then ls -la "$dir"; echo "the uninstaller left $dir"; exit 1; fi
-          if reg query "$clsid" > /dev/null 2>&1; then
-            echo "the uninstaller left the thumbnail handler registered"; exit 1
+
+          # 2. Self-update: pretending to be old, the installed copy
+          # downloads the latest release's setup and starts it; the setup
+          # replaces the exe.
+          # GitHub's API limits unauthenticated requests per address, which
+          # runners share: a refusal skips this part rather than the release.
+          before=$(sha256sum "$dir/ModelViewer.exe" | cut -d' ' -f1)
+          if MODELVIEWER_FAKE_VERSION=0.0.1 "$dir/ModelViewer.exe" --update > smoke/windows-update.txt 2>&1; then
+            cat smoke/windows-update.txt
+            for _ in $(seq 120); do
+              after=$(sha256sum "$dir/ModelViewer.exe" 2>/dev/null | cut -d' ' -f1)
+              [ -n "$after" ] && [ "$after" != "$before" ] && break
+              sleep 1
+            done
+            [ "$after" != "$before" ] || { echo "the update did not replace the exe"; exit 1; }
+            # Let the setup finish (its registration runs after the files).
+            for _ in $(seq 120); do tasklist | grep -qi -- '-setup' || break; sleep 1; done
+            "$dir/ModelViewer.exe" --version
+          elif grep -q "rate limit" smoke/windows-update.txt; then
+            echo "::warning::update test skipped: $(cat smoke/windows-update.txt)"
+          else
+            cat smoke/windows-update.txt; exit 1
           fi
+          uninstall "$dir" HKCU
+
+          # 3. All users, into Program Files.
+          "$setup" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS \
+            /TASKS=allusers "$(log windows-setup-all.log)"
+          adir="$(cygpath "$PROGRAMFILES")/Model Viewer"
+          ls -l "$adir"
+          reg query "HKLM\\$entry" /v InstallLocation
+          reg query "$clsid\\InprocServer32" /ve | tee smoke/windows-clsid-all.txt
+          grep -q 'Program Files\\Model Viewer\\ModelViewerShell.dll' smoke/windows-clsid-all.txt
+          "$adir/ModelViewer.exe" --version
+          uninstall "$adir" HKLM
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -125,13 +169,11 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: windows
-          path: |
-            target/dist/*.zip
-            target/dist/*-setup.exe
+          path: target/dist/*-setup.exe
           if-no-files-found: error
 
   macos:
-    name: macOS zip
+    name: macOS disk image
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -145,7 +187,7 @@ jobs:
       - name: Check the tag matches the version
         if: startsWith(github.ref, 'refs/tags/v')
         run: bash .github/scripts/check-version.sh "${GITHUB_REF_NAME#v}"
-      - name: Build the zip and the disk image
+      - name: Build the disk image
         run: cargo xtask dist --universal
       - name: Check the bundle
         run: |
@@ -210,9 +252,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: macos
-          path: |
-            target/dist/*.zip
-            target/dist/*.dmg
+          path: target/dist/*.dmg
           if-no-files-found: error
 
   release:
@@ -231,7 +271,7 @@ jobs:
       - name: Checksums
         working-directory: dist
         run: |
-          sha256sum *.zip *.exe *.dmg > SHA256SUMS.txt
+          sha256sum *.exe *.dmg > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Create the release
         env:
@@ -242,15 +282,15 @@ jobs:
           [[ $TAG == *-* ]] && prerelease=(--prerelease)
           cat > notes.md <<'EOF'
           Downloads:
-          - **Windows** (x64, Windows 10/11): `ModelViewer-@VERSION@-windows-x64-setup.exe`: installs for your account (no administrator rights needed, except for Explorer thumbnails), with a Start menu entry and an uninstaller. Or `ModelViewer-@VERSION@-windows-x64.zip`: unzip and run `ModelViewer.exe`.
-          - **macOS** (Apple silicon and Intel, macOS 11+): `ModelViewer-@VERSION@-macos-universal.dmg`: open it and drag `ModelViewer.app` to Applications. The same app is in `ModelViewer-@VERSION@-macos-universal.zip`.
+          - **Windows** (x64, Windows 10/11): `ModelViewer-@VERSION@-windows-x64-setup.exe`: installs for you only (no administrator rights needed, except for Explorer thumbnails) or for all users, with a Start menu entry and an uninstaller.
+          - **macOS** (Apple silicon and Intel, macOS 11+): `ModelViewer-@VERSION@-macos-universal.dmg`: open it and drag `ModelViewer.app` to Applications.
 
-          The builds are not code-signed: Windows SmartScreen and macOS Gatekeeper warn on first start. `README.txt` (in each zip, on the disk image, and in the install folder) explains how to open them anyway. `SHA256SUMS.txt` lists the checksums.
+          The builds are not code-signed: Windows SmartScreen and macOS Gatekeeper warn on first start. `README.txt` (on the disk image, and in the install folder) explains how to open them anyway. `SHA256SUMS.txt` lists the checksums.
           EOF
           # The heredoc is quoted (the Markdown has backticks); fill in the
           # version afterwards.
           sed -i "s/@VERSION@/${TAG#v}/g" notes.md
-          gh release create "$TAG" dist/*.zip dist/*.exe dist/*.dmg dist/SHA256SUMS.txt \
+          gh release create "$TAG" dist/*.exe dist/*.dmg dist/SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" \
             --title "Model Viewer ${TAG#v}" \
             --notes-file notes.md \

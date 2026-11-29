@@ -2,33 +2,30 @@
 //! `.cargo/config.toml`).
 //!
 //! ```text
-//! cargo xtask dist [--universal] [--zip-only]
-//!                                  release zip and installer in target/dist/
+//! cargo xtask dist [--universal] [--no-installer]
+//!                                  release installer in target/dist/
 //! cargo xtask notices [-o <file>] [--target <triple>]...
 //! ```
 
 mod check_image;
 mod notices;
 
-use std::fs::File;
-use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-use zip::write::SimpleFileOptions;
-use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 const PRODUCT: &str = "Model Viewer";
 
 const USAGE: &str = "\
 Usage:
-  cargo xtask dist [--universal] [--zip-only]
-      Build the release zip for this platform in target/dist/:
+  cargo xtask dist [--universal] [--no-installer]
+      Build the release installer for this platform in target/dist/ from the
+      files staged in target/dist/<name>/:
       Windows: ModelViewer.exe + ModelViewerShell.dll; macOS: ModelViewer.app
       (via platform/macos/bundle.sh; --universal for Apple silicon + Intel).
       Both with README.txt, THIRD-PARTY-NOTICES.txt and the licence texts.
-      Then the installer, unless --zip-only: Windows <name>-setup.exe (Inno
-      Setup 6, platform/windows/installer.iss), macOS <name>.dmg (hdiutil).
+      The installer: Windows <name>-setup.exe (Inno Setup 6,
+      platform/windows/installer.iss), macOS <name>.dmg (hdiutil).
+      --no-installer stops after staging.
   cargo xtask notices [-o <file>] [--target <triple>]...
       Write the third-party notices (default: target/dist/THIRD-PARTY-NOTICES.txt
       for this platform's targets).
@@ -42,12 +39,13 @@ Environment (dist):
   ISCC                 Windows: path of Inno Setup's ISCC.exe (default: found
                        in the usual install folders or on PATH)
   MV_SIGN              Windows: command that signs one file, run on the exe
-                       and the DLL before zipping and on the installer, with
+                       and the DLL before packaging and on the installer, with
                        the file appended, e.g.
                        signtool sign /fd SHA256 /sha1 <thumbprint> /tr <url> /td SHA256
   SIGN_IDENTITY        macOS: codesign identity (default ad hoc), see bundle.sh
   MV_NOTARY_PROFILE    macOS: notarytool keychain profile; notarizes and
-                       staples the app (needs a Developer ID SIGN_IDENTITY)";
+                       staples the app and the disk image (needs a Developer
+                       ID SIGN_IDENTITY)";
 
 /// Cargo target directory of release builds for packaging. Separate from
 /// `target/`, so that a running `target/release/ModelViewer.exe` (or the
@@ -212,11 +210,11 @@ fn write_notices(root: &Path, targets: &[String], out: &Path) -> Result<String, 
 
 fn dist(args: &[String]) -> Result<(), String> {
     let mut universal = false;
-    let mut zip_only = false;
+    let mut no_installer = false;
     for a in args {
         match a.as_str() {
             "--universal" => universal = true,
-            "--zip-only" => zip_only = true,
+            "--no-installer" => no_installer = true,
             other => return Err(format!("unknown option {other}\n\n{USAGE}")),
         }
     }
@@ -235,7 +233,8 @@ fn dist(args: &[String]) -> Result<(), String> {
         return Err("dist supports Windows and macOS".into());
     };
 
-    // Stage: target/dist/<name>/ holds everything that goes in the zip.
+    // Stage: target/dist/<name>/ holds everything that goes in the
+    // installer.
     let stage = dist.join(&build.name);
     if stage.exists() {
         std::fs::remove_dir_all(&stage).map_err(|e| format!("{}: {e}", stage.display()))?;
@@ -271,16 +270,14 @@ fn dist(args: &[String]) -> Result<(), String> {
         }
     }
 
-    let zip_path = dist.join(format!("{}.zip", build.name));
-    zip_dir(&stage, &zip_path)?;
     if cfg!(target_os = "macos")
         && let Ok(profile) = std::env::var("MV_NOTARY_PROFILE")
     {
-        notarize(&stage, &zip_path, &profile)?;
+        notarize_app(&stage, &profile)?;
     }
-    verify_zip(&zip_path, &build.name)?;
+    list_stage(&stage)?;
 
-    if zip_only {
+    if no_installer {
         return Ok(());
     }
     let installer = if cfg!(windows) {
@@ -289,12 +286,7 @@ fn dist(args: &[String]) -> Result<(), String> {
         macos_dmg(&version, &stage, &dist)?
     };
     let size = std::fs::metadata(&installer).map(|m| m.len()).unwrap_or(0);
-    println!(
-        "
-{}: {:.1} MB",
-        installer.display(),
-        size as f64 / 1e6
-    );
+    println!("\n{}: {:.1} MB", installer.display(), size as f64 / 1e6);
     Ok(())
 }
 
@@ -307,7 +299,8 @@ fn windows_installer(
     dist: &Path,
 ) -> Result<PathBuf, String> {
     let iscc = find_iscc().ok_or(
-        "Inno Setup 6 (ISCC.exe) not found: install it (winget install JRSoftware.InnoSetup),          set ISCC to its path, or pass --zip-only",
+        "Inno Setup 6 (ISCC.exe) not found: install it (winget install JRSoftware.InnoSetup), \
+         set ISCC to its path, or pass --no-installer",
     )?;
     let name = format!("{}-setup", file_name(stage)?);
     // Windows file versions are numbers only: 0.3.0-beta.1 -> 0.3.0.
@@ -467,17 +460,22 @@ fn sign_windows(file: &Path) -> Result<(), String> {
     run(Command::new(program).args(&args).arg(file))
 }
 
-/// Submits the zip for notarization, staples the ticket to the staged app
-/// and zips it again.
-fn notarize(stage: &Path, zip_path: &Path, profile: &str) -> Result<(), String> {
+/// Notarizes the staged app (submitted as a zip made by `ditto`) and
+/// staples the ticket to it, so it opens offline once copied out of the
+/// disk image.
+fn notarize_app(stage: &Path, profile: &str) -> Result<(), String> {
+    let app = stage.join("ModelViewer.app");
+    let zip = stage.with_extension("notarize.zip");
+    run(Command::new("ditto")
+        .args(["-c", "-k", "--keepParent"])
+        .arg(&app)
+        .arg(&zip))?;
     run(Command::new("xcrun")
         .args(["notarytool", "submit"])
-        .arg(zip_path)
+        .arg(&zip)
         .args(["--keychain-profile", profile, "--wait"]))?;
-    run(Command::new("xcrun")
-        .args(["stapler", "staple"])
-        .arg(stage.join("ModelViewer.app")))?;
-    zip_dir(stage, zip_path)
+    let _ = std::fs::remove_file(&zip);
+    run(Command::new("xcrun").args(["stapler", "staple"]).arg(&app))
 }
 
 fn write_text(path: &Path, text: &str) -> Result<(), String> {
@@ -511,88 +509,8 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Zips `dir` with its name as the top-level folder, keeping Unix
-/// permissions (the executables in the macOS bundle).
-fn zip_dir(dir: &Path, zip_path: &Path) -> Result<(), String> {
-    let top = dir
-        .file_name()
-        .and_then(|n| n.to_str())
-        .ok_or("bad stage name")?;
-    let file = File::create(zip_path).map_err(|e| format!("{}: {e}", zip_path.display()))?;
-    let mut zip = ZipWriter::new(file);
-    let mut entries = Vec::new();
-    collect(dir, top, &mut entries)?;
-    let mut buf = Vec::new();
-    for (path, name) in entries {
-        let options = SimpleFileOptions::default()
-            .compression_method(CompressionMethod::Deflated)
-            .unix_permissions(unix_mode(&path));
-        if path.is_dir() {
-            zip.add_directory(format!("{name}/"), options)
-                .map_err(|e| e.to_string())?;
-        } else {
-            zip.start_file(name, options).map_err(|e| e.to_string())?;
-            buf.clear();
-            File::open(&path)
-                .and_then(|mut f| f.read_to_end(&mut buf))
-                .map_err(|e| format!("{}: {e}", path.display()))?;
-            zip.write_all(&buf).map_err(|e| e.to_string())?;
-        }
-    }
-    zip.finish().map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-/// All paths under `dir` (each directory before its contents), sorted, with
-/// their names in the zip.
-fn collect(dir: &Path, name: &str, out: &mut Vec<(PathBuf, String)>) -> Result<(), String> {
-    out.push((dir.to_path_buf(), name.to_string()));
-    let mut children: Vec<_> = std::fs::read_dir(dir)
-        .map_err(|e| e.to_string())?
-        .flatten()
-        .map(|e| e.path())
-        .collect();
-    children.sort();
-    for child in children {
-        let file_name = child
-            .file_name()
-            .and_then(|n| n.to_str())
-            .ok_or("non-UTF-8 file name")?;
-        let child_name = format!("{name}/{file_name}");
-        if child.is_dir() {
-            collect(&child, &child_name, out)?;
-        } else {
-            out.push((child, child_name));
-        }
-    }
-    Ok(())
-}
-
-#[cfg(unix)]
-fn unix_mode(path: &Path) -> u32 {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::metadata(path)
-        .map(|m| m.permissions().mode() & 0o777)
-        .unwrap_or(0o644)
-}
-
-#[cfg(not(unix))]
-fn unix_mode(path: &Path) -> u32 {
-    if path.is_dir() { 0o755 } else { 0o644 }
-}
-
-/// Reopens the zip, checks that the expected files are there and lists it.
-fn verify_zip(zip_path: &Path, top: &str) -> Result<(), String> {
-    let file = File::open(zip_path).map_err(|e| e.to_string())?;
-    let mut zip = ZipArchive::new(file).map_err(|e| format!("{}: {e}", zip_path.display()))?;
-    let mut files = Vec::new();
-    for i in 0..zip.len() {
-        let entry = zip.by_index(i).map_err(|e| e.to_string())?;
-        if !entry.is_dir() {
-            let name = entry.name().map_err(|e| e.to_string())?.into_owned();
-            files.push((name, entry.size()));
-        }
-    }
+/// Checks that the staged folder has the expected files and lists it.
+fn list_stage(stage: &Path) -> Result<(), String> {
     let required: &[&str] = if cfg!(windows) {
         &[
             "ModelViewer.exe",
@@ -614,22 +532,34 @@ fn verify_zip(zip_path: &Path, top: &str) -> Result<(), String> {
         ]
     };
     for r in required {
-        let want = format!("{top}/{r}");
-        if !files.iter().any(|(n, _)| *n == want) {
-            return Err(format!("{}: {want} is missing", zip_path.display()));
+        if !stage.join(r).is_file() {
+            return Err(format!("{}: {r} is missing", stage.display()));
         }
     }
-    println!("\n{}:", zip_path.display());
+    let mut files = Vec::new();
+    list_files(stage, stage, &mut files)?;
+    files.sort();
+    println!("\n{}:", stage.display());
     for (name, size) in &files {
         println!("  {size:>12}  {name}");
     }
-    let unpacked: u64 = files.iter().map(|(_, s)| s).sum();
-    let packed = std::fs::metadata(zip_path).map(|m| m.len()).unwrap_or(0);
-    println!(
-        "  {} files, {:.1} MB unpacked, {:.1} MB zipped",
-        files.len(),
-        unpacked as f64 / 1e6,
-        packed as f64 / 1e6
-    );
+    let total: u64 = files.iter().map(|(_, s)| s).sum();
+    println!("  {} files, {:.1} MB", files.len(), total as f64 / 1e6);
+    Ok(())
+}
+
+/// Every file under `dir`: path relative to `base` (with `/`), size.
+fn list_files(base: &Path, dir: &Path, out: &mut Vec<(String, u64)>) -> Result<(), String> {
+    for entry in std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
+        let path = entry.map_err(|e| e.to_string())?.path();
+        if path.is_dir() {
+            list_files(base, &path, out)?;
+        } else {
+            let rel = path.strip_prefix(base).map_err(|e| e.to_string())?;
+            let name = rel.to_string_lossy().replace('\\', "/");
+            let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+            out.push((name, size));
+        }
+    }
     Ok(())
 }

@@ -10,7 +10,7 @@ pub struct Release {
     pub version: Version,
     /// The release page, for the notes.
     pub page_url: String,
-    /// The zip for this platform.
+    /// The installer for this platform (setup exe, disk image).
     pub asset: Asset,
     /// `SHA256SUMS.txt` of the release.
     pub sums_url: String,
@@ -23,19 +23,19 @@ pub struct Asset {
     pub size: u64,
 }
 
-/// The suffix of the release zip for the platform this was built for, in
+/// The suffix of the release installer for the platform this was built for, in
 /// order of preference (see `cargo xtask dist`).
 pub fn asset_suffixes() -> &'static [&'static str] {
     if cfg!(target_os = "macos") {
         if cfg!(target_arch = "aarch64") {
-            &["-macos-universal.zip", "-macos-arm64.zip"]
+            &["-macos-universal.dmg", "-macos-arm64.dmg"]
         } else {
-            &["-macos-universal.zip", "-macos-x86_64.zip"]
+            &["-macos-universal.dmg", "-macos-x86_64.dmg"]
         }
     } else if cfg!(target_arch = "aarch64") {
-        &["-windows-arm64.zip"]
+        &["-windows-arm64-setup.exe"]
     } else {
-        &["-windows-x64.zip"]
+        &["-windows-x64-setup.exe"]
     }
 }
 
@@ -108,10 +108,10 @@ mod tests {
         "tag_name": "v0.2.0", "draft": false, "prerelease": false,
         "html_url": "https://github.com/o/r/releases/tag/v0.2.0",
         "assets": [
-            {"name": "ModelViewer-0.2.0-macos-universal.zip", "size": 19000000,
-             "browser_download_url": "https://example.test/mac.zip"},
-            {"name": "ModelViewer-0.2.0-windows-x64.zip", "size": 8000000,
-             "browser_download_url": "https://example.test/win.zip"},
+            {"name": "ModelViewer-0.2.0-macos-universal.dmg", "size": 19000000,
+             "browser_download_url": "https://example.test/mac.dmg"},
+            {"name": "ModelViewer-0.2.0-windows-x64-setup.exe", "size": 8000000,
+             "browser_download_url": "https://example.test/setup.exe"},
             {"name": "SHA256SUMS.txt", "size": 204,
              "browser_download_url": "https://example.test/sums"}
         ]
@@ -123,33 +123,33 @@ mod tests {
 
     #[test]
     fn newer_release_with_platform_asset() {
-        let r = parse_latest(LATEST, &v("0.1.0"), &["-windows-x64.zip"])
+        let r = parse_latest(LATEST, &v("0.1.0"), &["-windows-x64-setup.exe"])
             .unwrap()
             .unwrap();
         assert_eq!(r.version, v("0.2.0"));
-        assert_eq!(r.asset.name, "ModelViewer-0.2.0-windows-x64.zip");
+        assert_eq!(r.asset.name, "ModelViewer-0.2.0-windows-x64-setup.exe");
         assert_eq!(r.asset.size, 8_000_000);
         assert_eq!(r.sums_url, "https://example.test/sums");
         assert!(r.page_url.ends_with("/v0.2.0"));
-        let mac = parse_latest(LATEST, &v("0.1.0"), &["-macos-universal.zip"])
+        let mac = parse_latest(LATEST, &v("0.1.0"), &["-macos-universal.dmg"])
             .unwrap()
             .unwrap();
-        assert_eq!(mac.asset.url, "https://example.test/mac.zip");
+        assert_eq!(mac.asset.url, "https://example.test/mac.dmg");
     }
 
     #[test]
     fn same_or_older_is_not_an_update() {
         assert_eq!(
-            parse_latest(LATEST, &v("0.2.0"), &["-windows-x64.zip"]),
+            parse_latest(LATEST, &v("0.2.0"), &["-windows-x64-setup.exe"]),
             Ok(None)
         );
         assert_eq!(
-            parse_latest(LATEST, &v("0.3.0"), &["-windows-x64.zip"]),
+            parse_latest(LATEST, &v("0.3.0"), &["-windows-x64-setup.exe"]),
             Ok(None)
         );
         // A pre-release of 0.2.0 is older than 0.2.0.
         assert!(
-            parse_latest(LATEST, &v("0.2.0-beta.1"), &["-windows-x64.zip"])
+            parse_latest(LATEST, &v("0.2.0-beta.1"), &["-windows-x64-setup.exe"])
                 .unwrap()
                 .is_some()
         );
@@ -157,7 +157,7 @@ mod tests {
 
     #[test]
     fn missing_platform_asset_is_an_error() {
-        let e = parse_latest(LATEST, &v("0.1.0"), &["-windows-arm64.zip"]).unwrap_err();
+        let e = parse_latest(LATEST, &v("0.1.0"), &["-windows-arm64-setup.exe"]).unwrap_err();
         assert!(e.contains("no download for this platform"), "{e}");
     }
 
@@ -165,20 +165,20 @@ mod tests {
     fn drafts_and_prereleases_are_ignored() {
         let pre = LATEST.replace(r#""prerelease": false"#, r#""prerelease": true"#);
         assert_eq!(
-            parse_latest(&pre, &v("0.1.0"), &["-windows-x64.zip"]),
+            parse_latest(&pre, &v("0.1.0"), &["-windows-x64-setup.exe"]),
             Ok(None)
         );
     }
 
     #[test]
     fn checksums() {
-        let sums = "6970ea381f12530845a7848d3bb5d1d34cbc1dd8ae891be85c89ef3dbb090d3e  ModelViewer-0.1.0-macos-universal.zip\n\
-                    FC694D7C5CDD6B03C76DD9858AC5B7E3F90C41CCE649C6FF490C530BACBBD809 *ModelViewer-0.1.0-windows-x64.zip\n";
+        let sums = "6970ea381f12530845a7848d3bb5d1d34cbc1dd8ae891be85c89ef3dbb090d3e  ModelViewer-0.1.0-macos-universal.dmg\n\
+                    FC694D7C5CDD6B03C76DD9858AC5B7E3F90C41CCE649C6FF490C530BACBBD809 *ModelViewer-0.1.0-windows-x64-setup.exe\n";
         assert_eq!(
-            checksum_for(sums, "ModelViewer-0.1.0-windows-x64.zip").as_deref(),
+            checksum_for(sums, "ModelViewer-0.1.0-windows-x64-setup.exe").as_deref(),
             Some("fc694d7c5cdd6b03c76dd9858ac5b7e3f90c41cce649c6ff490c530bacbbd809")
         );
-        assert!(checksum_for(sums, "ModelViewer-0.1.0-macos-universal.zip").is_some());
+        assert!(checksum_for(sums, "ModelViewer-0.1.0-macos-universal.dmg").is_some());
         assert_eq!(checksum_for(sums, "other.zip"), None);
         assert_eq!(checksum_for("abc  x.zip", "x.zip"), None);
     }

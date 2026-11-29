@@ -73,9 +73,10 @@ tests/models/         Khronos sample models with their licences
    the thumbnail handler, then notifies Explorer.
 5. **macOS** — Metal build, `.app` bundle with `.glb`/`.gltf` document types,
    Finder open-file event, Quick Look thumbnail extension, ad-hoc signing.
-6. **Packaging** — `cargo xtask dist`: Windows zip (exe + dll), macOS `.app`
-   zip, each with a user README and generated third-party notices; optional
-   Authenticode signing and macOS notarization; notes in `docs/packaging.md`.
+6. **Packaging** — `cargo xtask dist`: Windows installer (Inno Setup, just
+   me or all users), macOS disk image, each with a user README and
+   generated third-party notices; optional Authenticode signing and macOS
+   notarization; notes in `docs/packaging.md`.
 
 Later: AVIF textures; image-based lighting; clearcoat and sheen; more formats
 (OBJ, …); in-app gallery.

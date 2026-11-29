@@ -13,12 +13,11 @@ Get it from the
 [releases page](https://github.com/directivegames/model-viewer/releases):
 
 - **Windows:** `ModelViewer-<version>-windows-x64-setup.exe` installs for
-  your account (no administrator rights, except for the optional Explorer
-  thumbnails), with a Start menu entry and an uninstaller in Settings →
-  Apps. Or take the zip, unzip it to a folder that will stay where it is
-  and run `ModelViewer.exe`.
+  you only (no administrator rights, except for the optional Explorer
+  thumbnails) or for all users (into Program Files), with a Start menu
+  entry and an uninstaller in Settings → Apps.
 - **macOS:** open `ModelViewer-<version>-macos-universal.dmg` and drag
-  `ModelViewer.app` to Applications (the zip holds the same app).
+  `ModelViewer.app` to Applications.
 
 The `README.txt` that comes with it covers first steps, and the
 [Explorer](#explorer-integration-windows) and [Finder](#finder-integration-macos)
@@ -161,16 +160,19 @@ Model Viewer updates itself from the
   the top right of the 3D view. The dialog offers **Install**, **Release
   notes** and **Skip** (a skipped version is not offered automatically
   again).
-- **Install** downloads the zip for this platform, checks it against the
-  release's `SHA256SUMS.txt` and replaces the installed files: on Windows
-  the exe, the thumbnail DLL and the text files in its folder (the old ones
-  are kept as `*.old` and deleted at the next start); on macOS the whole
-  `ModelViewer.app`. **Restart for <version>** then starts the new version
-  with the same model.
-- Only a copy from a release (the Windows installer, a zip, the disk
-  image) replaces itself, and its folder must be writable (not
-  `Program Files`; the installer installs per user). Development builds check only on
-  demand and link to the release page.
+- **Install** downloads the installer for this platform and checks it
+  against the release's `SHA256SUMS.txt`.
+  - Windows: **Restart for <version>** runs the new setup silently (an
+    all-users install asks for administrator rights), which keeps your
+    folder and choices and then starts the new version with the same
+    model.
+  - macOS: it replaces `ModelViewer.app` from the disk image (its folder
+    must be writable); **Restart for <version>** starts the new version
+    with the same model.
+- On Windows only a copy the installer put in place updates itself; on
+  macOS, the app bundle. Development builds check only on demand and link
+  to the release page. Copies of 0.3.0 and earlier update from zips,
+  which releases no longer have: install the new version by hand once.
 - From a terminal: `ModelViewer --update` checks and installs;
   `ModelViewer --version` prints the version.
 
@@ -245,8 +247,8 @@ to the terminal that started them.
 
 - macOS: `platform/macos/bundle.sh` builds `target/macos/ModelViewer.app`
   with the Quick Look extension; see [docs/macos.md](docs/macos.md).
-- Release zips and installers (binaries, user README, third-party notices,
-  optional signing and notarization): `cargo xtask dist`; see
+- Release installers (binaries, user README, third-party notices, optional
+  signing and notarization): `cargo xtask dist`; see
   [docs/packaging.md](docs/packaging.md). Pushing a `v<version>` tag builds
   them on GitHub and publishes the release.
 
@@ -312,10 +314,10 @@ repository, each with its licence file, and FBX and USD cubes written by
 ### Status
 
 CI runs formatting, clippy and the tests on Windows and macOS for every pull
-request and push to `main`; the release workflow also builds the zips and
+request and push to `main`; the release workflow also builds the
 installers and smoke-tests them as installed (renders, the Explorer
-thumbnail through the shell, the uninstaller, Finder open and Quick
-Look). Not yet seen in normal use: Explorer thumbnails in
+thumbnail through the shell, a self-update, the uninstaller, an all-users
+install, Finder open and Quick Look). Not yet seen in normal use: Explorer thumbnails in
 Explorer itself, interactive use on a Mac, the FBX and USD types on macOS,
 and code signing.
 

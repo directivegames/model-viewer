@@ -5,12 +5,16 @@
 ;        /DOutputDir=<folder> /DOutputName=<file name without .exe>
 ;        platform\windows\installer.iss
 ;
-; It installs for the current user (no administrator rights) into
-; %LOCALAPPDATA%\Programs\Model Viewer, so the app can still update itself.
-; The tasks run the app's own registration (`--register`, and
-; `--register --all-users` elevated for Explorer thumbnails); the
-; uninstaller undoes them. Keep AppId: the app's updater finds the
-; uninstall entry by it (mv-shell-win `register::INSTALLER_KEY`).
+; It asks whether to install for the current user (the default, no
+; administrator rights, into %LOCALAPPDATA%\Programs\Model Viewer) or for
+; all users (Program Files); /CURRENTUSER and /ALLUSERS choose on the
+; command line. The tasks run the app's own registration (`--register`,
+; `--register --all-users`); the uninstaller undoes them.
+;
+; The app updates itself by running a newer setup silently with
+; /RELAUNCH=yes [/OPEN=<model>] (crates/mv-viewer/src/update/install.rs),
+; which starts it again afterwards. Keep AppId: the app finds its install
+; by the uninstall entry (mv-shell-win `register::installer_scope`).
 
 #ifndef Version
   #error Pass /DVersion=<version>
@@ -47,8 +51,9 @@ DefaultDirName={autopf}\Model Viewer
 DefaultGroupName=Model Viewer
 DisableProgramGroupPage=yes
 DisableDirPage=auto
-; Current user only: an install in Program Files could not update itself.
+; Just me by default; the first page offers all users.
 PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog commandline
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
@@ -69,8 +74,11 @@ CloseApplicationsFilter={#Exe}
 RestartApplications=no
 
 [Tasks]
-Name: associate; Description: "Open model files (glTF, FBX, USD) with Model Viewer"
-Name: thumbnails; Description: "Show model thumbnails in Explorer (for all users; asks for administrator rights)"
+; Just me: file types for this account, thumbnails (machine-wide) elevated.
+Name: associate; Description: "Open model files (glTF, FBX, USD) with Model Viewer"; Check: not IsAdminInstallMode
+Name: thumbnails; Description: "Show model thumbnails in Explorer (for all users; asks for administrator rights)"; Check: not IsAdminInstallMode
+; All users: both machine-wide in one step (`--register --all-users`).
+Name: allusers; Description: "Open model files (glTF, FBX, USD) with Model Viewer and show their thumbnails in Explorer, for all users"; Check: IsAdminInstallMode
 Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Files]
@@ -87,11 +95,16 @@ Name: "{autodesktop}\Model Viewer"; Filename: "{app}\{#Exe}"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\{#Exe}"; Description: "Start Model Viewer"; Flags: postinstall nowait skipifsilent
+; After an update from the app (silent, /RELAUNCH=yes).
+Filename: "{app}\{#Exe}"; Parameters: "{code:RelaunchParams}"; Flags: nowait runasoriginaluser; Check: Relaunch
+
+[InstallDelete]
+; Thumbnail DLLs moved aside by an earlier upgrade (MoveAsideInUse), and
+; files left by the zip-based updates of 0.3 and earlier.
+Type: files; Name: "{app}\*.old"
 
 [UninstallDelete]
-; Left by the app's own updates (see crates/mv-viewer/src/update/install.rs).
 Type: files; Name: "{app}\*.old"
-Type: files; Name: "{app}\*.new"
 Type: dirifempty; Name: "{app}"
 
 [Code]
@@ -118,8 +131,8 @@ begin
 end;
 
 { Explorer (or its dllhost) may have the old thumbnail DLL loaded. Windows
-  lets a loaded DLL be renamed, so it goes aside; the app deletes *.old
-  files on its next start, the uninstaller deletes them too. }
+  lets a loaded DLL be renamed, so it goes aside; the next upgrade, the app
+  (when it may write here) or the uninstaller deletes it. }
 procedure MoveAsideInUse;
 var
   Path: String;
@@ -131,8 +144,9 @@ begin
 end;
 
 { Runs ModelViewer.exe with Params and waits; Elevated asks for
-  administrator rights. A refused prompt or a failure is logged, not shown:
-  the Details panel offers the same steps later. }
+  administrator rights (Setup already has them for all users). A refused
+  prompt or a failure is logged, not shown: the Details panel offers the
+  same steps later. }
 procedure RunApp(const Params: String; Elevated: Boolean);
 var
   Code: Integer;
@@ -150,6 +164,19 @@ begin
     Log(Format('{#Exe} %s did not run: %s', [Params, SysErrorMessage(Code)]));
 end;
 
+{ Silent update started by the app: start it again afterwards. }
+function Relaunch: Boolean;
+begin
+  Result := WizardSilent and (CompareText(ExpandConstant('{param:relaunch|no}'), 'yes') = 0);
+end;
+
+function RelaunchParams(Param: String): String;
+begin
+  Result := ExpandConstant('{param:open|}');
+  if Result <> '' then
+    Result := AddQuotes(Result);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
@@ -158,6 +185,8 @@ begin
       RunApp('--register', False);
     if WizardIsTaskSelected('thumbnails') then
       RunApp('--register --all-users', True);
+    if WizardIsTaskSelected('allusers') then
+      RunApp('--register --all-users', False);
   end;
 end;
 
@@ -167,9 +196,15 @@ var
 begin
   if CurUninstallStep = usUninstall then
   begin
-    if ThumbnailsHere then
-      RunApp('--unregister --all-users', True);
-    RunApp('--unregister', False);
+    if IsAdminInstallMode then
+      { Elevated already; HKCU here may be another (administrator) account. }
+      RunApp('--unregister --all-users', False)
+    else
+    begin
+      if ThumbnailsHere then
+        RunApp('--unregister --all-users', True);
+      RunApp('--unregister', False);
+    end;
     { A DLL Explorer still has loaded cannot be deleted, but it can move
       to the temp folder (same drive), so the install folder goes away. }
     Path := AppFile('{#Dll}');

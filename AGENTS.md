@@ -77,25 +77,28 @@ Design and roadmap: `docs/PLAN.md`. Build and usage: `README.md`.
   to any directory, then
   `cargo clippy --workspace --all-targets --target aarch64-apple-darwin`.
 - Releases: pushing a `v<version>` tag runs `.github/workflows/release.yml`
-  (Windows and macOS zips, the Windows installer, the macOS disk image,
-  GitHub release); the tag must match the Cargo.toml version. Release
-  files: `cargo xtask dist` (see `docs/packaging.md`; the Windows installer
-  needs Inno Setup 6, script `platform/windows/installer.iss`, or pass
-  `--zip-only`). It builds into
+  (the Windows installer and the macOS disk image, GitHub release; no
+  zips); the tag must match the Cargo.toml version. Installers:
+  `cargo xtask dist` (see `docs/packaging.md`; the Windows installer needs
+  Inno Setup 6, script `platform/windows/installer.iss`, just-me or
+  all-users install; `--no-installer` only stages the files). It builds into
   `target/dist/build/`, not `target/release/`. It regenerates
   `THIRD-PARTY-NOTICES.txt` from `Cargo.lock`; after adding a dependency,
   check that its licence appears (`cargo xtask notices`). User-facing
-  instructions in the zip are `platform/windows/README.txt` and
+  instructions (installed next to the app, on the disk image) are
+  `platform/windows/README.txt` and
   `platform/macos/README.txt`; keep them in step with the UI and controls.
   The project is MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`, the
   workspace `license` field); every crate uses `license.workspace = true`.
   Check that a new dependency's licence is compatible with shipping it.
 - Updates (`crates/mv-viewer/src/update/`): the app downloads the release
-  zip whose name ends in its platform suffix and checks `SHA256SUMS.txt`
-  (`docs/packaging.md` lists the contract); do not rename release assets or
-  change the zip layout without updating `update/github.rs` and
-  `update/install.rs`. Test against the real latest release with a
-  packaged copy and `MODELVIEWER_FAKE_VERSION=0.0.1` (and `APPDATA`/`HOME`
+  installer whose name ends in its platform suffix (setup exe, disk image)
+  and checks `SHA256SUMS.txt` (`docs/packaging.md` lists the contract); on
+  Windows only copies the installer put in place update, by running the
+  new setup silently. Do not rename release assets or change the
+  installer's command line or AppId without updating `update/github.rs`
+  and `update/install.rs`. Test against the real latest release with an
+  installed copy and `MODELVIEWER_FAKE_VERSION=0.0.1` (and `APPDATA`/`HOME`
   pointed at a scratch folder); never run `--update` on a copy you need.
 - Keep the dependency list small; every new crate is compiled into shipped
   binaries. Prefer `default-features = false` and enable only what is used.

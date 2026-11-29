@@ -164,7 +164,7 @@ Not yet verified (needs a person at a Mac):
 - [ ] Drag and drop onto the window, Open… (Cmd+O, `rfd` dialog), pinch zoom,
       Shift-drag pan, trackpad scrolling speed.
 - [ ] Finder shows the thumbnails (icon view, column view, Get Info), and
-      on a Mac where the zip was downloaded (quarantine).
+      on a Mac where the disk image was downloaded (quarantine).
 - [ ] Thumbnails of skinned models (rest pose), KTX2 and Draco models, and a
       large file (time and memory inside the extension).
 - [ ] MSAA and Retina scaling in a window on a real Apple GPU; Intel Macs.

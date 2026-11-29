@@ -1,9 +1,9 @@
 # Packaging
 
 ```sh
-cargo xtask dist               # zip and installer for this platform, in target/dist/
-cargo xtask dist --universal   # macOS: Apple silicon + Intel in one app
-cargo xtask dist --zip-only    # no installer
+cargo xtask dist                 # installer for this platform, in target/dist/
+cargo xtask dist --universal     # macOS: Apple silicon + Intel in one app
+cargo xtask dist --no-installer  # stop after staging the files
 cargo xtask notices            # only THIRD-PARTY-NOTICES.txt
 ```
 
@@ -18,17 +18,12 @@ not shipped. `.cargo/config.toml` adds the `cargo xtask` alias, and plain
 
 ## What `dist` makes
 
-| Platform | Zip | Contents of its single top-level folder |
+| Platform | Installer | What it installs |
 |---|---|---|
-| Windows | `ModelViewer-<version>-windows-x64.zip` | `ModelViewer.exe`, `ModelViewerShell.dll`, `README.txt`, `THIRD-PARTY-NOTICES.txt`, `LICENSE-MIT.txt`, `LICENSE-APACHE.txt` |
-| macOS | `ModelViewer-<version>-macos-<arm64\|x86_64\|universal>.zip` | `ModelViewer.app` (with the Quick Look extension), `README.txt`, `THIRD-PARTY-NOTICES.txt`, `LICENSE-MIT.txt`, `LICENSE-APACHE.txt` |
+| Windows | `ModelViewer-<version>-windows-x64-setup.exe` (Inno Setup, `platform/windows/installer.iss`, see below) | `ModelViewer.exe`, `ModelViewerShell.dll`, `README.txt`, `THIRD-PARTY-NOTICES.txt`, `LICENSE-MIT.txt`, `LICENSE-APACHE.txt` |
+| macOS | `ModelViewer-<version>-macos-<arm64\|x86_64\|universal>.dmg` (disk image with an `Applications` link to drag the app onto) | `ModelViewer.app` (with the Quick Look extension), and next to it `README.txt`, `THIRD-PARTY-NOTICES.txt`, `LICENSE-MIT.txt`, `LICENSE-APACHE.txt` |
 
-And the installers, from the same staged files:
-
-| Platform | File | What it does |
-|---|---|---|
-| Windows | `ModelViewer-<version>-windows-x64-setup.exe` | Inno Setup installer (`platform/windows/installer.iss`), see below |
-| macOS | `ModelViewer-<version>-macos-<arch>.dmg` | Disk image with the zip's files and an `Applications` link to drag the app onto |
+Releases ship only these; there are no zips.
 
 The version comes from `[workspace.package]` in `Cargo.toml`. Each step:
 
@@ -47,40 +42,50 @@ The version comes from `[workspace.package]` in `Cargo.toml`. Each step:
    - The third-party notices.
    - Model Viewer's licence texts, `LICENSE-MIT.txt` and
      `LICENSE-APACHE.txt` (MIT OR Apache-2.0).
-3. **Sign** (optional, see below).
-4. **Zip.** Deflate. Unix permissions are kept, so the macOS executables stay
-   executable.
-5. **Verify.** The zip is reopened and checked for the expected files, and
-   its contents and sizes are printed.
-6. **Installer** (unless `--zip-only`): Windows compiles
-   `platform/windows/installer.iss` with `ISCC` and signs the setup exe
-   with `$MV_SIGN`; macOS makes the disk image with `hdiutil` (signed with
-   `$SIGN_IDENTITY` and notarized with `$MV_NOTARY_PROFILE` when set) and
-   verifies it.
+3. **Sign** (optional, see below): the exe and DLL, or notarize the app.
+4. **Verify.** The staged folder is checked for the expected files, and its
+   contents and sizes are printed. `--no-installer` stops here.
+5. **Installer:** Windows compiles `platform/windows/installer.iss` with
+   `ISCC` and signs the setup exe with `$MV_SIGN`; macOS makes the disk
+   image with `hdiutil` (signed with `$SIGN_IDENTITY` and notarized with
+   `$MV_NOTARY_PROFILE` when set) and verifies it.
 
 ### Windows installer
 
-- **Per user, no administrator rights:** it installs into
-  `%LOCALAPPDATA%\Programs\Model Viewer`, adds a Start menu entry (and,
-  optionally, a desktop shortcut) and an uninstaller in Settings → Apps.
-  An install in `Program Files` could not update itself, so there is no
-  all-users mode.
-- **Tasks:** "Open model files" runs `ModelViewer.exe --register`;
-  "Show model thumbnails in Explorer" runs `--register --all-users`
-  elevated (a UAC prompt; refusing it only skips thumbnails, which the
-  Details panel offers again). Silent installs take
-  `/VERYSILENT /TASKS=associate,thumbnails`.
+- **Just me or all users:** the first page asks (Inno Setup's
+  `PrivilegesRequiredOverridesAllowed=dialog`); just me is the default.
+  - Just me: `%LOCALAPPDATA%\Programs\Model Viewer`, no administrator
+    rights, uninstall entry under HKCU.
+  - All users: `Program Files\Model Viewer`, elevated, uninstall entry
+    under HKLM.
+  - Both add a Start menu entry (optionally a desktop shortcut) and an
+    uninstaller in Settings → Apps. `/CURRENTUSER` or `/ALLUSERS` picks the
+    mode on the command line; an upgrade keeps the previous one.
+- **Tasks:**
+  - Just me: "Open model files" (`associate`) runs
+    `ModelViewer.exe --register`; "Show model thumbnails in Explorer"
+    (`thumbnails`) runs `--register --all-users` elevated (a UAC prompt;
+    refusing it only skips thumbnails, which the Details panel offers
+    again).
+  - All users: one task (`allusers`) runs `--register --all-users`: file
+    types and thumbnails for everyone.
+  - Silent installs: `/VERYSILENT /CURRENTUSER /TASKS=associate,thumbnails`
+    or `/VERYSILENT /ALLUSERS /TASKS=allusers`.
 - **Upgrades** (running a newer setup over an installed copy): it closes a
   running Model Viewer, and renames a thumbnail DLL that Explorer has
-  loaded instead of failing (`*.old`, deleted by the app on its next
-  start).
-- **Uninstall:** `--unregister --all-users` elevated when the machine-wide
-  thumbnail handler is this copy's DLL, then `--unregister`, then the
-  files (a DLL still loaded by Explorer moves to `%TEMP%`).
-- **Self-updates** of an installed copy use the zip like any other copy;
-  the app then updates the version shown in Settings → Apps (the uninstall
-  entry `{AppId}_is1`, `register::INSTALLER_KEY`). Keep the installer's
-  `AppId`.
+  loaded instead of failing (`*.old`, deleted by the next upgrade, the
+  uninstaller, or the app when it may write there).
+- **Uninstall:** all users: `--unregister --all-users`. Just me:
+  `--unregister --all-users` elevated when the machine-wide thumbnail
+  handler is this copy's DLL, then `--unregister`. Then the files (a DLL
+  still loaded by Explorer moves to `%TEMP%`).
+- **Self-updates:** the app finds its install by the uninstall entry's
+  `InstallLocation` (`register::installer_scope`; keep the installer's
+  `AppId`), downloads the new setup and, at **Restart**, runs it with
+  `/SILENT /ALLUSERS|/CURRENTUSER /RELAUNCH=yes [/OPEN=<model>]` and
+  quits. The setup keeps the folder and tasks, asks for administrator
+  rights for an all-users install, and starts the app again (`[Run]`,
+  `runasoriginaluser`).
 
 ### Third-party notices
 
@@ -103,8 +108,8 @@ dependencies, check the `Components` list.
 
 ## GitHub releases
 
-`.github/workflows/release.yml` builds the zips and installers on
-GitHub's runners and publishes them:
+`.github/workflows/release.yml` builds the installers on GitHub's runners
+and publishes them:
 
 ```sh
 # Version in Cargo.toml must be 0.2.0.
@@ -119,12 +124,18 @@ git push origin v0.2.0
   Rust symbols, `ModelViewer --help`).
 - **Smoke tests**, in both build jobs before the upload (a failure stops
   the release):
-  - Windows: a silent install with both tasks (checks the machine-wide
-    thumbnail handler points at the installed DLL); a `--screenshot`
-    render of the Duck from the installed exe; its thumbnail through the
-    real shell (the `shell_thumbnail` example: thumbnail cache and isolated
-    `dllhost`); then a silent uninstall (the folder and the handler must
-    be gone).
+  - Windows:
+    - a silent just-me install with both tasks (checks the machine-wide
+      thumbnail handler points at the installed DLL);
+    - a `--screenshot` render of the Duck from the installed exe;
+    - its thumbnail through the real shell (the `shell_thumbnail` example:
+      thumbnail cache and isolated `dllhost`);
+    - a self-update: `--update` with `MODELVIEWER_FAKE_VERSION=0.0.1`
+      downloads the latest release's setup and must replace the exe
+      (skipped with a warning if GitHub's API rate limit refuses);
+    - a silent uninstall (the folder, the handler and the uninstall entry
+      must be gone);
+    - then the same for an all-users install into Program Files.
   - macOS: a Metal render; the app copied to /Applications from the
     mounted disk image (checks its `Applications` link and README); a
     Finder-style open (`open -a`, checked through the viewer's
@@ -134,9 +145,9 @@ git push origin v0.2.0
     shows the yellow Duck on a uniform background, so a blank frame or a
     generic file icon fails. The images are kept as `smoke-windows` /
     `smoke-macos` artifacts.
-- **release** (tags only): creates the GitHub release with the zips, the
-  setup exe, the disk image and `SHA256SUMS.txt` (listing all of them), short download notes and GitHub's generated change
-  list. A tag with a hyphen (`v0.2.0-beta.1`) makes a pre-release.
+- **release** (tags only): creates the GitHub release with the setup exe,
+  the disk image and `SHA256SUMS.txt`, short download notes and GitHub's
+  generated change list. A tag with a hyphen (`v0.2.0-beta.1`) makes a pre-release.
 
 Pull requests that change packaging or platform code (the `paths` list in
 the workflow) run the two build jobs and their smoke tests too, without a
@@ -144,8 +155,8 @@ release. Formatting, clippy and the tests run for every pull request in
 `.github/workflows/ci.yml`.
 
 The tag must match `version` in `Cargo.toml`, or the build fails. Running the
-workflow by hand (Actions → Release → Run workflow) builds the zips as
-workflow artifacts without making a release, for checking a build. The
+workflow by hand (Actions → Release → Run workflow) builds the installers
+as workflow artifacts without making a release, for checking a build. The
 builds are unsigned (macOS ad hoc); the release notes say so.
 
 ## What the updater relies on
@@ -154,13 +165,15 @@ Installed copies update themselves from the latest GitHub release
 (`crates/mv-viewer/src/update/`). They find their download by name, so keep:
 
 - the tag `v<version>` (semver; pre-releases are never offered),
-- the zip names `ModelViewer-<version>-windows-x64.zip` and
-  `ModelViewer-<version>-macos-universal.zip` (or `-macos-arm64` /
-  `-macos-x86_64`), each with one top-level folder holding the files as
-  `cargo xtask dist` lays them out,
-- `SHA256SUMS.txt` listing both zips (`sha256sum` format).
+- the names `ModelViewer-<version>-windows-x64-setup.exe` (an Inno Setup
+  installer that takes the command line above) and
+  `ModelViewer-<version>-macos-universal.dmg` (or `-macos-arm64` /
+  `-macos-x86_64`), with `ModelViewer.app` at the top of the image,
+- `SHA256SUMS.txt` listing both (`sha256sum` format).
 
-The installers are extra assets; the updater ignores them.
+Copies of 0.3.0 and earlier look for the zips, which releases no longer
+have: they report that the release has no download for their platform,
+and their users need to install the new version by hand once.
 
 To try an update against the latest release without publishing one, run a
 packaged copy with `MODELVIEWER_FAKE_VERSION=0.0.1` (it then believes it is
@@ -172,12 +185,12 @@ the settings file out of your profile.
 - [ ] Set the version in `Cargo.toml` (`[workspace.package]`).
 - [ ] `cargo fmt --all --check`, `cargo clippy --workspace --all-targets`,
       `cargo test --workspace`.
-- [ ] Run the Release workflow by hand and download its zips (or
+- [ ] Run the Release workflow by hand and download its installers (or
       `cargo xtask dist` locally on each platform).
 - [ ] On a clean machine or account:
-  - Windows: run the setup exe (both tasks), start from the Start menu,
-    open a model, check thumbnails, uninstall from Settings → Apps; and
-    from the zip, Register and Turn on thumbnails;
+  - Windows: run the setup exe for just me and for all users (all tasks),
+    start from the Start menu, open a model, check thumbnails, uninstall
+    from Settings → Apps;
   - macOS: open the disk image, drag the app to Applications, open it
     once, check thumbnails.
 - [ ] Tag and push (`git tag v<version>`, `git push origin v<version>`).
@@ -242,10 +255,9 @@ cargo xtask dist --universal
   runtime (`--options runtime`) and a secure timestamp, which notarization
   requires. The extension is signed first, with its sandbox entitlements,
   then the app.
-- **Notarization:** with `MV_NOTARY_PROFILE` set, `dist` submits the zip
-  (`notarytool submit --wait`), staples the ticket to the app
-  (`stapler staple`) and zips again, so the shipped zip carries a stapled
-  app.
+- **Notarization:** with `MV_NOTARY_PROFILE` set, `dist` submits the app
+  (zipped by `ditto`; `notarytool submit --wait`) and staples the ticket to
+  it (`stapler staple`), then does the same for the disk image.
 - **Bundle identifier:** set `BUNDLE_ID` to a reverse-DNS name you own. The
   default `local.modelviewer.ModelViewer` is a placeholder.
 

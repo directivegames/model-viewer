@@ -1,19 +1,17 @@
-//! Installing a downloaded release zip over the running copy.
+//! Installing a downloaded release over the running copy.
 //!
-//! - Windows: the zip holds one folder with `ModelViewer.exe`,
-//!   `ModelViewerShell.dll` and text files. Each file is written next to the
-//!   running one as `<name>.new`; the current file is renamed to
-//!   `<name>.old` (Windows allows renaming a running exe, and a DLL that
-//!   Explorer has loaded) and the new one takes its name. The `.old` files
-//!   are deleted on the next start.
-//! - macOS: the zip holds `ModelViewer.app`. It is extracted next to the
-//!   running bundle, which is renamed aside and replaced in one rename; the
-//!   old bundle is deleted on the next start.
-//!
-//! Any failure puts back what was already replaced.
+//! - Windows: the release's setup exe (Inno Setup,
+//!   `platform/windows/installer.iss`). Only copies the installer put in
+//!   place update themselves: the downloaded setup runs silently in the
+//!   same mode (just me, or all users, which asks for administrator rights)
+//!   and folder, after the app quits. With `/RELAUNCH=yes` it starts the
+//!   app again, opening `/OPEN=<model>`.
+//! - macOS: the release's disk image. It is mounted, `ModelViewer.app` is
+//!   copied next to the running bundle with `ditto`, and the running bundle
+//!   is renamed aside and replaced in one rename; the old bundle is deleted
+//!   on the next start. Any failure puts it back.
 
 use std::fs;
-use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
@@ -21,29 +19,29 @@ use sha2::{Digest, Sha256};
 /// The installed copy that an update replaces.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Install {
-    /// Windows: the folder of `ModelViewer.exe` (with the thumbnail DLL).
-    Folder(PathBuf),
+    /// Windows: the folder the installer put `ModelViewer.exe` in, and
+    /// whether it installed for all users.
+    Setup { dir: PathBuf, all_users: bool },
     /// macOS: the `.app` bundle.
     Bundle(PathBuf),
 }
 
-const EXE: &str = "ModelViewer.exe";
-const DLL: &str = "ModelViewerShell.dll";
 /// Next to the bundle while it is being replaced (macOS).
 const STAGING: &str = ".ModelViewer-update";
 const OLD_BUNDLE: &str = ".ModelViewer-old.app";
 
 /// Finds the installed copy this process runs from. An error says why it
-/// cannot update itself (a development build, or a bare binary).
+/// cannot update itself (a development build, a bare binary, a copy from an
+/// old release zip).
 pub fn locate() -> Result<Install, String> {
     let exe = std::env::current_exe().map_err(|e| format!("cannot find the program: {e}"))?;
     let exe = exe.canonicalize().unwrap_or(exe);
-    locate_from(&exe)
+    locate_from(&exe, installed_for_all_users)
 }
 
-fn locate_from(exe: &Path) -> Result<Install, String> {
-    let not_packaged = "this copy was not installed from a release zip; download the new \
-                        version from the release page instead";
+/// `all_users(dir)`: `Some(all users?)` when the installer installed the
+/// copy in `dir` (Windows).
+fn locate_from(exe: &Path, all_users: impl Fn(&Path) -> Option<bool>) -> Result<Install, String> {
     if cfg!(target_os = "macos") {
         // …/ModelViewer.app/Contents/MacOS/ModelViewer
         let bundle = exe
@@ -51,18 +49,32 @@ fn locate_from(exe: &Path) -> Result<Install, String> {
             .and_then(Path::parent)
             .and_then(Path::parent)
             .filter(|b| b.extension().is_some_and(|e| e == "app"))
-            .ok_or(not_packaged)?;
+            .ok_or(
+                "this copy is not an app bundle; download the new version from the \
+                 release page instead",
+            )?;
         Ok(Install::Bundle(bundle.to_path_buf()))
     } else {
-        let dir = exe.parent().ok_or(not_packaged)?;
-        // A development build (target/release has the DLL too) must not
-        // replace itself with a release.
-        if dir.join(DLL).is_file() && !dir.ends_with("target/release") {
-            Ok(Install::Folder(dir.to_path_buf()))
-        } else {
-            Err(not_packaged.into())
-        }
+        let not_installed = "this copy was not installed with the installer; download the \
+                             new version from the release page instead";
+        let dir = exe.parent().ok_or(not_installed)?;
+        let all_users = all_users(dir).ok_or(not_installed)?;
+        Ok(Install::Setup {
+            dir: dir.to_path_buf(),
+            all_users,
+        })
     }
+}
+
+#[cfg(windows)]
+fn installed_for_all_users(dir: &Path) -> Option<bool> {
+    use shell::register::{Scope, installer_scope};
+    installer_scope(dir).map(|scope| scope == Scope::Machine)
+}
+
+#[cfg(not(windows))]
+fn installed_for_all_users(_: &Path) -> Option<bool> {
+    None
 }
 
 /// Checks the download against the SHA-256 from `SHA256SUMS.txt`.
@@ -80,23 +92,50 @@ pub fn verify(bytes: &[u8], expected_hex: &str) -> Result<(), String> {
     }
 }
 
-/// Replaces the installed copy with the release in `zip`.
-pub fn install(target: &Install, zip: &[u8]) -> Result<(), String> {
+/// Where the downloaded setup for `version` waits for the restart.
+fn setup_path(version: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("ModelViewer-{version}-setup.exe"))
+}
+
+/// Installs the release `version` from its downloaded installer: on
+/// Windows, saves the setup for [`relaunch`] (or [`start_setup`]) to run;
+/// on macOS, replaces the bundle from the disk image.
+pub fn install(target: &Install, version: &str, download: &[u8]) -> Result<(), String> {
     match target {
-        Install::Folder(dir) => install_folder(dir, zip),
-        Install::Bundle(bundle) => install_bundle(bundle, zip),
+        Install::Setup { .. } => {
+            let path = setup_path(version);
+            fs::write(&path, download).map_err(|e| format!("cannot save {}: {e}", path.display()))
+        }
+        Install::Bundle(bundle) => install_bundle(bundle, download),
     }
 }
 
-/// Deletes what a previous update left behind (`.old` files, the old bundle,
-/// an interrupted staging folder). Errors are ignored: a file may still be
-/// in use (the thumbnail DLL in Explorer's process) and goes next time.
+/// Whether the update takes effect only when the app restarts through
+/// [`relaunch`] (Windows: the setup runs then), rather than at any next
+/// start.
+pub fn installs_on_restart(target: &Install) -> bool {
+    matches!(target, Install::Setup { .. })
+}
+
+/// Deletes what a previous update left behind. Errors are ignored: a file
+/// may still be in use (the thumbnail DLL in Explorer's process, the setup
+/// that started this process) or not writable (Program Files).
 pub fn cleanup(target: &Install) {
     match target {
-        Install::Folder(dir) => {
+        Install::Setup { dir, .. } => {
+            // Thumbnail DLLs the installer renamed (and zip-update leftovers).
             for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+                if entry.file_name().to_string_lossy().contains(".old") {
+                    let _ = fs::remove_file(entry.path());
+                }
+            }
+            for entry in fs::read_dir(std::env::temp_dir())
+                .into_iter()
+                .flatten()
+                .flatten()
+            {
                 let name = entry.file_name().to_string_lossy().into_owned();
-                if name.ends_with(".new") || name.contains(".old") {
+                if name.starts_with("ModelViewer-") && name.ends_with("-setup.exe") {
                     let _ = fs::remove_file(entry.path());
                 }
             }
@@ -110,167 +149,114 @@ pub fn cleanup(target: &Install) {
     }
 }
 
-/// Starts the installed copy (the new version, after `install`), opening
-/// `model` if given. The caller then exits.
-pub fn relaunch(target: &Install, model: Option<&Path>) -> Result<(), String> {
-    let mut cmd = match target {
-        Install::Folder(dir) => std::process::Command::new(dir.join(EXE)),
+/// Starts the new version `version` (after [`install`]), opening `model` if
+/// given; the caller then exits. On Windows this runs the setup, which
+/// installs and then starts the app.
+pub fn relaunch(target: &Install, version: &str, model: Option<&Path>) -> Result<(), String> {
+    match target {
+        Install::Setup { all_users, .. } => start_setup(version, *all_users, Some(model)),
         Install::Bundle(bundle) => {
-            let mut c = std::process::Command::new("open");
-            c.arg("-n").arg(bundle).arg("--args");
-            c
+            let mut cmd = std::process::Command::new("open");
+            cmd.arg("-n").arg(bundle).arg("--args");
+            if let Some(m) = model {
+                cmd.arg(m);
+            }
+            cmd.spawn()
+                .map(drop)
+                .map_err(|e| format!("cannot start the new version: {e}"))
         }
-    };
-    if let Some(m) = model {
-        cmd.arg(m);
     }
-    cmd.spawn()
+}
+
+/// Runs the downloaded setup for `version` without waiting for it (it
+/// replaces this program, so the caller exits). `relaunch`: start the app
+/// afterwards, opening the model.
+pub fn start_setup(
+    version: &str,
+    all_users: bool,
+    relaunch: Option<Option<&Path>>,
+) -> Result<(), String> {
+    std::process::Command::new(setup_path(version))
+        .args(setup_args(all_users, relaunch))
+        .spawn()
         .map(drop)
-        .map_err(|e| format!("cannot start the new version: {e}"))
+        .map_err(|e| format!("cannot start the installer: {e}"))
 }
 
-/// The files of a release zip, below its single top-level folder.
-/// A file from the release zip: path below the top folder, contents, Unix
-/// mode.
-type ZipFile = (PathBuf, Vec<u8>, Option<u32>);
-
-fn read_zip(zip: &[u8]) -> Result<Vec<ZipFile>, String> {
-    let mut archive = zip::ZipArchive::new(Cursor::new(zip))
-        .map_err(|e| format!("the download is not a zip file: {e}"))?;
-    let mut files = Vec::new();
-    for i in 0..archive.len() {
-        let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
-        if entry.is_dir() {
-            continue;
+/// The setup's command line. It keeps the folder and tasks of the
+/// installed copy (Inno Setup reads them from the uninstall entry).
+fn setup_args(all_users: bool, relaunch: Option<Option<&Path>>) -> Vec<String> {
+    let mut args: Vec<String> = [
+        "/SILENT",
+        "/SUPPRESSMSGBOXES",
+        "/NORESTART",
+        "/SP-",
+        if all_users {
+            "/ALLUSERS"
+        } else {
+            "/CURRENTUSER"
+        },
+    ]
+    .map(String::from)
+    .into();
+    if let Some(model) = relaunch {
+        args.push("/RELAUNCH=yes".into());
+        if let Some(m) = model {
+            args.push(format!("/OPEN={}", m.display()));
         }
-        if entry.is_symlink() {
-            return Err("the release zip contains a symbolic link".into());
-        }
-        // `enclosed_name` rejects absolute paths and `..` (zip slip).
-        let path = entry
-            .enclosed_name()
-            .ok_or_else(|| "the release zip contains an unsafe path".to_string())?;
-        let rel: PathBuf = path.components().skip(1).collect();
-        if rel.as_os_str().is_empty() {
-            return Err("the release zip has files outside its folder".into());
-        }
-        let mut bytes = Vec::with_capacity(entry.size() as usize);
-        entry.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
-        files.push((rel, bytes, entry.unix_mode()));
     }
-    Ok(files)
+    args
 }
 
-fn install_folder(dir: &Path, zip: &[u8]) -> Result<(), String> {
-    let files = read_zip(zip)?;
-    if !files.iter().any(|(p, _, _)| p == Path::new(EXE)) {
-        return Err(format!("the release zip has no {EXE}"));
-    }
-    if let Some((p, _, _)) = files.iter().find(|(p, _, _)| p.components().count() != 1) {
-        return Err(format!(
-            "unexpected folder in the release zip: {}",
-            p.display()
-        ));
-    }
-    // 1. Write everything as .new; nothing is replaced until all are written.
-    let mut written = Vec::new();
-    for (name, bytes, _) in &files {
-        let new = dir.join(with_suffix(name, ".new"));
-        if let Err(e) = fs::write(&new, bytes) {
-            for w in &written {
-                let _ = fs::remove_file(w);
-            }
-            return Err(format!("cannot write to {}: {e}", dir.display()));
-        }
-        written.push(new);
-    }
-    // 2. Swap each file: current -> .old, .new -> current.
-    let mut swapped: Vec<(PathBuf, Option<PathBuf>)> = Vec::new();
-    for (name, _, _) in &files {
-        let current = dir.join(name);
-        let new = dir.join(with_suffix(name, ".new"));
-        let result = (|| {
-            let old = if current.exists() {
-                let old = free_old_name(dir, name);
-                fs::rename(&current, &old)
-                    .map_err(|e| format!("cannot replace {}: {e}", current.display()))?;
-                Some(old)
-            } else {
-                None
-            };
-            if let Err(e) = fs::rename(&new, &current) {
-                if let Some(old) = &old {
-                    let _ = fs::rename(old, &current);
-                }
-                return Err(format!("cannot replace {}: {e}", current.display()));
-            }
-            Ok(old)
-        })();
-        match result {
-            Ok(old) => swapped.push((current, old)),
-            Err(e) => {
-                // Put back what was already replaced and drop the rest.
-                for (current, old) in swapped.into_iter().rev() {
-                    let _ = fs::remove_file(&current);
-                    if let Some(old) = old {
-                        let _ = fs::rename(old, &current);
-                    }
-                }
-                for w in &written {
-                    let _ = fs::remove_file(w);
-                }
-                return Err(e);
-            }
-        }
-    }
-    Ok(())
-}
+/// Mounts the disk image, copies its app next to `bundle` and swaps it in.
+#[cfg(target_os = "macos")]
+fn install_bundle(bundle: &Path, dmg: &[u8]) -> Result<(), String> {
+    use std::process::Command;
 
-/// `<name>.old`, or `<name>.old-2`, … when an older one is still in use.
-fn free_old_name(dir: &Path, name: &Path) -> PathBuf {
-    let first = dir.join(with_suffix(name, ".old"));
-    if !first.exists() || fs::remove_file(&first).is_ok() {
-        return first;
-    }
-    (2..)
-        .map(|n| dir.join(with_suffix(name, &format!(".old-{n}"))))
-        .find(|p| !p.exists() || fs::remove_file(p).is_ok())
-        .expect("an unused name")
-}
-
-fn with_suffix(name: &Path, suffix: &str) -> PathBuf {
-    let mut s = name.as_os_str().to_owned();
-    s.push(suffix);
-    PathBuf::from(s)
-}
-
-fn install_bundle(bundle: &Path, zip: &[u8]) -> Result<(), String> {
     let parent = bundle.parent().ok_or("the app has no parent folder")?;
     let app_name = bundle.file_name().ok_or("the app has no name")?.to_owned();
-    let files = read_zip(zip)?;
     let staging = parent.join(STAGING);
     let _ = fs::remove_dir_all(&staging);
+    fs::create_dir_all(&staging)
+        .map_err(|e| format!("cannot write to {}: {e}", parent.display()))?;
     let fail = |e: String| {
         let _ = fs::remove_dir_all(&staging);
         e
     };
-    // The zip's ModelViewer.app/… lands in staging/ModelViewer.app/….
-    for (rel, bytes, mode) in &files {
-        let Some(inside) = rel.strip_prefix("ModelViewer.app").ok() else {
-            continue; // README.txt and the other files next to the app
-        };
-        let dest = staging.join("ModelViewer.app").join(inside);
-        if let Some(d) = dest.parent() {
-            fs::create_dir_all(d)
-                .map_err(|e| fail(format!("cannot write to {}: {e}", parent.display())))?;
+    let scratch = std::env::temp_dir().join(format!("ModelViewer-update-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&scratch);
+    let mount = scratch.join("mount");
+    fs::create_dir_all(&mount).map_err(|e| fail(format!("{}: {e}", scratch.display())))?;
+    let image = scratch.join("update.dmg");
+    let result = (|| {
+        fs::write(&image, dmg).map_err(|e| format!("cannot save the disk image: {e}"))?;
+        run(Command::new("hdiutil")
+            .args([
+                "attach",
+                "-nobrowse",
+                "-readonly",
+                "-noautoopen",
+                "-mountpoint",
+            ])
+            .arg(&mount)
+            .arg(&image))?;
+        // ditto keeps permissions, symbolic links and the code signature.
+        let copied = run(Command::new("ditto")
+            .arg(mount.join("ModelViewer.app"))
+            .arg(staging.join("ModelViewer.app")));
+        if run(Command::new("hdiutil").arg("detach").arg(&mount)).is_err() {
+            let _ = run(Command::new("hdiutil")
+                .args(["detach", "-force"])
+                .arg(&mount));
         }
-        fs::write(&dest, bytes)
-            .map_err(|e| fail(format!("cannot write to {}: {e}", parent.display())))?;
-        set_mode(&dest, *mode).map_err(fail)?;
-    }
+        copied
+    })();
+    let _ = fs::remove_dir_all(&scratch);
+    result.map_err(fail)?;
+
     let new_app = staging.join("ModelViewer.app");
     if !new_app.join("Contents/Info.plist").is_file() {
-        return Err(fail("the release zip has no ModelViewer.app".into()));
+        return Err(fail("the disk image has no ModelViewer.app".into()));
     }
     let old = parent.join(OLD_BUNDLE);
     let _ = fs::remove_dir_all(&old);
@@ -284,43 +270,37 @@ fn install_bundle(bundle: &Path, zip: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(unix)]
-fn set_mode(path: &Path, mode: Option<u32>) -> Result<(), String> {
-    use std::os::unix::fs::PermissionsExt;
-    if let Some(mode) = mode {
-        fs::set_permissions(path, fs::Permissions::from_mode(mode & 0o777))
-            .map_err(|e| format!("{}: {e}", path.display()))?;
-    }
-    Ok(())
+#[cfg(not(target_os = "macos"))]
+fn install_bundle(_: &Path, _: &[u8]) -> Result<(), String> {
+    Err("app bundles update only on macOS".into())
 }
 
-#[cfg(not(unix))]
-fn set_mode(_: &Path, _: Option<u32>) -> Result<(), String> {
-    Ok(())
+/// Runs a command; its error output becomes the error.
+#[cfg(target_os = "macos")]
+fn run(cmd: &mut std::process::Command) -> Result<(), String> {
+    let program = cmd.get_program().to_string_lossy().into_owned();
+    let out = cmd
+        .output()
+        .map_err(|e| format!("cannot run {program}: {e}"))?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{program} failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
 
     fn temp_dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("mv-update-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
-    }
-
-    fn make_zip(files: &[(&str, &[u8])]) -> Vec<u8> {
-        let mut out = Cursor::new(Vec::new());
-        let mut z = zip::ZipWriter::new(&mut out);
-        let opts = zip::write::SimpleFileOptions::default().unix_permissions(0o755);
-        for (name, bytes) in files {
-            z.start_file(*name, opts).unwrap();
-            z.write_all(bytes).unwrap();
-        }
-        z.finish().unwrap();
-        out.into_inner()
     }
 
     #[test]
@@ -332,107 +312,24 @@ mod tests {
     }
 
     #[test]
-    fn replaces_folder_files_and_cleans_up() {
-        let dir = temp_dir("folder");
-        fs::write(dir.join(EXE), b"old exe").unwrap();
-        fs::write(dir.join(DLL), b"old dll").unwrap();
-        fs::write(dir.join("README.txt"), b"old readme").unwrap();
-        let zip = make_zip(&[
-            ("ModelViewer-0.2.0-windows-x64/ModelViewer.exe", b"new exe"),
-            (
-                "ModelViewer-0.2.0-windows-x64/ModelViewerShell.dll",
-                b"new dll",
-            ),
-            ("ModelViewer-0.2.0-windows-x64/README.txt", b"new readme"),
-            ("ModelViewer-0.2.0-windows-x64/LICENSE-MIT.txt", b"mit"),
-        ]);
-        install(&Install::Folder(dir.clone()), &zip).unwrap();
-        assert_eq!(fs::read(dir.join(EXE)).unwrap(), b"new exe");
-        assert_eq!(fs::read(dir.join(DLL)).unwrap(), b"new dll");
-        assert_eq!(fs::read(dir.join("LICENSE-MIT.txt")).unwrap(), b"mit");
+    fn setup_command_line() {
         assert_eq!(
-            fs::read(dir.join("ModelViewer.exe.old")).unwrap(),
-            b"old exe"
-        );
-        cleanup(&Install::Folder(dir.clone()));
-        let mut left: Vec<_> = fs::read_dir(&dir)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().into_string().unwrap())
-            .collect();
-        left.sort();
-        assert_eq!(
-            left,
+            setup_args(false, None),
             [
-                "LICENSE-MIT.txt",
-                "ModelViewer.exe",
-                "ModelViewerShell.dll",
-                "README.txt"
+                "/SILENT",
+                "/SUPPRESSMSGBOXES",
+                "/NORESTART",
+                "/SP-",
+                "/CURRENTUSER"
             ]
         );
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn bad_zips_change_nothing() {
-        let dir = temp_dir("bad");
-        fs::write(dir.join(EXE), b"old exe").unwrap();
-        let target = Install::Folder(dir.clone());
-        assert!(install(&target, b"not a zip").is_err());
-        let no_exe = make_zip(&[("top/README.txt", b"x")]);
-        assert!(
-            install(&target, &no_exe)
-                .unwrap_err()
-                .contains("no ModelViewer.exe")
-        );
-        let nested = make_zip(&[("top/ModelViewer.exe", b"x"), ("top/sub/a.txt", b"y")]);
-        assert!(
-            install(&target, &nested)
-                .unwrap_err()
-                .contains("unexpected folder")
-        );
-        assert_eq!(fs::read(dir.join(EXE)).unwrap(), b"old exe");
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn replaces_bundle() {
-        let dir = temp_dir("bundle");
-        let bundle = dir.join("ModelViewer.app");
-        fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
-        fs::write(bundle.join("Contents/Info.plist"), b"old").unwrap();
-        fs::write(bundle.join("Contents/MacOS/ModelViewer"), b"old bin").unwrap();
-        let zip = make_zip(&[
-            (
-                "ModelViewer-0.2.0-macos-universal/ModelViewer.app/Contents/Info.plist",
-                b"new",
-            ),
-            (
-                "ModelViewer-0.2.0-macos-universal/ModelViewer.app/Contents/MacOS/ModelViewer",
-                b"new bin",
-            ),
-            ("ModelViewer-0.2.0-macos-universal/README.txt", b"readme"),
-        ]);
-        let target = Install::Bundle(bundle.clone());
-        install(&target, &zip).unwrap();
+        let model = Path::new(r"C:\Models\A duck.glb");
+        let args = setup_args(true, Some(Some(model)));
         assert_eq!(
-            fs::read(bundle.join("Contents/MacOS/ModelViewer")).unwrap(),
-            b"new bin"
+            args[4..],
+            ["/ALLUSERS", "/RELAUNCH=yes", r"/OPEN=C:\Models\A duck.glb"]
         );
-        assert!(dir.join(OLD_BUNDLE).is_dir());
-        assert!(!dir.join(STAGING).exists());
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = fs::metadata(bundle.join("Contents/MacOS/ModelViewer"))
-                .unwrap()
-                .permissions()
-                .mode();
-            assert_eq!(mode & 0o111, 0o111, "executable bit");
-        }
-        cleanup(&target);
-        assert!(!dir.join(OLD_BUNDLE).exists());
-        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(setup_args(true, Some(None))[5..], ["/RELAUNCH=yes"]);
     }
 
     #[test]
@@ -440,19 +337,105 @@ mod tests {
         if cfg!(target_os = "macos") {
             let exe = Path::new("/Applications/ModelViewer.app/Contents/MacOS/ModelViewer");
             assert_eq!(
-                locate_from(exe),
+                locate_from(exe, |_| None),
                 Ok(Install::Bundle("/Applications/ModelViewer.app".into()))
             );
-            assert!(locate_from(Path::new("/usr/local/bin/ModelViewer")).is_err());
+            assert!(locate_from(Path::new("/usr/local/bin/ModelViewer"), |_| None).is_err());
         } else {
-            let dir = temp_dir("locate");
-            assert!(locate_from(&dir.join(EXE)).is_err(), "no DLL next to it");
-            fs::write(dir.join(DLL), b"").unwrap();
-            assert_eq!(
-                locate_from(&dir.join(EXE)),
-                Ok(Install::Folder(dir.clone()))
+            let exe = Path::new(r"C:\Program Files\Model Viewer\ModelViewer.exe");
+            assert!(
+                locate_from(exe, |_| None)
+                    .unwrap_err()
+                    .contains("not installed with the installer")
             );
-            let _ = fs::remove_dir_all(&dir);
+            assert_eq!(
+                locate_from(exe, |_| Some(true)),
+                Ok(Install::Setup {
+                    dir: r"C:\Program Files\Model Viewer".into(),
+                    all_users: true
+                })
+            );
         }
+    }
+
+    #[test]
+    fn saves_the_setup_and_cleans_up() {
+        let dir = temp_dir("setup");
+        fs::write(dir.join("ModelViewerShell.dll.20261129.old"), b"").unwrap();
+        fs::write(dir.join("ModelViewer.exe"), b"exe").unwrap();
+        let target = Install::Setup {
+            dir: dir.clone(),
+            all_users: false,
+        };
+        let version = format!("0.0.0-test.{}", std::process::id());
+        install(&target, &version, b"setup").unwrap();
+        assert_eq!(fs::read(setup_path(&version)).unwrap(), b"setup");
+        cleanup(&target);
+        assert!(!setup_path(&version).exists());
+        let left: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(left, ["ModelViewer.exe"]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A disk image like the release's, made with hdiutil.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn replaces_bundle_from_disk_image() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::Command;
+
+        let dir = temp_dir("bundle");
+        let bundle = dir.join("ModelViewer.app");
+        fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
+        fs::write(bundle.join("Contents/Info.plist"), b"old").unwrap();
+        fs::write(bundle.join("Contents/MacOS/ModelViewer"), b"old bin").unwrap();
+
+        let content = dir.join("image");
+        let new_app = content.join("ModelViewer.app/Contents/MacOS");
+        fs::create_dir_all(&new_app).unwrap();
+        fs::write(content.join("ModelViewer.app/Contents/Info.plist"), b"new").unwrap();
+        fs::write(new_app.join("ModelViewer"), b"new bin").unwrap();
+        fs::set_permissions(
+            new_app.join("ModelViewer"),
+            fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        fs::write(content.join("README.txt"), b"readme").unwrap();
+        let dmg = dir.join("test.dmg");
+        run(Command::new("hdiutil")
+            .args([
+                "create",
+                "-volname",
+                "MV test",
+                "-fs",
+                "HFS+",
+                "-format",
+                "UDZO",
+                "-srcfolder",
+            ])
+            .arg(&content)
+            .arg(&dmg))
+        .unwrap();
+
+        let target = Install::Bundle(bundle.clone());
+        assert!(install(&target, "9.9.9", b"not a disk image").is_err());
+        assert_eq!(
+            fs::read(bundle.join("Contents/Info.plist")).unwrap(),
+            b"old"
+        );
+
+        install(&target, "9.9.9", &fs::read(&dmg).unwrap()).unwrap();
+        let bin = bundle.join("Contents/MacOS/ModelViewer");
+        assert_eq!(fs::read(&bin).unwrap(), b"new bin");
+        let mode = fs::metadata(&bin).unwrap().permissions().mode();
+        assert_eq!(mode & 0o111, 0o111, "executable bit");
+        assert!(dir.join(OLD_BUNDLE).is_dir());
+        assert!(!dir.join(STAGING).exists());
+        cleanup(&target);
+        assert!(!dir.join(OLD_BUNDLE).exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

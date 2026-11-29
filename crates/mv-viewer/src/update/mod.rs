@@ -2,12 +2,13 @@
 //!
 //! At every start (if enabled) and on request, a worker thread
 //! asks GitHub for the latest release. If it is newer, the window offers it;
-//! installing downloads the zip for this platform, checks it against the
-//! release's `SHA256SUMS.txt`, and swaps the files in place (see
-//! [`install`]). The new version runs after a restart.
+//! installing downloads the installer for this platform (Windows setup exe,
+//! macOS disk image), checks it against the release's `SHA256SUMS.txt`, and
+//! installs it (see [`install`]). The new version runs after a restart.
 //!
-//! Only copies installed from a release zip update themselves; a development
-//! build only checks and links to the release page.
+//! Only copies installed from a release update themselves (on Windows, with
+//! the installer); a development build only checks and links to the release
+//! page.
 
 pub mod github;
 pub mod install;
@@ -22,7 +23,7 @@ use crate::prefs::Prefs;
 use github::Release;
 use install::Install;
 
-/// Largest download accepted (the zips are about 8 and 20 MB).
+/// Largest download accepted (the installers are about 12 and 40 MB).
 const MAX_DOWNLOAD: u64 = 200 * 1024 * 1024;
 
 /// `owner/name` of the GitHub repository, from the crate's `repository`.
@@ -51,7 +52,8 @@ pub enum Status {
     /// Bytes received of the total (0 if unknown).
     Downloading(Release, u64, u64),
     Installing(Release),
-    /// Installed; the new version starts after a restart.
+    /// Installed (Windows: downloaded, the setup runs at the restart); the
+    /// new version starts after a restart.
     Installed(Release),
     Failed(String),
 }
@@ -236,9 +238,9 @@ pub fn check_now(current: &Version) -> Result<Option<Release>, String> {
     github::parse_latest(&body, current, github::asset_suffixes())
 }
 
-/// Downloads `release`'s zip and checksums, verifies, and installs over
-/// `target`. `progress(done, total)` reports the download; `installing()`
-/// is called before the files are swapped.
+/// Downloads `release`'s installer and checksums, verifies, and installs
+/// over `target`. `progress(done, total)` reports the download;
+/// `installing()` is called before the files are swapped.
 pub fn download_and_install(
     release: &Release,
     target: &Install,
@@ -295,16 +297,7 @@ pub fn download_and_install(
 
     install::verify(&bytes, &expected)?;
     installing();
-    install::install(target, &bytes)?;
-    // A copy from the Windows installer: keep its version in Settings → Apps
-    // current. Not worth failing the update over.
-    #[cfg(windows)]
-    if let install::Install::Folder(dir) = target
-        && let Err(e) = shell::register::note_installed_version(dir, &release.version.to_string())
-    {
-        eprintln!("ModelViewer: {e}");
-    }
-    Ok(())
+    install::install(target, &release.version.to_string(), &bytes)
 }
 
 /// Opens a web page in the default browser.
@@ -348,10 +341,16 @@ pub fn update_cli() -> Result<(), String> {
         },
         || println!("  checksum OK; installing"),
     )?;
-    println!(
-        "Installed {}. Start Model Viewer again to use it.",
-        release.version
-    );
+    if let Install::Setup { all_users, .. } = target {
+        // The setup replaces this program, so it runs after we exit.
+        install::start_setup(&release.version.to_string(), all_users, None)?;
+        println!("The installer is installing {}.", release.version);
+    } else {
+        println!(
+            "Installed {}. Start Model Viewer again to use it.",
+            release.version
+        );
+    }
     Ok(())
 }
 

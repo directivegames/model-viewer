@@ -493,20 +493,30 @@ impl App {
             status: self.updater.status(),
             auto_check: self.updater.auto_check(),
             cannot_install: self.updater.target.as_ref().err().cloned(),
+            installs_on_restart: self
+                .updater
+                .target
+                .as_ref()
+                .is_ok_and(crate::update::install::installs_on_restart),
         });
         state.window.request_redraw();
     }
 
     /// Starts the newly installed version (with the current model) and quits.
+    /// On Windows the installer runs first and then starts it.
     fn restart_for_update(&mut self, event_loop: &ActiveEventLoop) {
         let Ok(target) = &self.updater.target else {
+            return;
+        };
+        let crate::update::Status::Installed(release) = self.updater.status() else {
             return;
         };
         // Before the new copy starts and reads them.
         if let Some(state) = &mut self.state {
             state.save_prefs(Duration::ZERO);
         }
-        match crate::update::install::relaunch(target, self.current.as_deref()) {
+        let version = release.version.to_string();
+        match crate::update::install::relaunch(target, &version, self.current.as_deref()) {
             Ok(()) => event_loop.exit(),
             Err(e) => {
                 if let Some(state) = &mut self.state {
