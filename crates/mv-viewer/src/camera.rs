@@ -15,6 +15,14 @@ const MARGIN: f32 = 1.12;
 pub const ZOOM_STEP: f32 = 0.85;
 const PITCH_LIMIT: f32 = 89.0 * std::f32::consts::PI / 180.0;
 
+/// A world axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Axis {
+    X,
+    Y,
+    Z,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct OrbitCamera {
     pub target: Vec3,
@@ -123,6 +131,28 @@ impl OrbitCamera {
         glam::camera::rh::proj::directx::perspective(FOV_Y, aspect.max(1e-3), near, far)
     }
 
+    /// Looks along a world axis at the same target and distance: from +X,
+    /// −X, +Y (top), −Y (bottom), +Z (front) or −Z (back). Top and bottom
+    /// stop at the pitch limit so the camera keeps an up direction.
+    pub fn look_from(&mut self, axis: Axis, positive: bool) {
+        use std::f32::consts::{FRAC_PI_2, PI};
+        let (yaw, pitch) = match (axis, positive) {
+            (Axis::X, true) => (FRAC_PI_2, 0.0),
+            (Axis::X, false) => (-FRAC_PI_2, 0.0),
+            (Axis::Y, true) => (0.0, PITCH_LIMIT),
+            (Axis::Y, false) => (0.0, -PITCH_LIMIT),
+            (Axis::Z, true) => (0.0, 0.0),
+            (Axis::Z, false) => (PI, 0.0),
+        };
+        self.yaw = yaw;
+        self.pitch = pitch;
+    }
+
+    /// Direction from the target to the eye (unit length).
+    pub fn back_dir(&self) -> Vec3 {
+        self.back()
+    }
+
     /// Rotates by a mouse drag of `delta` physical pixels.
     pub fn orbit(&mut self, delta: Vec2) {
         self.yaw -= delta.x * 0.008;
@@ -189,6 +219,17 @@ mod tests {
         cam.zoom(1.0, Vec2::ZERO, 1.0);
         assert!(cam.target.distance(before) < 1e-5);
         assert!(cam.distance < d);
+    }
+
+    #[test]
+    fn look_from_axes() {
+        let mut cam = OrbitCamera::default();
+        for (axis, dir) in [(Axis::X, Vec3::X), (Axis::Y, Vec3::Y), (Axis::Z, Vec3::Z)] {
+            cam.look_from(axis, true);
+            assert!(cam.back().dot(dir) > 0.99, "{axis:?}");
+            cam.look_from(axis, false);
+            assert!(cam.back().dot(-dir) > 0.99, "-{axis:?}");
+        }
     }
 
     #[test]

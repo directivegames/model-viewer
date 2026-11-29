@@ -266,6 +266,7 @@ impl ApplicationHandler<UserEvent> for App {
                         "g" => v.settings.grid = !v.settings.grid,
                         "l" => v.settings.lighting = !v.settings.lighting,
                         "s" => v.settings.stats = !v.settings.stats,
+                        "a" => v.settings.gizmo = !v.settings.gizmo,
                         "1" => v.settings.shading = Shading::Shaded,
                         "2" => v.settings.shading = Shading::BaseColor,
                         "3" => v.settings.shading = Shading::Normals,

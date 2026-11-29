@@ -9,7 +9,7 @@ use mv_core::anim::Pose;
 
 use crate::renderer::{FrameStats, GpuScene, Renderer, Settings};
 use crate::stats::FrameTimer;
-use crate::ui::{self, Integration, ModelSummary, StatsView, UiAction, UiModel};
+use crate::ui::{self, GizmoView, Integration, ModelSummary, StatsView, UiAction, UiModel};
 
 /// Animation playback.
 #[derive(Debug, Clone)]
@@ -79,6 +79,7 @@ impl Viewer {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
         let egui_ctx = egui::Context::default();
         egui_ctx.set_theme(egui::Theme::Dark);
+        ui::style::apply(&egui_ctx);
         Self {
             renderer: Renderer::new(device, queue, format),
             model: None,
@@ -234,6 +235,12 @@ impl Viewer {
         // the overlay then says the viewer is idle instead of a stale rate.
         // (Requested inside the pass: egui drops requests made between passes.)
         let idle_check = stats.as_ref().is_some_and(|s| s.rate.is_some());
+        let (right, up) = self.camera.basis();
+        let view = GizmoView {
+            right,
+            up,
+            back: self.camera.back_dir(),
+        };
         let mut full = ctx.run_ui(raw_input, |ui| {
             if idle_check {
                 ui.ctx().request_repaint_after(Duration::from_millis(600));
@@ -254,6 +261,7 @@ impl Viewer {
                     integration: self.integration.as_ref(),
                     stats: stats.as_ref(),
                     anim: &mut self.anim,
+                    view,
                 },
             );
             central = ui.available_rect_before_wrap();
@@ -276,6 +284,7 @@ impl Viewer {
             match action {
                 UiAction::Frame => self.frame_model(),
                 UiAction::Reset => self.reset_view(),
+                UiAction::LookFrom(axis, positive) => self.camera.look_from(*axis, *positive),
                 // Handled by the window.
                 _ => {}
             }

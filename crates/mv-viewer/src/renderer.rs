@@ -43,6 +43,8 @@ pub struct Settings {
     pub grid: bool,
     /// Show the stats overlay (frame rate, triangles, vertices, draw calls).
     pub stats: bool,
+    /// Show the axis gizmo (drawn by the UI, not the renderer).
+    pub gizmo: bool,
     /// Linear RGB.
     pub background: [f32; 3],
 }
@@ -55,6 +57,7 @@ impl Default for Settings {
             wireframe: false,
             grid: true,
             stats: true,
+            gizmo: true,
             background: [0.045, 0.05, 0.06],
         }
     }
