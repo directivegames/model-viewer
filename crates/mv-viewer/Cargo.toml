@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [[bin]]
 name = "ModelViewer"
@@ -19,6 +20,13 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 mv-core = { version = "0.1.0", path = "../mv-core" }
 pollster = "1.0.3"
 rfd = { version = "0.18.0", default-features = false }
+# Updates from GitHub releases: HTTPS with the system's certificate store,
+# SHA-256 of the download, and the release zip.
+semver = "1"
+serde_json = "1"
+sha2 = "0.11"
+ureq = { version = "3.5", default-features = false, features = ["rustls", "platform-verifier"] }
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "dx12", "metal", "vulkan", "wgsl"] }
 winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 

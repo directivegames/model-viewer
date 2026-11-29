@@ -100,6 +100,23 @@ workflow by hand (Actions → Release → Run workflow) builds the zips as
 workflow artifacts without making a release, for checking a build. The
 builds are unsigned (macOS ad hoc); the release notes say so.
 
+## What the updater relies on
+
+Installed copies update themselves from the latest GitHub release
+(`crates/mv-viewer/src/update/`). They find their download by name, so keep:
+
+- the tag `v<version>` (semver; pre-releases are never offered),
+- the zip names `ModelViewer-<version>-windows-x64.zip` and
+  `ModelViewer-<version>-macos-universal.zip` (or `-macos-arm64` /
+  `-macos-x86_64`), each with one top-level folder holding the files as
+  `cargo xtask dist` lays them out,
+- `SHA256SUMS.txt` listing both zips (`sha256sum` format).
+
+To try an update against the latest release without publishing one, run a
+packaged copy with `MODELVIEWER_FAKE_VERSION=0.0.1` (it then believes it is
+older); set `APPDATA` (Windows) or `HOME` (macOS) to a scratch folder to keep
+the settings file out of your profile.
+
 ## Before a release
 
 - [ ] Set the version in `Cargo.toml` (`[workspace.package]`).

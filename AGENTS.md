@@ -70,6 +70,13 @@ Design and roadmap: `docs/PLAN.md`. Build and usage: `README.md`.
   The project is MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`, the
   workspace `license` field); every crate uses `license.workspace = true`.
   Check that a new dependency's licence is compatible with shipping it.
+- Updates (`crates/mv-viewer/src/update/`): the app downloads the release
+  zip whose name ends in its platform suffix and checks `SHA256SUMS.txt`
+  (`docs/packaging.md` lists the contract); do not rename release assets or
+  change the zip layout without updating `update/github.rs` and
+  `update/install.rs`. Test against the real latest release with a
+  packaged copy and `MODELVIEWER_FAKE_VERSION=0.0.1` (and `APPDATA`/`HOME`
+  pointed at a scratch folder); never run `--update` on a copy you need.
 - Keep the dependency list small; every new crate is compiled into shipped
   binaries. Prefer `default-features = false` and enable only what is used.
 - Test models in `tests/models/` keep their upstream licence files. Add new

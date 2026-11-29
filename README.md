@@ -133,6 +133,35 @@ ModelViewer --screenshot out.png [--size 1280x800] [--no-ui] \
     [--animation <n|none>] [--time <s>] model.glb
 ```
 
+## Updates
+
+Model Viewer updates itself from the
+[GitHub releases](https://github.com/directivegames/model-viewer/releases):
+
+- At start it asks GitHub for the latest release, at most once a day (turn
+  this off with **Check automatically** in the panel's **Updates** card;
+  **Check now** checks on demand). Development builds only check on demand.
+- When a newer release exists, the toolbar shows **Update to <version>**
+  and the Updates card offers **Install**, **Release notes** and **Skip**
+  (a skipped version is not offered automatically again).
+- **Install** downloads the zip for this platform, checks it against the
+  release's `SHA256SUMS.txt` and replaces the installed files: on Windows
+  the exe, the thumbnail DLL and the text files in its folder (the old ones
+  are kept as `*.old` and deleted at the next start); on macOS the whole
+  `ModelViewer.app`. **Restart for <version>** then starts the new version
+  with the same model.
+- Only a copy unpacked from a release zip replaces itself; a development
+  build links to the release page instead. The folder must be writable
+  (not `Program Files`).
+- From a terminal: `ModelViewer --update` checks and installs;
+  `ModelViewer --version` prints the version.
+
+The checksum guards against a damaged download, not against a compromised
+release: the builds are not code-signed yet (see
+[docs/packaging.md](docs/packaging.md)). Settings live in
+`%APPDATA%\ModelViewer\settings.json` (Windows) or
+`~/Library/Application Support/ModelViewer/settings.json` (macOS).
+
 ## Explorer integration (Windows)
 
 ```sh

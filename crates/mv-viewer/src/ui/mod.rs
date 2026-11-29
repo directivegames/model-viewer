@@ -5,11 +5,13 @@ mod gizmo;
 mod panel;
 pub mod style;
 mod timeline;
+mod updates;
 mod widgets;
 
 use egui::{Color32, CornerRadius, RichText};
 
 pub use gizmo::GizmoView;
+pub use updates::UpdateView;
 
 use crate::camera::Axis;
 use crate::renderer::{FrameStats, Settings};
@@ -39,6 +41,8 @@ pub struct UiModel<'a> {
     pub anim: &'a mut crate::viewer::AnimState,
     /// The camera's orientation, for the axis gizmo.
     pub view: GizmoView,
+    /// Updates (window mode only).
+    pub updates: Option<&'a UpdateView>,
 }
 
 /// What the stats overlay shows.
@@ -64,6 +68,13 @@ pub enum UiAction {
     DisableThumbnails,
     /// Finder section button (macOS): make Model Viewer the default app.
     MakeDefault,
+    /// Updates (window mode).
+    CheckForUpdates,
+    InstallUpdate,
+    SkipUpdate,
+    OpenReleasePage,
+    RestartForUpdate,
+    SetAutoCheck(bool),
 }
 
 /// The panel's Explorer section (Windows: file association and thumbnail
@@ -97,9 +108,10 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
         stats,
         anim,
         view,
+        updates,
     } = m;
 
-    toolbar(ui, model, settings, show_panel, &mut actions);
+    toolbar(ui, model, settings, show_panel, updates, &mut actions);
 
     if *show_panel {
         egui::Panel::right("details")
@@ -121,6 +133,7 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
                             wireframe_supported,
                             model,
                             integration,
+                            updates,
                             &mut actions,
                         );
                     });
@@ -182,6 +195,7 @@ fn toolbar(
     model: Option<&ModelSummary>,
     settings: &mut Settings,
     show_panel: &mut bool,
+    updates: Option<&UpdateView>,
     actions: &mut Vec<UiAction>,
 ) {
     egui::Panel::top("toolbar")
@@ -229,6 +243,10 @@ fn toolbar(
                         .on_hover_text("Show or hide the details panel");
                     ui.toggle_value(&mut settings.stats, "Stats")
                         .on_hover_text("S: frame rate, triangles, vertices, draw calls");
+                    if let Some(u) = updates {
+                        ui.add_space(6.0);
+                        updates::toolbar_button(ui, u, actions);
+                    }
                 });
             });
         });
