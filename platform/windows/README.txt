@@ -41,6 +41,7 @@ Controls
   A                              axis gizmo
   M                              materials list (click one, or move with
                                  Up / Down, to highlight where it is used)
+  T                              textures list, the same way
   D                              draw calls, each in its own colour
   B                              skeleton: off, bones, bones and names
   V                              vsync (limit to the display's refresh rate)

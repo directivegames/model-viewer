@@ -21,7 +21,9 @@ pub enum Command {
     Gizmo,
     /// The materials list over the view (M).
     Materials,
-    /// Select the previous / next material in the list (Up / Down).
+    /// The textures list over the view (T).
+    Textures,
+    /// Select the previous / next row of the shown list (Up / Down).
     PrevMaterial,
     NextMaterial,
     /// Each draw call in its own colour (D).
@@ -36,7 +38,7 @@ pub enum Command {
     ReleaseNotes,
 }
 
-pub const ALL: [Command; 24] = [
+pub const ALL: [Command; 25] = [
     Command::Open,
     Command::OpenUrl,
     Command::Quit,
@@ -52,6 +54,7 @@ pub const ALL: [Command; 24] = [
     Command::Grid,
     Command::Gizmo,
     Command::Materials,
+    Command::Textures,
     Command::PrevMaterial,
     Command::NextMaterial,
     Command::DrawCalls,
@@ -82,6 +85,7 @@ impl Command {
             Command::Grid => "grid",
             Command::Gizmo => "gizmo",
             Command::Materials => "materials",
+            Command::Textures => "textures",
             Command::PrevMaterial => "previous-material",
             Command::NextMaterial => "next-material",
             Command::DrawCalls => "draw-calls",
@@ -111,6 +115,7 @@ impl Command {
             "a" => Command::Gizmo,
             "b" => Command::Skeleton,
             "m" => Command::Materials,
+            "t" => Command::Textures,
             "d" => Command::DrawCalls,
             "v" => Command::Vsync,
             "1" => Command::Shading(Shading::Shaded),

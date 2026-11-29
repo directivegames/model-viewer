@@ -3,11 +3,13 @@
 //! messages).
 
 mod gizmo;
+mod list;
 pub mod materials;
 mod open_url;
 mod panel;
 pub mod skeleton;
 pub mod style;
+pub mod textures;
 mod timeline;
 mod updates;
 mod viewbar;
@@ -16,12 +18,14 @@ mod widgets;
 use egui::{CornerRadius, RichText};
 
 pub use gizmo::GizmoView;
-pub use materials::{MaterialEntry, MaterialPick};
+pub use list::ListPick;
+pub use materials::MaterialEntry;
 pub use open_url::UrlPrompt;
+pub use textures::TextureEntry;
 pub use updates::UpdateView;
 
 use crate::camera::Axis;
-use crate::renderer::{FrameStats, Settings};
+use crate::renderer::{DebugView, FrameStats, Settings};
 
 /// What the UI shows about the current model.
 #[derive(Default)]
@@ -34,6 +38,8 @@ pub struct ModelSummary {
     pub animations: Vec<Clip>,
     /// The materials list (M).
     pub materials: Vec<MaterialEntry>,
+    /// The textures list (T).
+    pub textures: Vec<TextureEntry>,
 }
 
 /// One animation, as the timeline shows it.
@@ -97,8 +103,9 @@ pub struct UiModel<'a> {
     pub has_skeleton: bool,
     /// Bones is on and cannot be turned off (an animation-only file).
     pub bones_forced: bool,
-    /// The material picked in the materials list.
-    pub material_pick: &'a mut MaterialPick,
+    /// The rows picked in the materials and textures lists.
+    pub material_pick: &'a mut ListPick,
+    pub texture_pick: &'a mut ListPick,
 }
 
 /// What the stats overlay shows.
@@ -172,6 +179,7 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
         has_skeleton,
         bones_forced,
         material_pick,
+        texture_pick,
     } = m;
 
     if let Some(u) = updates {
@@ -208,14 +216,17 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
         } else {
             viewbar::Bones::Available
         };
-        let has_materials = model.is_some_and(|m| !m.materials.is_empty());
+        let lists = viewbar::Lists {
+            materials: model.is_some_and(|m| !m.materials.is_empty()),
+            textures: model.is_some_and(|m| !m.textures.is_empty()),
+        };
         let bar = viewbar::show(
             ui.ctx(),
             corner,
             settings,
             wireframe_supported,
             bones,
-            has_materials,
+            lists,
         );
         corner.y = bar.bottom() + 8.0;
     }
@@ -235,16 +246,20 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
     let timeline = model
         .filter(|m| !m.animations.is_empty())
         .and_then(|model| timeline::show(ui.ctx(), view_rect, model, anim));
-    // The materials list under the stats box, down to the timeline.
-    if let Some(model) = model.filter(|m| settings.materials && !m.materials.is_empty()) {
-        let bottom = timeline.map_or(view_rect.bottom() - 12.0, |bar| bar.top() - 8.0);
-        materials::show(
-            ui.ctx(),
-            corner,
-            bottom - corner.y,
-            &model.materials,
-            material_pick,
-        );
+    // The materials or textures list under the stats box, down to the
+    // timeline.
+    if let Some(model) = model {
+        let height = timeline.map_or(view_rect.bottom() - 12.0, |bar| bar.top() - 8.0) - corner.y;
+        match settings.debug {
+            DebugView::Materials if !model.materials.is_empty() => {
+                materials::show(ui.ctx(), corner, height, &model.materials, material_pick);
+            }
+            DebugView::Textures if !model.textures.is_empty() => {
+                let bottom_left = egui::pos2(corner.x, corner.y + height);
+                textures::show(ui.ctx(), corner, bottom_left, &model.textures, texture_pick);
+            }
+            _ => {}
+        }
     }
     if model.is_some() && settings.gizmo {
         // Bottom right; above the timeline when the timeline reaches under it.

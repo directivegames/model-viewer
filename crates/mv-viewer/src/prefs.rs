@@ -12,7 +12,7 @@ use std::sync::Mutex;
 
 use serde_json::{Map, Value, json};
 
-use crate::renderer::{Settings, Shading, SkeletonMode};
+use crate::renderer::{DebugView, Settings, Shading, SkeletonMode};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Prefs {
@@ -137,9 +137,16 @@ fn view_from_json(v: &Value) -> Settings {
         wireframe: flag("wireframe", d.wireframe),
         grid: flag("grid", d.grid),
         gizmo: flag("gizmo", d.gizmo),
-        materials: flag("materials", d.materials),
-        // One debug view at a time; the materials list wins.
-        draw_calls: flag("draw_calls", d.draw_calls) && !flag("materials", d.materials),
+        debug: match v["debug"].as_str() {
+            Some("materials") => DebugView::Materials,
+            Some("textures") => DebugView::Textures,
+            Some("draw_calls") => DebugView::DrawCalls,
+            Some(_) => DebugView::Off,
+            // Before textures: one flag per view.
+            None if flag("materials", false) => DebugView::Materials,
+            None if flag("draw_calls", false) => DebugView::DrawCalls,
+            None => d.debug,
+        },
         skeleton: match &v["skeleton"] {
             Value::String(m) if m == "off" => SkeletonMode::Off,
             Value::String(m) if m == "bones" => SkeletonMode::Bones,
@@ -170,8 +177,12 @@ fn view_to_json(s: &Settings) -> Value {
         "wireframe": s.wireframe,
         "grid": s.grid,
         "gizmo": s.gizmo,
-        "materials": s.materials,
-        "draw_calls": s.draw_calls,
+        "debug": match s.debug {
+            DebugView::Off => "off",
+            DebugView::Materials => "materials",
+            DebugView::Textures => "textures",
+            DebugView::DrawCalls => "draw_calls",
+        },
         "skeleton": match s.skeleton {
             SkeletonMode::Off => "off",
             SkeletonMode::Bones => "bones",
@@ -260,8 +271,7 @@ mod tests {
             wireframe: true,
             grid: false,
             gizmo: false,
-            materials: true,
-            draw_calls: false,
+            debug: DebugView::Textures,
             skeleton: SkeletonMode::Names,
             vsync: false,
             background: [0.25, 0.5, 0.05],
@@ -279,9 +289,11 @@ mod tests {
         assert!(!s.grid);
         assert_eq!(s.shading, Settings::default().shading);
         assert_eq!(s.background, Settings::default().background);
-        // Both debug views saved on: only the materials list.
+        // Older files: one flag per view.
         let s = view_from_json(&parse(r#"{"materials": true, "draw_calls": true}"#));
-        assert!(s.materials && !s.draw_calls);
+        assert_eq!(s.debug, DebugView::Materials);
+        let s = view_from_json(&parse(r#"{"draw_calls": true}"#));
+        assert_eq!(s.debug, DebugView::DrawCalls);
     }
 
     #[test]

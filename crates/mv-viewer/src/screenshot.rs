@@ -5,7 +5,7 @@ use std::path::Path;
 
 use crate::gpu;
 use crate::prepare;
-use crate::renderer::{Shading, SkeletonMode};
+use crate::renderer::{DebugView, Shading, SkeletonMode};
 use crate::viewer::Viewer;
 
 pub struct ShotOptions {
@@ -15,10 +15,9 @@ pub struct ShotOptions {
     pub shading: Shading,
     pub wireframe: bool,
     pub skeleton: SkeletonMode,
-    /// Show the materials list, with this material highlighted.
-    pub materials: bool,
-    pub material: Option<usize>,
-    pub draw_calls: bool,
+    /// The debug view, and the row picked in its list (highlighted).
+    pub debug: DebugView,
+    pub pick: Option<usize>,
     /// Camera angles in degrees; `None` keeps the home view.
     pub yaw: Option<f32>,
     pub pitch: Option<f32>,
@@ -38,9 +37,8 @@ impl Default for ShotOptions {
             shading: Shading::Shaded,
             wireframe: false,
             skeleton: SkeletonMode::Off,
-            materials: false,
-            material: None,
-            draw_calls: false,
+            debug: DebugView::Off,
+            pick: None,
             yaw: None,
             pitch: None,
             animation: None,
@@ -77,8 +75,7 @@ pub fn run(model: &Path, out: &Path, opts: &ShotOptions) -> Result<(), String> {
     viewer.settings.shading = opts.shading;
     viewer.settings.wireframe = opts.wireframe;
     viewer.settings.skeleton = opts.skeleton;
-    viewer.settings.materials = opts.materials || opts.material.is_some();
-    viewer.settings.draw_calls = opts.draw_calls;
+    viewer.settings.debug = opts.debug;
 
     let input = || egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
@@ -95,7 +92,11 @@ pub fn run(model: &Path, out: &Path, opts: &ShotOptions) -> Result<(), String> {
         eprintln!("warning: {w}");
     }
     viewer.set_model(device, queue, prepared);
-    viewer.material_pick.selected = opts.material;
+    match opts.debug {
+        DebugView::Materials => viewer.material_pick.selected = opts.pick,
+        DebugView::Textures => viewer.texture_pick.selected = opts.pick,
+        _ => {}
+    }
     // A still frame: no playback, the requested moment.
     if let Some(a) = opts.animation {
         viewer.anim.current = a.filter(|&i| {

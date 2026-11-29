@@ -17,7 +17,7 @@ use crate::integration;
 use crate::prefs::Placement;
 use crate::prepare::{self, Prepared};
 use crate::remote::model_name;
-use crate::renderer::Settings;
+use crate::renderer::{DebugView, Settings};
 use crate::ui::UiAction;
 use crate::viewer::Viewer;
 
@@ -490,10 +490,11 @@ impl App {
             Command::Wireframe => v.settings.wireframe ^= true,
             Command::Grid => v.settings.grid ^= true,
             Command::Gizmo => v.settings.gizmo ^= true,
-            Command::Materials => v.settings.toggle_materials(),
-            Command::PrevMaterial => v.step_material(-1),
-            Command::NextMaterial => v.step_material(1),
-            Command::DrawCalls => v.settings.toggle_draw_calls(),
+            Command::Materials => v.settings.debug = v.settings.debug.toggle(DebugView::Materials),
+            Command::Textures => v.settings.debug = v.settings.debug.toggle(DebugView::Textures),
+            Command::PrevMaterial => v.step_list(-1),
+            Command::NextMaterial => v.step_list(1),
+            Command::DrawCalls => v.settings.debug = v.settings.debug.toggle(DebugView::DrawCalls),
             // Off, bones, bones and names; never off for an animation-only
             // file.
             Command::Skeleton => {

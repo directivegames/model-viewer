@@ -69,10 +69,18 @@ grey.
 
 ![The materials list with one material highlighted](docs/images/materials.png)
 
+### Textures: `T`
+
+Lists the model's textures with their size and what they're used for (base
+colour, normal, …). Click one, or step through them with **Up** and **Down**,
+to see it at the lower left of the view and which parts use it.
+
+![The textures list with one texture highlighted](docs/images/textures.png)
+
 ### Draw calls: `D`
 
-Gives each draw call its own colour. Only one of Materials and Draw calls can
-be on at a time.
+Gives each draw call its own colour. Only one of Materials, Textures and Draw
+calls can be on at a time.
 
 ![Each draw call in its own colour](docs/images/draw-calls.png)
 
@@ -86,7 +94,8 @@ be on at a time.
 | `L` `S` `W` `G` | Lighting, shadows, wireframe, grid |
 | `A` | Axis gizmo |
 | `B` | Skeleton: off, bones, bones and names |
-| `M`, Up, Down | Materials list, previous or next material |
+| `M`, `T` | Materials list, textures list |
+| Up, Down | Previous or next entry in the list |
 | `D` | Draw call colours |
 | `V` | Vsync |
 | Space | Play or pause the animation |

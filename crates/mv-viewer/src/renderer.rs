@@ -82,11 +82,9 @@ pub struct Settings {
     pub grid: bool,
     /// Show the axis gizmo (drawn by the UI, not the renderer).
     pub gizmo: bool,
-    /// The materials list over the view; picking one highlights where it
-    /// is used. Never on with `draw_calls` (see [`Settings::toggle_materials`]).
-    pub materials: bool,
-    /// Each draw call in its own colour, whatever the shading.
-    pub draw_calls: bool,
+    /// The debug view: the materials or textures list (picking an entry
+    /// highlights where it is used), or draw call colours. One at a time.
+    pub debug: DebugView,
     /// The skeleton overlay of skinned models (drawn by the UI over the
     /// view).
     pub skeleton: SkeletonMode,
@@ -97,22 +95,22 @@ pub struct Settings {
     pub background: [f32; 3],
 }
 
-impl Settings {
-    /// Turns the materials list on or off. The materials and draw call
-    /// views are one at a time: turning one on turns the other off.
-    pub fn toggle_materials(&mut self) {
-        self.materials ^= true;
-        if self.materials {
-            self.draw_calls = false;
-        }
-    }
+/// The debug views (M, T, D); one at a time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DebugView {
+    Off,
+    /// The materials list.
+    Materials,
+    /// The textures list.
+    Textures,
+    /// Each draw call in its own colour, whatever the shading.
+    DrawCalls,
+}
 
-    /// Turns draw call colours on or off (turning off the materials list).
-    pub fn toggle_draw_calls(&mut self) {
-        self.draw_calls ^= true;
-        if self.draw_calls {
-            self.materials = false;
-        }
+impl DebugView {
+    /// `view` turned on (replacing any other), or off if it was on.
+    pub fn toggle(self, view: DebugView) -> DebugView {
+        if self == view { DebugView::Off } else { view }
     }
 }
 
@@ -125,8 +123,7 @@ impl Default for Settings {
             wireframe: false,
             grid: true,
             gizmo: true,
-            materials: false,
-            draw_calls: false,
+            debug: DebugView::Off,
             skeleton: SkeletonMode::Off,
             vsync: true,
             background: [0.045, 0.05, 0.06],
@@ -169,8 +166,8 @@ struct Globals {
     light_view_proj: [[f32; 4]; 4],
     /// x: shadow map texel in world units, y: ground shadow opacity.
     shadow: [f32; 4],
-    /// x: the highlighted material plus one (0: none), y: 1 = draw call
-    /// colours.
+    /// x: 1 = highlight the materials flagged in the draw group's
+    /// `highlighted` buffer, y: 1 = draw call colours.
     debug: [u32; 4],
 }
 
@@ -298,6 +295,10 @@ pub struct GpuScene {
     /// Stride of one draw's uniforms in `draw_buf`.
     draw_stride: usize,
     joint_buf: wgpu::Buffer,
+    /// One u32 per material (and the default material): 1 when
+    /// highlighted. Written by `render`.
+    highlight_buf: wgpu::Buffer,
+    material_count: usize,
     /// Index of each skin's first matrix in `joint_buf`.
     skin_bases: Vec<u32>,
     pub bounds: mv_core::Aabb,
@@ -331,6 +332,16 @@ impl Renderer {
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
                     visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Storage { read_only: true },
                         has_dynamic_offset: false,
@@ -879,6 +890,12 @@ impl Renderer {
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let highlight_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("highlighted materials"),
+            size: (materials.len() * 4) as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let draw_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("draw"),
             layout: &self.draw_layout,
@@ -895,6 +912,10 @@ impl Renderer {
                     binding: 1,
                     resource: joint_buf.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: highlight_buf.as_entire_binding(),
+                },
             ],
         });
 
@@ -906,6 +927,8 @@ impl Renderer {
             draw_buf,
             draw_stride,
             joint_buf,
+            highlight_buf,
+            material_count: materials.len(),
             skin_bases,
             bounds: scene.bounds,
         };
@@ -945,9 +968,9 @@ impl Renderer {
     /// Draws the scene (or just the background) into `target`, which must
     /// have this renderer's format and the given size. The model is drawn
     /// inside `viewport` (x, y, width, height in pixels); the rest is cleared.
-    /// The parts using material `highlight` (an index into the scene's
-    /// materials, or one past them for the default material) stand out and
-    /// the rest is dimmed.
+    /// The parts using the materials in `highlight` (indices into the
+    /// scene's materials, or one past them for the default material) stand
+    /// out and the rest is dimmed.
     #[allow(clippy::too_many_arguments)]
     pub fn render(
         &mut self,
@@ -960,7 +983,7 @@ impl Renderer {
         scene: Option<&GpuScene>,
         camera: &OrbitCamera,
         settings: &Settings,
-        highlight: Option<usize>,
+        highlight: Option<&[usize]>,
     ) -> FrameStats {
         self.ensure_targets(device, size);
         let viewport = clamp_viewport(viewport, size);
@@ -979,7 +1002,7 @@ impl Renderer {
         let shadows = scene.is_some()
             && settings.shadows
             && settings.lighting
-            && !settings.draw_calls
+            && settings.debug != DebugView::DrawCalls
             && settings.shading == Shading::Shaded;
         let reach = radius * 1.25;
         let light_view_proj = light_view_proj(bounds.center(), light_dir, reach);
@@ -1013,8 +1036,8 @@ impl Renderer {
             light_view_proj: light_view_proj.to_cols_array_2d(),
             shadow: [2.0 * reach / SHADOW_SIZE as f32, ground_shadow, 0.0, 0.0],
             debug: [
-                highlight.map_or(0, |m| m as u32 + 1),
-                settings.draw_calls as u32,
+                highlight.is_some() as u32,
+                (settings.debug == DebugView::DrawCalls) as u32,
                 0,
                 0,
             ],
@@ -1051,9 +1074,29 @@ impl Renderer {
         if wire {
             keys.push(WIRE);
         }
-        // The highlighted material's draws, drawn again where hidden.
+        // The highlighted materials' draws, drawn again where hidden.
         let xray: Vec<&GpuDraw> = match (scene, highlight) {
-            (Some(scene), Some(m)) => scene.draws.iter().filter(|d| d.material == m).collect(),
+            (Some(scene), Some(set)) => {
+                let mut flags = vec![0u32; scene.material_count];
+                for &m in set {
+                    if let Some(f) = flags.get_mut(m) {
+                        *f = 1;
+                    }
+                }
+                queue.write_buffer(&scene.highlight_buf, 0, bytemuck::cast_slice(&flags));
+                let lit: Vec<&GpuDraw> = scene
+                    .draws
+                    .iter()
+                    .filter(|d| flags[d.material] == 1)
+                    .collect();
+                // With nothing else to hide behind, the see-through pass
+                // would only show the parts' own insides.
+                if lit.len() == scene.draws.len() {
+                    Vec::new()
+                } else {
+                    lit
+                }
+            }
             _ => Vec::new(),
         };
         if !xray.is_empty() {
@@ -1421,16 +1464,12 @@ fn material_uniform(m: &Material) -> MaterialUniform {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn materials_and_draw_calls_are_exclusive() {
-        let mut s = super::Settings::default();
-        s.toggle_materials();
-        assert!(s.materials && !s.draw_calls);
-        s.toggle_draw_calls();
-        assert!(!s.materials && s.draw_calls);
-        s.toggle_materials();
-        assert!(s.materials && !s.draw_calls);
-        s.toggle_materials();
-        assert!(!s.materials && !s.draw_calls);
+    fn debug_views_are_one_at_a_time() {
+        use super::DebugView::*;
+        assert_eq!(Off.toggle(Materials), Materials);
+        assert_eq!(Materials.toggle(DrawCalls), DrawCalls);
+        assert_eq!(DrawCalls.toggle(Textures), Textures);
+        assert_eq!(Textures.toggle(Textures), Off);
     }
 
     #[test]

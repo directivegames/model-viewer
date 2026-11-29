@@ -56,7 +56,8 @@ made this way). It uses the default view settings, not the saved ones. The model
 ```sh
 ModelViewer --screenshot out.png [--size 1280x800] [--no-ui] \
     [--shading shaded|base|normals] [--wireframe] [--draw-calls] \
-    [--materials] [--material <n>] [--skeleton bones|names] \
+    [--materials] [--material <n>] [--textures] [--texture <n>] \
+    [--skeleton bones|names] \
     [--yaw 35] [--pitch 20] [--animation <n|none>] [--time <s>] model.glb
 ```
 
@@ -65,6 +66,7 @@ The README images are 1440×810:
 ```sh
 ModelViewer --screenshot docs/images/viewer.png --size 1440x810 tests/models/DamagedHelmet/glTF-Binary/DamagedHelmet.glb
 ModelViewer --screenshot docs/images/materials.png --size 1440x810 --material 2 tests/models/AlphaBlendModeTest/glTF-Binary/AlphaBlendModeTest.glb
+ModelViewer --screenshot docs/images/textures.png --size 1440x810 --texture 3 tests/models/AlphaBlendModeTest/glTF-Binary/AlphaBlendModeTest.glb
 ModelViewer --screenshot docs/images/draw-calls.png --size 1440x810 --draw-calls --yaw 20 tests/models/AlphaBlendModeTest/glTF-Binary/AlphaBlendModeTest.glb
 ```
 

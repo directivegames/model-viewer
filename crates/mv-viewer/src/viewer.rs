@@ -7,11 +7,11 @@ use std::time::Instant;
 
 use mv_core::anim::Pose;
 
-use crate::renderer::{FrameStats, GpuScene, Renderer, Settings, SkeletonMode};
+use crate::renderer::{DebugView, FrameStats, GpuScene, Renderer, Settings, SkeletonMode};
 use crate::skeleton::Skeleton;
 use crate::stats::FrameTimer;
 use crate::ui::{
-    self, Clip, GizmoView, Integration, MaterialPick, ModelSummary, StatsView, UiAction, UiModel,
+    self, Clip, GizmoView, Integration, ListPick, ModelSummary, StatsView, UiAction, UiModel,
 };
 
 /// How long a notice stays over the view.
@@ -69,9 +69,12 @@ pub struct Viewer {
     pub summary: Option<ModelSummary>,
     pub camera: OrbitCamera,
     pub settings: Settings,
-    /// The material picked in the materials list; highlighted
+    /// The rows picked in the materials and textures lists; what they use
+    /// is highlighted while that list is shown.
+    pub texture_pick: ListPick,
+    /// (materials list)
     /// while the list is on.
-    pub material_pick: MaterialPick,
+    pub material_pick: ListPick,
     /// `false` hides the toolbar and panel entirely (screenshots).
     pub ui_visible: bool,
     /// File name being loaded, if any.
@@ -125,7 +128,8 @@ impl Viewer {
             summary: None,
             camera: OrbitCamera::default(),
             settings: Settings::default(),
-            material_pick: MaterialPick::default(),
+            material_pick: ListPick::default(),
+            texture_pick: ListPick::default(),
             ui_visible: true,
             loading: None,
             download: None,
@@ -164,6 +168,17 @@ impl Viewer {
         let scene = self.renderer.upload(device, queue, &prepared);
         self.camera = OrbitCamera::home(&scene.bounds, self.aspect());
         self.camera_move = None;
+        let materials = ui::materials::entries(&prepared.scene, &|t| {
+            let image = prepared.scene.textures.get(t)?.image?;
+            average_color(prepared.mips.get(image)?.as_ref()?)
+        });
+        let material_draws: Vec<usize> = materials.iter().map(|m| m.draws).collect();
+        let textures = ui::textures::entries(
+            &self.egui_ctx,
+            &prepared.scene,
+            &prepared.mips,
+            &material_draws,
+        );
         self.summary = Some(ModelSummary {
             file_name: crate::remote::model_name(&prepared.path),
             info: prepared.scene.info.clone(),
@@ -188,12 +203,11 @@ impl Viewer {
                     }
                 })
                 .collect(),
-            materials: ui::materials::entries(&prepared.scene, &|t| {
-                let image = prepared.scene.textures.get(t)?.image?;
-                average_color(prepared.mips.get(image)?.as_ref()?)
-            }),
+            materials,
+            textures,
         });
-        self.material_pick = MaterialPick::default();
+        self.material_pick = ListPick::default();
+        self.texture_pick = ListPick::default();
         self.scene = Some(scene);
         // Play the first animation, if any, like most viewers do.
         self.anim = AnimState {
@@ -219,20 +233,34 @@ impl Viewer {
             .is_some_and(mv_core::Scene::is_animation_only)
     }
 
-    /// The material to highlight in the 3D view, if any.
-    fn highlight(&self) -> Option<usize> {
-        self.settings
-            .materials
-            .then_some(self.material_pick.selected)
-            .flatten()
+    /// The materials to highlight in the 3D view: the one picked in the
+    /// materials list, or those using the texture picked in the textures
+    /// list.
+    fn highlight(&self) -> Option<Vec<usize>> {
+        match self.settings.debug {
+            DebugView::Materials => self.material_pick.selected.map(|m| vec![m]),
+            DebugView::Textures => {
+                let picked = self.texture_pick.selected?;
+                Some(
+                    self.summary
+                        .as_ref()?
+                        .textures
+                        .get(picked)?
+                        .materials
+                        .clone(),
+                )
+            }
+            _ => None,
+        }
     }
 
-    /// Moves the materials list's selection `delta` rows (Up / Down),
-    /// while the list is shown.
-    pub fn step_material(&mut self, delta: i32) {
-        let count = self.summary.as_ref().map_or(0, |s| s.materials.len());
-        if self.settings.materials {
-            self.material_pick.step(count, delta);
+    /// Moves the shown list's selection `delta` rows (Up / Down).
+    pub fn step_list(&mut self, delta: i32) {
+        let Some(summary) = &self.summary else { return };
+        match self.settings.debug {
+            DebugView::Materials => self.material_pick.step(summary.materials.len(), delta),
+            DebugView::Textures => self.texture_pick.step(summary.textures.len(), delta),
+            _ => {}
         }
     }
 
@@ -325,7 +353,7 @@ impl Viewer {
             self.scene.as_ref(),
             &self.camera,
             &self.settings,
-            highlight,
+            highlight.as_deref(),
         );
         queue.submit(Some(encoder.finish()));
         let mut pixels = crate::screenshot::read_texture(device, queue, &texture, size)?;
@@ -474,6 +502,7 @@ impl Viewer {
                     has_skeleton: skeleton.is_some(),
                     bones_forced,
                     material_pick: &mut self.material_pick,
+                    texture_pick: &mut self.texture_pick,
                 },
             );
             central = ui.available_rect_before_wrap();
@@ -532,7 +561,7 @@ impl Viewer {
             self.scene.as_ref(),
             &self.camera,
             &self.settings,
-            highlight,
+            highlight.as_deref(),
         );
         let extra =
             self.egui_renderer

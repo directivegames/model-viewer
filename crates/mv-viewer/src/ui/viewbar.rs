@@ -1,5 +1,6 @@
 //! The view settings bar at the top left of the 3D view: lighting, shadows,
-//! wireframe, grid, axis gizmo, materials, draw calls, skeleton and vsync,
+//! wireframe, grid, axis gizmo, materials, textures, draw calls, skeleton
+//! and vsync,
 //! each with its hotkey,
 //! and the background colour.
 
@@ -7,7 +8,7 @@ use egui::{CornerRadius, Pos2, Rect};
 
 use super::style;
 use super::widgets::{key_state, key_toggle};
-use crate::renderer::{Settings, Shading, SkeletonMode};
+use crate::renderer::{DebugView, Settings, Shading, SkeletonMode};
 
 /// What the Bones toggle can do for the current model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,6 +20,13 @@ pub enum Bones {
     Forced,
 }
 
+/// Whether the model has materials and textures to list.
+#[derive(Debug, Clone, Copy)]
+pub struct Lists {
+    pub materials: bool,
+    pub textures: bool,
+}
+
 /// Draws the bar with its top-left corner at `corner`; returns where it is.
 pub fn show(
     ctx: &egui::Context,
@@ -26,7 +34,7 @@ pub fn show(
     s: &mut Settings,
     wireframe_supported: bool,
     bones: Bones,
-    has_materials: bool,
+    lists: Lists,
 ) -> Rect {
     egui::Area::new(egui::Id::unique("view_bar"))
         .fade_in(false)
@@ -40,7 +48,8 @@ pub fn show(
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 2.0;
-                        let shaded = s.shading == Shading::Shaded && !s.draw_calls;
+                        let shaded =
+                            s.shading == Shading::Shaded && s.debug != DebugView::DrawCalls;
                         ui.add_enabled_ui(shaded, |ui| {
                             key_toggle(ui, "Lighting", "L", &mut s.lighting)
                         })
@@ -58,27 +67,46 @@ pub fn show(
                         .on_disabled_hover_text("This GPU does not support line rendering");
                         key_toggle(ui, "Grid", "G", &mut s.grid);
                         key_toggle(ui, "Gizmo", "A", &mut s.gizmo).on_hover_text("Axis gizmo");
-                        // One debug view at a time: each turns the other off.
-                        ui.add_enabled_ui(has_materials, |ui| {
-                            let r = key_state(ui, "Materials", "M", s.materials).on_hover_text(
+                        // One debug view at a time: each turns the others off.
+                        let views = [
+                            (
+                                DebugView::Materials,
+                                "Materials",
+                                "M",
+                                lists.materials,
                                 "List the materials; click one, or use Up / Down, \
                                  to highlight where it is used",
-                            );
-                            if r.clicked() {
-                                s.toggle_materials();
-                            }
-                        })
-                        .response
-                        .on_disabled_hover_text("This model has no meshes");
-                        ui.add_enabled_ui(has_materials, |ui| {
-                            let r = key_state(ui, "Draw calls", "D", s.draw_calls)
-                                .on_hover_text("Colour each draw call differently");
-                            if r.clicked() {
-                                s.toggle_draw_calls();
-                            }
-                        })
-                        .response
-                        .on_disabled_hover_text("This model has no meshes");
+                                "This model has no meshes",
+                            ),
+                            (
+                                DebugView::Textures,
+                                "Textures",
+                                "T",
+                                lists.textures,
+                                "List the textures; click one, or use Up / Down, \
+                                 to highlight where it is used",
+                                "This model has no textures",
+                            ),
+                            (
+                                DebugView::DrawCalls,
+                                "Draw calls",
+                                "D",
+                                lists.materials,
+                                "Colour each draw call differently",
+                                "This model has no meshes",
+                            ),
+                        ];
+                        for (view, label, key, enabled, hover, disabled) in views {
+                            ui.add_enabled_ui(enabled, |ui| {
+                                let r =
+                                    key_state(ui, label, key, s.debug == view).on_hover_text(hover);
+                                if r.clicked() {
+                                    s.debug = s.debug.toggle(view);
+                                }
+                            })
+                            .response
+                            .on_disabled_hover_text(disabled);
+                        }
                         if bones == Bones::Unavailable {
                             ui.add_enabled_ui(false, |ui| key_state(ui, "Bones", "B", false))
                                 .response

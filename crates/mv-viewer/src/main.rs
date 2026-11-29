@@ -34,7 +34,7 @@ mod viewer;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use renderer::{Shading, SkeletonMode};
+use renderer::{DebugView, Shading, SkeletonMode};
 use screenshot::ShotOptions;
 
 const USAGE: &str = "\
@@ -56,11 +56,14 @@ Screenshot options:
   --size <W>x<H>        Image size (default 1280x800)
   --no-ui               Leave out the toolbar and panel
   --shading <mode>      shaded, base or normals
-  --draw-calls          Colour each draw call differently (not with the
-                        materials list)
+  --draw-calls          Colour each draw call differently
   --wireframe           Draw the wireframe overlay
   --materials           Show the materials list
   --material <n>        Highlight material n (from 0; implies --materials)
+  --textures            Show the textures list
+  --texture <n>         Highlight where image n is used (from 0; implies
+                        --textures)
+                        (One of --materials, --textures, --draw-calls.)
   --skeleton <mode>     Draw the skeleton of skinned models: bones, or names
                         (bones and joint names)
   --yaw <deg>           Camera angle around the model
@@ -213,13 +216,20 @@ fn parse_args() -> Result<Command, String> {
             }
             "--no-ui" => opts.ui = false,
             "--wireframe" => opts.wireframe = true,
-            "--materials" => opts.materials = true,
-            "--draw-calls" => opts.draw_calls = true,
-            "--material" => {
+            "--materials" => set_view(&mut opts, DebugView::Materials)?,
+            "--textures" => set_view(&mut opts, DebugView::Textures)?,
+            "--draw-calls" => set_view(&mut opts, DebugView::DrawCalls)?,
+            "--material" | "--texture" => {
                 let v = value(&flag)?;
-                opts.material = Some(
+                let view = if flag == "--material" {
+                    DebugView::Materials
+                } else {
+                    DebugView::Textures
+                };
+                set_view(&mut opts, view)?;
+                opts.pick = Some(
                     v.parse()
-                        .map_err(|_| format!("--material: expected a number, got `{v}`"))?,
+                        .map_err(|_| format!("{flag}: expected a number, got `{v}`"))?,
                 );
             }
             "--skeleton" => {
@@ -254,9 +264,6 @@ fn parse_args() -> Result<Command, String> {
         }
     }
 
-    if opts.draw_calls && (opts.materials || opts.material.is_some()) {
-        return Err("--draw-calls cannot go with --materials or --material".into());
-    }
     match (screenshot, positional.len()) {
         (Some(out), 1) => Ok(Command::Screenshot {
             model: positional.remove(0),
@@ -268,6 +275,15 @@ fn parse_args() -> Result<Command, String> {
         (None, 1) => Ok(Command::Window(Some(positional.remove(0)))),
         (None, _) => Err(format!("expected at most one model\n\n{USAGE}")),
     }
+}
+
+/// Sets the screenshot's debug view; only one may be asked for.
+fn set_view(opts: &mut ShotOptions, view: DebugView) -> Result<(), String> {
+    if opts.debug != DebugView::Off && opts.debug != view {
+        return Err("use only one of --materials, --textures and --draw-calls".into());
+    }
+    opts.debug = view;
+    Ok(())
 }
 
 fn parse_f32(s: &str, name: &str) -> Result<f32, String> {
