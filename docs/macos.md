@@ -1,12 +1,14 @@
 # macOS
 
-> **Tested in CI, not yet by hand.** The release workflow
-> (`.github/workflows/release.yml`) builds the universal app on a GitHub
-> macOS runner and smoke-tests it: a Metal render, a Finder-style open of a
-> `.glb` (LaunchServices launches the app and sends the file), and a Quick
-> Look thumbnail through `qlmanage`. Interactive use on a real Mac (input,
-> Finder's own thumbnail views) has not been tried; see the checklist at the
-> end.
+> **Tested in CI and on a real Mac, not yet used interactively.** The
+> release workflow (`.github/workflows/release.yml`) builds the universal app
+> on a GitHub macOS runner and smoke-tests it: a Metal render, a Finder-style
+> open of a `.glb` (LaunchServices launches the app and sends the file), and
+> a Quick Look thumbnail through `qlmanage`. The render (in more modes), the
+> open event and the thumbnail also passed on a real Mac (macOS 27, Apple
+> silicon). Interactive use
+> (input, Finder's own thumbnail views) has not been tried; see the checklist
+> at the end.
 
 ## What it adds
 
@@ -64,8 +66,8 @@ Opening the app once registers its document types and the Quick Look
 extension. Then check each part:
 
 ```sh
-# Is the extension registered? (+ means enabled)
-pluginkit -m -v -p com.apple.quicklook.thumbnail | grep -i model
+# Is the extension registered? (+ means enabled; the id is $BUNDLE_ID.thumbnail)
+pluginkit -m -v -i local.modelviewer.ModelViewer.thumbnail
 
 # Which type does macOS give the files? Expect org.khronos.glb / .gltf.
 mdls -name kMDItemContentType -name kMDItemContentTypeTree model.glb
@@ -74,6 +76,14 @@ mdls -name kMDItemContentType -name kMDItemContentTypeTree model.glb
 qlmanage -r && qlmanage -r cache
 qlmanage -t -x -s 512 -o /tmp model.glb
 ```
+
+Query `pluginkit` by the extension's identifier as above. On macOS 27,
+`pluginkit -m -p com.apple.quicklook.thumbnail` lists nothing, not even other
+apps' Quick Look extensions. The app does not have to be in /Applications to
+test it: registering it where it is (`lsregister -f
+target/macos/ModelViewer.app`, which opening it also does) registers the
+extension too. Before deleting a build you tested in place, run
+`pluginkit -r` on its `.appex` so no stale entry is left.
 
 If thumbnails do not appear in Finder, the extension may be disabled. Check
 System Settings → General → Login Items & Extensions → Quick Look (on older
@@ -113,6 +123,22 @@ macOS 26), every run:
 - [x] With the app in /Applications, `qlmanage -t -x` produces the thumbnail
       through the ad-hoc signed extension (identical to Explorer's).
 
+Verified on a real Mac (macOS 27.0.1, Apple silicon, Apple clang 21, Swift
+6.4.2, Rust 1.100.1) on 2026-11-29, without a person checking the screen:
+
+- [x] `bundle.sh` (arm64 only) completes with no changes.
+- [x] `ModelViewer --screenshot` on the Apple GPU: shaded DamagedHelmet
+      matches the Windows image in `docs/images/viewer.png`; wireframe
+      (`POLYGON_MODE_LINE`), normals shading, and alpha mask and blend
+      (AlphaBlendModeTest) are correct.
+- [x] `open -a ModelViewer.app DamagedHelmet.glb` launches the app from
+      `target/macos/` and loads the model.
+- [x] `mdls` reports `org.khronos.glb` for `.glb` files (type tree
+      `public.3d-content`); the CI runner reports no type.
+- [x] With the app left in `target/macos/`, `lsregister -f` registers the
+      extension (`pluginkit -m -v -i` lists it) and `qlmanage -t -x` writes
+      thumbnails of Duck and DamagedHelmet; Duck's matches `mv-thumb` output.
+
 Not yet verified (needs a person at a Mac):
 
 - [ ] Cmd+Q; double-clicking a `.glb` while the app is already running.
@@ -122,4 +148,4 @@ Not yet verified (needs a person at a Mac):
       on a Mac where the zip was downloaded (quarantine).
 - [ ] Thumbnails of skinned models (rest pose), KTX2 and Draco models, and a
       large file (time and memory inside the extension).
-- [ ] MSAA and wireframe on real Apple GPUs; Intel Macs.
+- [ ] MSAA and Retina scaling in a window on a real Apple GPU; Intel Macs.
