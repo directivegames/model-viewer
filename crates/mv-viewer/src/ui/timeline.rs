@@ -10,12 +10,18 @@ use crate::viewer::AnimState;
 const MARGIN: f32 = 14.0;
 const MAX_WIDTH: f32 = 820.0;
 
-pub fn show(ctx: &egui::Context, view: Rect, model: &ModelSummary, a: &mut AnimState) {
+/// Draws the bar; returns where it is (`None` when the view is too narrow).
+pub fn show(
+    ctx: &egui::Context,
+    view: Rect,
+    model: &ModelSummary,
+    a: &mut AnimState,
+) -> Option<Rect> {
     let width = (view.width() - 2.0 * MARGIN).min(MAX_WIDTH);
     if width < 260.0 {
-        return;
+        return None;
     }
-    egui::Area::new(egui::Id::unique("timeline"))
+    let shown = egui::Area::new(egui::Id::unique("timeline"))
         .fade_in(false)
         .pivot(Align2::CENTER_BOTTOM)
         .fixed_pos(egui::pos2(view.center().x, view.bottom() - MARGIN))
@@ -30,6 +36,7 @@ pub fn show(ctx: &egui::Context, view: Rect, model: &ModelSummary, a: &mut AnimS
                     ui.horizontal(|ui| bar(ui, model, a));
                 });
         });
+    Some(shown.response.rect)
 }
 
 fn bar(ui: &mut egui::Ui, model: &ModelSummary, a: &mut AnimState) {

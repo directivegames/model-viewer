@@ -129,7 +129,7 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        panel::show(ui, settings, model, integration, updates, &mut actions);
+                        panel::show(ui, settings, model, integration, &mut actions);
                     });
             });
     }
@@ -145,16 +145,22 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
     if let Some(stats) = stats {
         stats_overlay(ui.ctx(), corner, stats);
     }
+    let timeline = model
+        .filter(|m| !m.animations.is_empty())
+        .and_then(|model| timeline::show(ui.ctx(), view_rect, model, anim));
     if model.is_some() && settings.gizmo {
+        // Bottom right; above the timeline when the timeline reaches under it.
+        let right = view_rect.right() - 12.0;
+        let bottom = match timeline {
+            Some(bar) if bar.right() > right - gizmo::SIZE => bar.top() - 8.0,
+            _ => view_rect.bottom() - 12.0,
+        };
         gizmo::show(
             ui.ctx(),
-            view_rect.right_top() + egui::vec2(-12.0, 12.0),
+            egui::pos2(right, bottom - gizmo::SIZE),
             &view,
             &mut actions,
         );
-    }
-    if let Some(model) = model.filter(|m| !m.animations.is_empty()) {
-        timeline::show(ui.ctx(), view_rect, model, anim);
     }
 
     // Status in the middle of the view: loading, error or empty state.
@@ -242,7 +248,7 @@ fn toolbar(
                         .on_hover_text("Show or hide the details panel");
                     if let Some(u) = updates {
                         ui.add_space(6.0);
-                        updates::toolbar_button(ui, u, actions);
+                        updates::toolbar(ui, u, actions);
                     }
                 });
             });

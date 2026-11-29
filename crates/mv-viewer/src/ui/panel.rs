@@ -4,7 +4,7 @@
 use egui::{RichText, Ui};
 
 use super::widgets::{card, chip, keycap, property, segmented};
-use super::{Integration, ModelSummary, UiAction, UpdateView, short, style, updates};
+use super::{Integration, ModelSummary, UiAction, short, style};
 use crate::renderer::{Settings, Shading};
 
 pub fn show(
@@ -12,7 +12,6 @@ pub fn show(
     settings: &mut Settings,
     model: Option<&ModelSummary>,
     integration: Option<&Integration>,
-    update: Option<&UpdateView>,
     actions: &mut Vec<UiAction>,
 ) {
     ui.spacing_mut().item_spacing.y = 8.0;
@@ -22,9 +21,6 @@ pub fn show(
     }
     if let Some(integration) = integration {
         integration_card(ui, integration, actions);
-    }
-    if let Some(u) = update {
-        updates::updates_card(ui, u, actions);
     }
     controls_card(ui);
 }

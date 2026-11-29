@@ -1,5 +1,5 @@
-//! The axis gizmo in the corner of the 3D view: the world X, Y and Z axes
-//! as the camera sees them. Clicking an axis end looks along it.
+//! The axis gizmo in the bottom-right corner of the 3D view: the world X, Y
+//! and Z axes as the camera sees them. Clicking an axis end looks along it.
 
 use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 use glam::Vec3;

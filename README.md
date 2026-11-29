@@ -76,7 +76,7 @@ time, and the triangles, vertices and draw calls of the last frame. The viewer
 only draws when something changes, so the frame rate reads `idle` when
 nothing moves; it measures while you orbit or zoom.
 
-The **axis gizmo** (top right) shows the world X (red), Y (green, up) and Z
+The **axis gizmo** (bottom right) shows the world X (red), Y (green, up) and Z
 (blue, front) axes as the camera sees them; clicking an axis end looks along
 it, from that side.
 
@@ -141,12 +141,14 @@ ModelViewer --screenshot out.png [--size 1280x800] [--no-ui] \
 Model Viewer updates itself from the
 [GitHub releases](https://github.com/directivegames/model-viewer/releases):
 
+- The update button at the right of the toolbar shows the version (or
+  what is pending) and opens the update popup.
 - At start it asks GitHub for the latest release, at most once a day (turn
-  this off with **Check automatically** in the panel's **Updates** card;
-  **Check now** checks on demand). Development builds only check on demand.
-- When a newer release exists, the toolbar shows **Update to <version>**
-  and the Updates card offers **Install**, **Release notes** and **Skip**
-  (a skipped version is not offered automatically again).
+  this off with **Check automatically** in the popup; **Check now** checks
+  on demand). Development builds only check on demand.
+- When a newer release exists, the button reads **Update to <version>**
+  and the popup offers **Install**, **Release notes** and **Skip** (a
+  skipped version is not offered automatically again).
 - **Install** downloads the zip for this platform, checks it against the
   release's `SHA256SUMS.txt` and replaces the installed files: on Windows
   the exe, the thumbnail DLL and the text files in its folder (the old ones
