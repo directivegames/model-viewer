@@ -4,6 +4,7 @@
 //! ModelViewer [model.glb]
 //! ModelViewer --screenshot out.png [--size 1280x800] [--no-ui] [--shading normals] model.glb
 //! ModelViewer --register [--all-users] | --unregister [--all-users]
+//! ModelViewer --update
 //! ```
 
 // Release builds are GUI applications without a console window.
@@ -15,11 +16,13 @@ mod gpu;
 mod integration;
 #[cfg(target_os = "macos")]
 mod macos;
+mod prefs;
 mod prepare;
 mod renderer;
 mod screenshot;
 mod stats;
 mod ui;
+mod update;
 mod viewer;
 
 use std::path::PathBuf;
@@ -37,6 +40,9 @@ Usage:
       (run as administrator) also show their thumbnails in Explorer.
   ModelViewer --unregister [--all-users]
       Undo --register
+  ModelViewer --update
+      Install the latest release from GitHub, if it is newer
+  ModelViewer --version
 
 Screenshot options:
   --size <W>x<H>        Image size (default 1280x800)
@@ -61,6 +67,8 @@ enum Command {
     Unregister {
         all_users: bool,
     },
+    Update,
+    Version,
     Help,
 }
 
@@ -76,6 +84,11 @@ fn main() -> ExitCode {
             Command::Screenshot { model, out, opts } => screenshot::run(&model, &out, &opts),
             Command::Register { all_users } => integration::register_cli(all_users),
             Command::Unregister { all_users } => integration::unregister_cli(all_users),
+            Command::Update => update::update_cli(),
+            Command::Version => {
+                println!("Model Viewer {}", env!("CARGO_PKG_VERSION"));
+                Ok(())
+            }
             Command::Help => {
                 println!("{USAGE}");
                 Ok(())
@@ -134,7 +147,7 @@ fn parse_args() -> Result<Command, String> {
         }
         let Some(flag) = arg
             .to_str()
-            .filter(|s| s.starts_with("--") || *s == "-h")
+            .filter(|s| s.starts_with("--") || *s == "-h" || *s == "-V")
             .map(str::to_owned)
         else {
             positional.push(PathBuf::from(arg));
@@ -147,6 +160,17 @@ fn parse_args() -> Result<Command, String> {
         };
         match flag.as_str() {
             "-h" | "--help" => return Ok(Command::Help),
+            "--version" | "-V" => return Ok(Command::Version),
+            "--update" => {
+                if args.next().is_some() || !positional.is_empty() {
+                    return Err(format!(
+                        "--update takes no other arguments
+
+{USAGE}"
+                    ));
+                }
+                return Ok(Command::Update);
+            }
             "--register" | "--unregister" => {
                 let rest: Vec<_> = args.collect();
                 let all_users = match rest.as_slice() {

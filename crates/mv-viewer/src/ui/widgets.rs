@@ -7,13 +7,26 @@ use super::style;
 /// A card with a collapsible title row; open by default unless `open` is
 /// false. Remembers its state per `title`.
 pub fn card<R>(ui: &mut Ui, title: &str, open: bool, add: impl FnOnce(&mut Ui) -> R) {
+    card_with_state(ui, title, title, open, add);
+}
+
+/// A card whose open/closed state is remembered per `state_key`: a new key
+/// starts again from `open` (e.g. to open the card once when it needs
+/// attention).
+pub fn card_with_state<R>(
+    ui: &mut Ui,
+    title: &str,
+    state_key: impl std::hash::Hash + std::fmt::Debug,
+    open: bool,
+    add: impl FnOnce(&mut Ui) -> R,
+) {
     egui::Frame::new()
         .fill(style::CARD)
         .corner_radius(CornerRadius::same(8))
         .inner_margin(egui::Margin::symmetric(12, 10))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            let id = ui.make_persistent_id(("card", title));
+            let id = ui.make_persistent_id(("card", state_key));
             egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open)
                 .show_header(ui, |ui| {
                     ui.label(

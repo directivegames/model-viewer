@@ -32,6 +32,8 @@ pub enum UserEvent {
     IntegrationDone(String),
     /// A delayed repaint is due.
     Repaint,
+    /// The updater's status changed.
+    UpdateChanged,
 }
 
 pub fn run(initial: Option<PathBuf>) -> Result<(), String> {
@@ -41,11 +43,18 @@ pub fn run(initial: Option<PathBuf>) -> Result<(), String> {
     event_loop.set_control_flow(ControlFlow::Wait);
     #[cfg(target_os = "macos")]
     crate::macos::install_open_handler(event_loop.create_proxy());
+    let notify = std::sync::Mutex::new(event_loop.create_proxy());
+    let updater = crate::update::Updater::new(move || {
+        let proxy = notify.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = proxy.send_event(UserEvent::UpdateChanged);
+    });
     let mut app = App {
         proxy: event_loop.create_proxy(),
         initial,
         state: None,
         fatal: None,
+        updater,
+        current: None,
     };
     event_loop.run_app(&mut app).map_err(|e| e.to_string())?;
     match app.fatal {
@@ -59,6 +68,9 @@ struct App {
     initial: Option<PathBuf>,
     state: Option<State>,
     fatal: Option<String>,
+    updater: crate::update::Updater,
+    /// The model shown, to reopen after an update restart.
+    current: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -90,6 +102,8 @@ impl ApplicationHandler<UserEvent> for App {
         match State::new(event_loop, self.proxy.clone()) {
             Ok(state) => {
                 self.state = Some(state);
+                self.refresh_updates();
+                self.updater.start();
                 if let Some(path) = self.initial.take() {
                     self.open(path);
                 }
@@ -127,6 +141,7 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 match result {
                     Ok(prepared) => {
+                        self.current = Some(path.clone());
                         let Gpu { device, queue, .. } = &state.gpu;
                         state.viewer.set_model(device, queue, *prepared);
                         state
@@ -141,6 +156,7 @@ impl ApplicationHandler<UserEvent> for App {
                 state.window.request_redraw();
             }
             UserEvent::Repaint => state.window.request_redraw(),
+            UserEvent::UpdateChanged => self.refresh_updates(),
             UserEvent::IntegrationDone(message) => {
                 state.viewer.integration = integration::with_message(Some(message));
                 state.window.request_redraw();
@@ -183,6 +199,22 @@ impl ApplicationHandler<UserEvent> for App {
                             self.run_elevated(a);
                         }
                         UiAction::MakeDefault => self.make_default(),
+                        UiAction::CheckForUpdates => self.updater.check(),
+                        UiAction::InstallUpdate => self.updater.install(),
+                        UiAction::SkipUpdate => {
+                            self.updater.skip();
+                            self.refresh_updates();
+                        }
+                        UiAction::SetAutoCheck(on) => {
+                            self.updater.set_auto_check(on);
+                            self.refresh_updates();
+                        }
+                        UiAction::OpenReleasePage => {
+                            if let crate::update::Status::Available(r) = self.updater.status() {
+                                crate::update::open_url(&r.page_url);
+                            }
+                        }
+                        UiAction::RestartForUpdate => self.restart_for_update(event_loop),
                         _ => {}
                     }
                 }
@@ -286,6 +318,34 @@ impl ApplicationHandler<UserEvent> for App {
 }
 
 impl App {
+    /// Copies the updater's status into the viewer and redraws.
+    fn refresh_updates(&mut self) {
+        let Some(state) = &mut self.state else { return };
+        state.viewer.updates = Some(crate::ui::UpdateView {
+            current: crate::update::current_version().to_string(),
+            status: self.updater.status(),
+            auto_check: self.updater.auto_check(),
+            cannot_install: self.updater.target.as_ref().err().cloned(),
+        });
+        state.window.request_redraw();
+    }
+
+    /// Starts the newly installed version (with the current model) and quits.
+    fn restart_for_update(&mut self, event_loop: &ActiveEventLoop) {
+        let Ok(target) = &self.updater.target else {
+            return;
+        };
+        match crate::update::install::relaunch(target, self.current.as_deref()) {
+            Ok(()) => event_loop.exit(),
+            Err(e) => {
+                if let Some(state) = &mut self.state {
+                    state.viewer.error = Some(e);
+                    state.window.request_redraw();
+                }
+            }
+        }
+    }
+
     fn open(&mut self, path: PathBuf) {
         let Some(state) = &mut self.state else { return };
         state.viewer.loading = Some(display_name(&path));

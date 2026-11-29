@@ -55,6 +55,8 @@ pub struct Viewer {
     pub error: Option<String>,
     /// The panel's Explorer section (window mode on Windows).
     pub integration: Option<Integration>,
+    /// The panel's Updates section (window mode).
+    pub updates: Option<ui::UpdateView>,
     pub egui_ctx: egui::Context,
     egui_renderer: egui_wgpu::Renderer,
     /// The 3D viewport (the area not covered by panels), in pixels.
@@ -94,6 +96,7 @@ impl Viewer {
             loading: None,
             error: None,
             integration: None,
+            updates: None,
             egui_ctx,
             egui_renderer: egui_wgpu::Renderer::new(
                 device,
@@ -262,6 +265,7 @@ impl Viewer {
                     stats: stats.as_ref(),
                     anim: &mut self.anim,
                     view,
+                    updates: self.updates.as_ref(),
                 },
             );
             central = ui.available_rect_before_wrap();
