@@ -1,6 +1,7 @@
-//! Small building blocks for the panel: cards, switches, keycaps, chips.
+//! Small building blocks for the UI: cards, switches, key toggles, keycaps,
+//! chips.
 
-use egui::{Color32, CornerRadius, Response, RichText, Sense, Stroke, StrokeKind, Ui};
+use egui::{Color32, CornerRadius, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui};
 
 use super::style;
 
@@ -72,21 +73,6 @@ pub fn switch(ui: &mut Ui, on: &mut bool) -> Response {
     response
 }
 
-/// A row with a label on the left and, on the right, a keyboard hint and a
-/// switch.
-pub fn switch_row(ui: &mut Ui, label: &str, key: &str, on: &mut bool) -> Response {
-    ui.horizontal(|ui| {
-        ui.label(label);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let r = switch(ui, on);
-            keycap(ui, key);
-            r
-        })
-        .inner
-    })
-    .inner
-}
-
 /// A key name drawn like a key.
 pub fn keycap(ui: &mut Ui, key: &str) {
     egui::Frame::new()
@@ -104,6 +90,95 @@ pub fn keycap(ui: &mut Ui, key: &str) {
         });
 }
 
+/// A setting shown as its name and hotkey; lit with the accent colour when
+/// on, and clicking flips it.
+pub fn key_toggle(ui: &mut Ui, label: &str, key: &str, on: &mut bool) -> Response {
+    let mut response = key_button(ui, label, key, *on, 0.0, Color32::TRANSPARENT);
+    if response.clicked() {
+        *on = !*on;
+        response.mark_changed();
+    }
+    response
+}
+
+/// A button showing `label` and its hotkey as a keycap, centred in at least
+/// `min_width`; filled with the accent colour when `on`, else with
+/// `off_fill`. One measured widget with an ID from `label` (not egui's
+/// automatic IDs, which repeat for widgets allocated this way and made a
+/// click flip two neighbours).
+fn key_button(
+    ui: &mut Ui,
+    label: &str,
+    key: &str,
+    on: bool,
+    min_width: f32,
+    off_fill: Color32,
+) -> Response {
+    let enabled = ui.is_enabled();
+    let (text, key_text, key_stroke, fill) = if on {
+        (
+            style::STRONG,
+            style::ACCENT_STRONG,
+            style::ACCENT_STRONG.gamma_multiply(0.7),
+            style::ACCENT.gamma_multiply(0.38),
+        )
+    } else {
+        (
+            style::MUTED,
+            style::MUTED,
+            Color32::from_rgb(66, 73, 86),
+            off_fill,
+        )
+    };
+    let dim = |c: Color32| if enabled { c } else { c.gamma_multiply(0.45) };
+    let painter = ui.painter();
+    let label_galley =
+        painter.layout_no_wrap(label.to_string(), egui::FontId::proportional(13.0), text);
+    let key_galley =
+        painter.layout_no_wrap(key.to_string(), egui::FontId::monospace(11.0), key_text);
+    let pad = egui::vec2(9.0, 5.0);
+    let key_pad = egui::vec2(4.0, 1.0);
+    let gap = 7.0;
+    let key_size = key_galley.size() + key_pad * 2.0;
+    let content = label_galley.size().x + gap + key_size.x;
+    let size = egui::vec2(
+        (pad.x * 2.0 + content).max(min_width),
+        label_galley.size().y.max(key_size.y) + pad.y * 2.0,
+    );
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let id = ui.scope_id().with(("key_button", label));
+    let response = ui.interact(rect, id, Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, label));
+    if ui.is_rect_visible(rect) {
+        let fill = match (response.hovered() && enabled, on) {
+            (true, true) => style::ACCENT.gamma_multiply(0.5),
+            (true, false) => Color32::from_white_alpha(14).blend(off_fill),
+            (false, _) => fill,
+        };
+        let painter = ui.painter();
+        painter.rect_filled(rect, CornerRadius::same(6), dim(fill));
+        let y = rect.center().y;
+        let left = rect.center().x - content / 2.0;
+        painter.galley(
+            egui::pos2(left, y - label_galley.size().y / 2.0),
+            label_galley,
+            dim(text),
+        );
+        let key_rect = Rect::from_min_size(
+            egui::pos2(left + content - key_size.x, y - key_size.y / 2.0),
+            key_size,
+        );
+        painter.rect_stroke(
+            key_rect,
+            CornerRadius::same(3),
+            Stroke::new(1.0, dim(key_stroke)),
+            StrokeKind::Inside,
+        );
+        painter.galley(key_rect.min + key_pad, key_galley, dim(key_text));
+    }
+    response
+}
+
 /// A label / value row: muted label, value on the right.
 pub fn property(ui: &mut Ui, label: &str, value: impl Into<RichText>) {
     ui.horizontal(|ui| {
@@ -112,27 +187,6 @@ pub fn property(ui: &mut Ui, label: &str, value: impl Into<RichText>) {
             ui.add(egui::Label::new(value.into().color(style::TEXT)).truncate());
         });
     });
-}
-
-/// A big number with a small label under it.
-pub fn stat_tile(ui: &mut Ui, label: &str, value: &str, width: f32) {
-    egui::Frame::new()
-        .fill(Color32::from_rgb(28, 31, 37))
-        .corner_radius(CornerRadius::same(6))
-        .inner_margin(egui::Margin::symmetric(10, 8))
-        .show(ui, |ui| {
-            ui.set_width(width - 20.0);
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 1.0;
-                ui.label(
-                    RichText::new(value)
-                        .size(18.0)
-                        .strong()
-                        .color(style::STRONG),
-                );
-                ui.label(RichText::new(label).size(11.0).color(style::MUTED));
-            });
-        });
 }
 
 /// A small rounded tag with a coloured dot. One widget (measured before it
@@ -172,23 +226,17 @@ pub fn chip(ui: &mut Ui, text: &str, dot: Color32) -> Response {
     response
 }
 
-/// A full-width segmented control: one button per option, the chosen one
-/// filled with the accent colour.
+/// A full-width segmented control: one button per option with its hotkey,
+/// the chosen one filled with the accent colour.
 pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T, &str, &str)]) {
     let n = options.len() as f32;
     let gap = 2.0;
     let width = (ui.available_width() - gap * (n - 1.0)) / n;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = gap;
-        for &(v, label, hint) in options {
-            let selected = *value == v;
-            let text =
-                RichText::new(label).color(if selected { style::STRONG } else { style::TEXT });
-            let mut button = egui::Button::new(text).min_size(egui::vec2(width, 26.0));
-            if selected {
-                button = button.fill(style::ACCENT.gamma_multiply(0.8));
-            }
-            if ui.add(button).on_hover_text(hint).clicked() {
+        for &(v, label, key) in options {
+            let off = Color32::from_rgb(42, 47, 56);
+            if key_button(ui, label, key, *value == v, width, off).clicked() {
                 *value = v;
             }
         }

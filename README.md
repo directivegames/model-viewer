@@ -67,7 +67,11 @@ load shows its error in the window.
 | Space | Play / pause the animation |
 | Ctrl+O | Open a file |
 
-The **stats overlay** (top left, on by default) shows the frame rate and frame
+The **view bar** (top left of the 3D view) shows Lighting, Wireframe, Grid,
+Gizmo and Stats with their hotkeys; a lit entry is on, and clicking one
+toggles it like its key. The swatch at its end sets the background colour.
+
+The **stats overlay** (under the view bar, on by default) shows the frame rate and frame
 time, and the triangles, vertices and draw calls of the last frame. The viewer
 only draws when something changes, so the frame rate reads `idle` when
 nothing moves; it measures while you orbit or zoom.
@@ -76,9 +80,8 @@ The **axis gizmo** (top right) shows the world X (red), Y (green, up) and Z
 (blue, front) axes as the camera sees them; clicking an axis end looks along
 it, from that side.
 
-The **Details** panel has cards for the view settings (shading, lighting,
-wireframe, grid, gizmo, stats, background colour); the model (triangle and
-vertex counts, meshes, nodes, materials, textures, size, load time,
+The **Details** panel has cards for the shading mode (with its `1` / `2` /
+`3` keys); the model (meshes, nodes, materials, textures, size, load time,
 generator, its glTF extensions as chips coloured by how well they are
 supported, with a tooltip each, and loading warnings); Explorer or Finder
 integration; and the controls.

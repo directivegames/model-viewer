@@ -40,7 +40,8 @@ Design and roadmap: `docs/PLAN.md`. Build and usage: `README.md`.
   bundle) are committed. The exe embeds
   the `.ico` through `crates/mv-viewer/build.rs` (winresource, rc.exe).
 - UI code is in `crates/mv-viewer/src/ui/` (`style.rs` colours and spacing,
-  `widgets.rs` cards/switches/chips, `panel.rs`, `timeline.rs`, `gizmo.rs`).
+  `widgets.rs` cards/switches/key toggles/chips, `panel.rs`, `viewbar.rs`,
+  `timeline.rs`, `gizmo.rs`).
   egui's default fonts lack many symbols (→, ▶, ⏸, ⚠, ⌘ render as boxes):
   draw icons with shapes or use plain text, and check new text in a
   `--screenshot`. Overlay areas use `fade_in(false)` so screenshots match

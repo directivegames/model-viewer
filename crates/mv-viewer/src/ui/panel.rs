@@ -3,21 +3,20 @@
 
 use egui::{RichText, Ui};
 
-use super::widgets::{card, chip, keycap, property, segmented, stat_tile, switch_row};
-use super::{Integration, ModelSummary, UiAction, UpdateView, short, style, thousands, updates};
+use super::widgets::{card, chip, keycap, property, segmented};
+use super::{Integration, ModelSummary, UiAction, UpdateView, short, style, updates};
 use crate::renderer::{Settings, Shading};
 
 pub fn show(
     ui: &mut Ui,
     settings: &mut Settings,
-    wireframe_supported: bool,
     model: Option<&ModelSummary>,
     integration: Option<&Integration>,
     update: Option<&UpdateView>,
     actions: &mut Vec<UiAction>,
 ) {
     ui.spacing_mut().item_spacing.y = 8.0;
-    view_card(ui, settings, wireframe_supported);
+    view_card(ui, settings);
     if let Some(model) = model {
         model_card(ui, model);
     }
@@ -30,7 +29,8 @@ pub fn show(
     controls_card(ui);
 }
 
-fn view_card(ui: &mut Ui, s: &mut Settings, wireframe_supported: bool) {
+/// Shading. The on/off settings are on the 3D view's bar (`viewbar.rs`).
+fn view_card(ui: &mut Ui, s: &mut Settings) {
     card(ui, "View", true, |ui| {
         ui.spacing_mut().item_spacing.y = 6.0;
         segmented(
@@ -42,24 +42,6 @@ fn view_card(ui: &mut Ui, s: &mut Settings, wireframe_supported: bool) {
                 (Shading::Normals, "Normals", "3"),
             ],
         );
-        ui.add_space(2.0);
-        ui.add_enabled_ui(s.shading == Shading::Shaded, |ui| {
-            switch_row(ui, "Lighting", "L", &mut s.lighting)
-        });
-        ui.add_enabled_ui(wireframe_supported, |ui| {
-            switch_row(ui, "Wireframe", "W", &mut s.wireframe)
-        })
-        .response
-        .on_disabled_hover_text("This GPU does not support line rendering");
-        switch_row(ui, "Grid", "G", &mut s.grid);
-        switch_row(ui, "Axis gizmo", "A", &mut s.gizmo);
-        switch_row(ui, "Stats", "S", &mut s.stats);
-        ui.horizontal(|ui| {
-            ui.label("Background");
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.color_edit_button_rgb(&mut s.background);
-            });
-        });
     });
 }
 
@@ -75,11 +57,6 @@ fn model_card(ui: &mut Ui, model: &ModelSummary) {
             )
             .truncate(),
         );
-        let half = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
-        ui.horizontal(|ui| {
-            stat_tile(ui, "triangles", &thousands(i.triangles), half);
-            stat_tile(ui, "vertices", &thousands(i.vertices), half);
-        });
         ui.spacing_mut().item_spacing.y = 4.0;
         property(
             ui,

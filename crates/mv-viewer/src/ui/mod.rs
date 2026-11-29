@@ -1,11 +1,13 @@
 //! egui overlay: toolbar, details panel, and the overlays on the 3D view
-//! (stats, axis gizmo, animation timeline, status messages).
+//! (view settings bar, stats, axis gizmo, animation timeline, status
+//! messages).
 
 mod gizmo;
 mod panel;
 pub mod style;
 mod timeline;
 mod updates;
+mod viewbar;
 mod widgets;
 
 use egui::{Color32, CornerRadius, RichText};
@@ -111,7 +113,7 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
         updates,
     } = m;
 
-    toolbar(ui, model, settings, show_panel, updates, &mut actions);
+    toolbar(ui, model, show_panel, updates, &mut actions);
 
     if *show_panel {
         egui::Panel::right("details")
@@ -127,23 +129,21 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        panel::show(
-                            ui,
-                            settings,
-                            wireframe_supported,
-                            model,
-                            integration,
-                            updates,
-                            &mut actions,
-                        );
+                        panel::show(ui, settings, model, integration, updates, &mut actions);
                     });
             });
     }
 
     // Overlays on the 3D view.
     let view_rect = ui.available_rect_before_wrap();
+    // The view bar at the top left, the stats box under it.
+    let mut corner = view_rect.min + egui::vec2(12.0, 12.0);
+    if model.is_some() {
+        let bar = viewbar::show(ui.ctx(), corner, settings, wireframe_supported);
+        corner.y = bar.bottom() + 8.0;
+    }
     if let Some(stats) = stats {
-        stats_overlay(ui.ctx(), view_rect.min + egui::vec2(12.0, 12.0), stats);
+        stats_overlay(ui.ctx(), corner, stats);
     }
     if model.is_some() && settings.gizmo {
         gizmo::show(
@@ -193,7 +193,6 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
 fn toolbar(
     ui: &mut egui::Ui,
     model: Option<&ModelSummary>,
-    settings: &mut Settings,
     show_panel: &mut bool,
     updates: Option<&UpdateView>,
     actions: &mut Vec<UiAction>,
@@ -241,8 +240,6 @@ fn toolbar(
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.toggle_value(show_panel, "Details")
                         .on_hover_text("Show or hide the details panel");
-                    ui.toggle_value(&mut settings.stats, "Stats")
-                        .on_hover_text("S: frame rate, triangles, vertices, draw calls");
                     if let Some(u) = updates {
                         ui.add_space(6.0);
                         updates::toolbar_button(ui, u, actions);
