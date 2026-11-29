@@ -30,7 +30,7 @@ Controls
   W, G, L                        wireframe, grid, lighting
   S                              shadows
   A                              axis gizmo
-  B                              skeleton (joints and bones) of skinned models
+  B                              skeleton: off, bones, bones and names
   V                              vsync (limit to the display's refresh rate)
   Space                          play / pause the animation
   Left, Right                    step the paused animation one frame

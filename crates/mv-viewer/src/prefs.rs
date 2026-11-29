@@ -12,7 +12,7 @@ use std::sync::Mutex;
 
 use serde_json::{Map, Value, json};
 
-use crate::renderer::{Settings, Shading};
+use crate::renderer::{Settings, Shading, SkeletonMode};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Prefs {
@@ -137,7 +137,15 @@ fn view_from_json(v: &Value) -> Settings {
         wireframe: flag("wireframe", d.wireframe),
         grid: flag("grid", d.grid),
         gizmo: flag("gizmo", d.gizmo),
-        skeleton: flag("skeleton", d.skeleton),
+        skeleton: match &v["skeleton"] {
+            Value::String(m) if m == "off" => SkeletonMode::Off,
+            Value::String(m) if m == "bones" => SkeletonMode::Bones,
+            Value::String(m) if m == "names" => SkeletonMode::Names,
+            // Before names: on or off.
+            Value::Bool(true) => SkeletonMode::Bones,
+            Value::Bool(false) => SkeletonMode::Off,
+            _ => d.skeleton,
+        },
         vsync: flag("vsync", d.vsync),
         background,
     }
@@ -159,7 +167,11 @@ fn view_to_json(s: &Settings) -> Value {
         "wireframe": s.wireframe,
         "grid": s.grid,
         "gizmo": s.gizmo,
-        "skeleton": s.skeleton,
+        "skeleton": match s.skeleton {
+            SkeletonMode::Off => "off",
+            SkeletonMode::Bones => "bones",
+            SkeletonMode::Names => "names",
+        },
         "vsync": s.vsync,
         "background": s.background.map(short),
     })
@@ -243,7 +255,7 @@ mod tests {
             wireframe: true,
             grid: false,
             gizmo: false,
-            skeleton: true,
+            skeleton: SkeletonMode::Names,
             vsync: false,
             background: [0.25, 0.5, 0.05],
         };

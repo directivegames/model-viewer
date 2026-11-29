@@ -33,7 +33,7 @@ mod viewer;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use renderer::Shading;
+use renderer::{Shading, SkeletonMode};
 use screenshot::ShotOptions;
 
 const USAGE: &str = "\
@@ -56,7 +56,8 @@ Screenshot options:
   --no-ui               Leave out the toolbar and panel
   --shading <mode>      shaded, base or normals
   --wireframe           Draw the wireframe overlay
-  --skeleton            Draw the skeleton (joints and bones) of skinned models
+  --skeleton <mode>     Draw the skeleton of skinned models: bones, or names
+                        (bones and joint names)
   --yaw <deg>           Camera angle around the model
   --pitch <deg>         Camera angle above the horizon
   --animation <n|none>  Pose of animation n (from 0), or the rest pose
@@ -207,7 +208,13 @@ fn parse_args() -> Result<Command, String> {
             }
             "--no-ui" => opts.ui = false,
             "--wireframe" => opts.wireframe = true,
-            "--skeleton" => opts.skeleton = true,
+            "--skeleton" => {
+                opts.skeleton = match value(&flag)?.as_str() {
+                    "bones" => SkeletonMode::Bones,
+                    "names" => SkeletonMode::Names,
+                    other => return Err(format!("--skeleton: unknown mode `{other}`")),
+                }
+            }
             "--shading" => {
                 opts.shading = match value(&flag)?.as_str() {
                     "shaded" => Shading::Shaded,

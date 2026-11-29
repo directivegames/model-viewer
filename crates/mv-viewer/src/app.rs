@@ -454,7 +454,12 @@ impl App {
             Command::Wireframe => v.settings.wireframe ^= true,
             Command::Grid => v.settings.grid ^= true,
             Command::Gizmo => v.settings.gizmo ^= true,
-            Command::Skeleton => v.settings.skeleton ^= true,
+            // Off, bones, bones and names; never off for an animation-only
+            // file.
+            Command::Skeleton => {
+                let forced = v.bones_forced();
+                v.settings.skeleton = v.settings.skeleton.shown(forced).next(!forced);
+            }
             Command::Vsync => v.settings.vsync ^= true,
             Command::PrevFrame => v.step_frame(-1),
             Command::NextFrame => v.step_frame(1),

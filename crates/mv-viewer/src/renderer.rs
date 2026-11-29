@@ -21,6 +21,37 @@ const SHADOW_SIZE: u32 = 2048;
 const GROUND_SHADOW: f32 = 0.5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkeletonMode {
+    Off,
+    /// Joints and bones.
+    Bones,
+    /// Joints, bones and the joints' names.
+    Names,
+}
+
+impl SkeletonMode {
+    /// The next state for B: off, bones, bones and names, off again;
+    /// without `allow_off`, bones and names only.
+    pub fn next(self, allow_off: bool) -> SkeletonMode {
+        match self {
+            SkeletonMode::Off => SkeletonMode::Bones,
+            SkeletonMode::Bones => SkeletonMode::Names,
+            SkeletonMode::Names if allow_off => SkeletonMode::Off,
+            SkeletonMode::Names => SkeletonMode::Bones,
+        }
+    }
+
+    /// What is shown: never off when `forced` (an animation-only file).
+    pub fn shown(self, forced: bool) -> SkeletonMode {
+        if forced && self == SkeletonMode::Off {
+            SkeletonMode::Names
+        } else {
+            self
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shading {
     Shaded,
     BaseColor,
@@ -51,8 +82,9 @@ pub struct Settings {
     pub grid: bool,
     /// Show the axis gizmo (drawn by the UI, not the renderer).
     pub gizmo: bool,
-    /// Show the skeleton of skinned models (drawn by the UI over the view).
-    pub skeleton: bool,
+    /// The skeleton overlay of skinned models (drawn by the UI over the
+    /// view).
+    pub skeleton: SkeletonMode,
     /// Wait for the display's refresh when presenting (the window only;
     /// the renderer itself ignores it).
     pub vsync: bool,
@@ -69,7 +101,7 @@ impl Default for Settings {
             wireframe: false,
             grid: true,
             gizmo: true,
-            skeleton: false,
+            skeleton: SkeletonMode::Off,
             vsync: true,
             background: [0.045, 0.05, 0.06],
         }
@@ -1314,6 +1346,19 @@ fn material_uniform(m: &Material) -> MaterialUniform {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn skeleton_modes_cycle() {
+        use super::SkeletonMode::*;
+        assert_eq!(Off.next(true), Bones);
+        assert_eq!(Bones.next(true), Names);
+        assert_eq!(Names.next(true), Off);
+        // Forced on: bones and names only.
+        assert_eq!(Names.next(false), Bones);
+        assert_eq!(Off.shown(true), Names);
+        assert_eq!(Off.shown(false), Off);
+        assert_eq!(Bones.shown(true), Bones);
+    }
+
     /// Parses and validates the WGSL, so shader errors fail `cargo test`
     /// instead of panicking at startup.
     #[test]

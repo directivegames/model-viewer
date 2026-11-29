@@ -24,7 +24,13 @@ pub struct MipChain {
 /// Loads a model file and prepares its textures.
 pub fn prepare(path: &Path) -> mv_core::Result<Prepared> {
     let start = std::time::Instant::now();
-    let scene = mv_core::load_path(path, &LoadOptions::default())?;
+    // An animation clip without a mesh opens too: the view shows its
+    // skeleton.
+    let options = LoadOptions {
+        animation_only: true,
+        ..Default::default()
+    };
+    let scene = mv_core::load_path(path, &options)?;
     let srgb = srgb_images(&scene);
     let mips = scene
         .images

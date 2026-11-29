@@ -43,6 +43,44 @@ fn external_gltf_without_base_dir_has_no_geometry() {
     assert!(matches!(err, Error::Empty), "{err}");
 }
 
+/// Two nodes and an animation moving the child, no meshes.
+const ANIMATION_ONLY: &str = r#"{
+    "asset": {"version": "2.0"},
+    "scene": 0,
+    "scenes": [{"nodes": [0]}],
+    "nodes": [{"name": "hips", "children": [1]}, {"name": "spine"}],
+    "buffers": [{"byteLength": 32,
+        "uri": "data:application/octet-stream;base64,AAAAAAAAgD8AAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAA="}],
+    "bufferViews": [{"buffer": 0, "byteLength": 8}, {"buffer": 0, "byteOffset": 8, "byteLength": 24}],
+    "accessors": [
+        {"bufferView": 0, "componentType": 5126, "count": 2, "type": "SCALAR", "min": [0], "max": [1]},
+        {"bufferView": 1, "componentType": 5126, "count": 2, "type": "VEC3"}
+    ],
+    "animations": [{"samplers": [{"input": 0, "output": 1}],
+        "channels": [{"sampler": 0, "target": {"node": 1, "path": "translation"}}]}]
+}"#;
+
+#[test]
+fn animation_only_needs_the_option() {
+    let bytes = ANIMATION_ONLY.as_bytes();
+    let err = load_slice(bytes, None, &LoadOptions::default()).unwrap_err();
+    assert!(matches!(err, Error::AnimationOnly), "{err}");
+    let options = LoadOptions {
+        animation_only: true,
+        ..Default::default()
+    };
+    let s = load_slice(bytes, None, &options).unwrap();
+    assert!(s.is_animation_only());
+    assert_eq!(s.info.triangles, 0);
+    // The child moves from the origin up to y = 2: the bounds cover the
+    // motion, padded.
+    assert!(
+        s.bounds.min.y < 0.0 && s.bounds.max.y > 2.0,
+        "{:?}",
+        s.bounds
+    );
+}
+
 #[test]
 fn glb_from_memory() {
     let bytes = std::fs::read(model("Duck/glTF-Binary/Duck.glb")).unwrap();
@@ -55,6 +93,7 @@ fn glb_from_memory() {
 fn damaged_helmet_color_only() {
     let opts = LoadOptions {
         images: ImageSelection::Shading,
+        ..Default::default()
     };
     let s = load_path(&model("DamagedHelmet/glTF-Binary/DamagedHelmet.glb"), &opts).unwrap();
     assert_eq!(s.info.triangles, 15452);
@@ -70,6 +109,7 @@ fn alpha_modes() {
         &model("AlphaBlendModeTest/glTF-Binary/AlphaBlendModeTest.glb"),
         &LoadOptions {
             images: ImageSelection::None,
+            ..Default::default()
         },
     )
     .unwrap();

@@ -30,6 +30,11 @@ pub enum ImageSelection {
 #[derive(Debug, Clone, Default)]
 pub struct LoadOptions {
     pub images: ImageSelection,
+    /// Accept a file with animations but no meshes (an animation clip meant
+    /// for a model elsewhere; the viewer shows its skeleton). Its bounds are
+    /// those of its nodes over the animations. Without this, such a file is
+    /// [`Error::AnimationOnly`].
+    pub animation_only: bool,
 }
 
 /// Texture extensions that name an alternative image, in order of preference.
@@ -88,7 +93,7 @@ pub fn load_path(path: &Path, options: &LoadOptions) -> Result<Scene> {
         .extension()
         .and_then(|e| e.to_str())
         .and_then(Format::from_extension);
-    match format {
+    let scene = match format {
         Some(Format::Fbx) => crate::fbx::load_path(path, options),
         Some(Format::Usd) => crate::usd::load_path(path, options),
         Some(Format::Gltf) => {
@@ -97,19 +102,31 @@ pub fn load_path(path: &Path, options: &LoadOptions) -> Result<Scene> {
         }
         None => {
             let bytes = std::fs::read(path)?;
-            load_slice(&bytes, path.parent(), options)
+            return load_slice(&bytes, path.parent(), options);
         }
-    }
+    };
+    accept(scene, options)
 }
 
 /// Loads a model from memory, telling the format from its content.
 /// `base_dir` is the folder used to resolve external files; with `None`, only
 /// embedded data can be used.
 pub fn load_slice(bytes: &[u8], base_dir: Option<&Path>, options: &LoadOptions) -> Result<Scene> {
-    match Format::sniff(bytes) {
+    let scene = match Format::sniff(bytes) {
         Format::Fbx => crate::fbx::load_slice(bytes, base_dir, options),
         Format::Usd => crate::usd::load_slice(bytes, base_dir, options),
         Format::Gltf => load_gltf(bytes, base_dir, options),
+    };
+    accept(scene, options)
+}
+
+/// Refuses an animation-only scene unless `options` accept one.
+fn accept(scene: Result<Scene>, options: &LoadOptions) -> Result<Scene> {
+    let scene = scene?;
+    if scene.is_animation_only() && !options.animation_only {
+        Err(Error::AnimationOnly)
+    } else {
+        Ok(scene)
     }
 }
 
@@ -190,7 +207,10 @@ fn load_gltf(bytes: &[u8], base_dir: Option<&Path>, options: &LoadOptions) -> Re
 
 /// Completes a converted scene, whatever its format: counts the drawn
 /// triangles and vertices and takes the bounds of the rest pose (skinned and
-/// morphed vertices where they are shown). Fails if nothing would be drawn.
+/// morphed vertices where they are shown). Fails if there is nothing to
+/// show: no triangles and no animation. With animations but no triangles,
+/// the bounds are those of the nodes over the animations ([`accept`]
+/// decides whether the caller wants such a scene).
 pub(crate) fn finish(mut scene: Scene) -> Result<Scene> {
     let mut bounds = Aabb::EMPTY;
     let pose = Pose::rest(&scene);
@@ -214,14 +234,55 @@ pub(crate) fn finish(mut scene: Scene) -> Result<Scene> {
         }
     }
     if scene.info.triangles == 0 {
-        return Err(if scene.animations.is_empty() {
-            Error::Empty
-        } else {
-            Error::AnimationOnly
-        });
+        if scene.animations.is_empty() {
+            return Err(Error::Empty);
+        }
+        bounds = node_bounds(&scene);
     }
     scene.bounds = bounds;
     Ok(scene)
+}
+
+/// The box around the shown nodes' positions in the rest pose and through
+/// every animation (sampled), padded so that a flat or one-node skeleton
+/// can still be framed.
+fn node_bounds(scene: &Scene) -> Aabb {
+    const SAMPLES: usize = 30;
+    let mut shown = Vec::new();
+    let mut stack = scene.roots.clone();
+    let mut seen = vec![false; scene.nodes.len()];
+    while let Some(n) = stack.pop() {
+        if n < seen.len() && !seen[n] {
+            seen[n] = true;
+            shown.push(n);
+            stack.extend(&scene.nodes[n].children);
+        }
+    }
+    let mut bounds = Aabb::EMPTY;
+    let mut add = |pose: &Pose| {
+        for &n in &shown {
+            bounds.extend(pose.world[n].w_axis.truncate());
+        }
+    };
+    add(&Pose::rest(scene));
+    for (i, a) in scene.animations.iter().enumerate() {
+        for k in 0..=SAMPLES {
+            add(&Pose::at(scene, i, a.duration * k as f32 / SAMPLES as f32));
+        }
+    }
+    if bounds.is_empty() {
+        bounds.extend(glam::Vec3::ZERO);
+    }
+    let pad = (bounds.size().max_element() * 0.05).max(1e-3);
+    let pad = if bounds.size().max_element() > 0.0 {
+        pad
+    } else {
+        0.5
+    };
+    Aabb {
+        min: bounds.min - glam::Vec3::splat(pad),
+        max: bounds.max + glam::Vec3::splat(pad),
+    }
 }
 
 /// Parses the container and validates the JSON, tolerating what the `gltf`

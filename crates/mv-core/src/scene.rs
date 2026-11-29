@@ -26,6 +26,12 @@ pub struct Scene {
 }
 
 impl Scene {
+    /// Animations but nothing to draw: an animation clip meant for a model
+    /// elsewhere (see [`crate::LoadOptions::animation_only`]).
+    pub fn is_animation_only(&self) -> bool {
+        self.info.triangles == 0 && !self.animations.is_empty()
+    }
+
     /// Iterates over every drawn primitive with its world transform.
     pub fn draws(&self) -> impl Iterator<Item = (&Primitive, &Mat4)> {
         self.instances.iter().flat_map(move |inst| {

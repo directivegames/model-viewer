@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use mv_core::anim::Pose;
 
-use crate::renderer::{FrameStats, GpuScene, Renderer, Settings};
+use crate::renderer::{FrameStats, GpuScene, Renderer, Settings, SkeletonMode};
 use crate::skeleton::Skeleton;
 use crate::stats::FrameTimer;
 use crate::ui::{self, Clip, GizmoView, Integration, ModelSummary, StatsView, UiAction, UiModel};
@@ -58,8 +58,8 @@ pub struct Viewer {
     /// The loaded model's CPU data (without images), for animation.
     pub model: Option<mv_core::Scene>,
     pub anim: AnimState,
-    /// The model's skeleton, if it has skins, and its joints' world
-    /// positions in the current pose (for the overlay).
+    /// The model's skeleton, if it has skins (or is animation-only), and its
+    /// joints' world positions in the current pose (for the overlay).
     skeleton: Option<Skeleton>,
     joint_positions: Vec<glam::Vec3>,
     last_frame: Option<Instant>,
@@ -195,6 +195,14 @@ impl Viewer {
         self.model = Some(model);
         self.loading = None;
         self.error = None;
+    }
+
+    /// The model has animations but no mesh: the skeleton is all there is
+    /// to see, so it is always shown.
+    pub fn bones_forced(&self) -> bool {
+        self.model
+            .as_ref()
+            .is_some_and(mv_core::Scene::is_animation_only)
     }
 
     /// Moves playback forward by the time since the last frame and uploads
@@ -393,17 +401,17 @@ impl Viewer {
             back: self.camera.back_dir(),
         };
         // The skeleton overlay, drawn in both modes (also --no-ui shots).
-        let skeleton = self
-            .skeleton
-            .as_ref()
-            .filter(|_| self.settings.skeleton && self.scene.is_some())
-            .map(|s| (&s.parents, &self.joint_positions));
+        let bones_forced = self.bones_forced();
+        let skeleton = self.skeleton.as_ref().filter(|_| self.scene.is_some());
+        let mode = self.settings.skeleton.shown(bones_forced);
+        let positions = &self.joint_positions;
         let camera = self.camera;
         let draw_skeleton = |ui: &egui::Ui, rect: egui::Rect| {
-            if let Some((parents, positions)) = skeleton {
+            if let Some(s) = skeleton.filter(|_| mode != SkeletonMode::Off) {
                 let aspect = rect.width().max(1.0) / rect.height().max(1.0);
                 let view_proj = camera.proj(aspect) * camera.view();
-                ui::skeleton::show(ui.ctx(), rect, view_proj, positions, parents);
+                let names = mode == SkeletonMode::Names;
+                ui::skeleton::show(ui.ctx(), rect, view_proj, positions, s, names);
             }
         };
         let mut full = ctx.run_ui(raw_input, |ui| {
@@ -428,6 +436,8 @@ impl Viewer {
                     show_updates: &mut self.show_updates,
                     notice: notice.as_deref(),
                     flash: flash.max(0.0),
+                    has_skeleton: skeleton.is_some(),
+                    bones_forced,
                 },
             );
             central = ui.available_rect_before_wrap();

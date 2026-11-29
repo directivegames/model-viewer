@@ -101,6 +101,12 @@ pub fn key_toggle(ui: &mut Ui, label: &str, key: &str, on: &mut bool) -> Respons
     response
 }
 
+/// A button like [`key_toggle`] for a setting with more than two states:
+/// drawn on or off, the caller acts on its click.
+pub fn key_state(ui: &mut Ui, label: &str, key: &str, on: bool) -> Response {
+    key_button(ui, label, key, on, 0.0, Color32::TRANSPARENT)
+}
+
 /// A button showing `label` and its hotkey as a keycap, centred in at least
 /// `min_width`; filled with the accent colour when `on`, else with
 /// `off_fill`. One measured widget with an ID from `label` (not egui's

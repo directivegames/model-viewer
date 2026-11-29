@@ -5,8 +5,18 @@
 use egui::{CornerRadius, Pos2, Rect};
 
 use super::style;
-use super::widgets::key_toggle;
-use crate::renderer::{Settings, Shading};
+use super::widgets::{key_state, key_toggle};
+use crate::renderer::{Settings, Shading, SkeletonMode};
+
+/// What the Bones toggle can do for the current model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bones {
+    /// No skin: nothing to show.
+    Unavailable,
+    Available,
+    /// An animation-only file: always on.
+    Forced,
+}
 
 /// Draws the bar with its top-left corner at `corner`; returns where it is.
 pub fn show(
@@ -14,7 +24,7 @@ pub fn show(
     corner: Pos2,
     s: &mut Settings,
     wireframe_supported: bool,
-    has_skeleton: bool,
+    bones: Bones,
 ) -> Rect {
     egui::Area::new(egui::Id::unique("view_bar"))
         .fade_in(false)
@@ -45,12 +55,31 @@ pub fn show(
                         .on_disabled_hover_text("This GPU does not support line rendering");
                         key_toggle(ui, "Grid", "G", &mut s.grid);
                         key_toggle(ui, "Gizmo", "A", &mut s.gizmo).on_hover_text("Axis gizmo");
-                        ui.add_enabled_ui(has_skeleton, |ui| {
-                            key_toggle(ui, "Bones", "B", &mut s.skeleton)
-                                .on_hover_text("Skeleton: joints and bones, over the model")
-                        })
-                        .response
-                        .on_disabled_hover_text("This model has no skeleton (no skin)");
+                        if bones == Bones::Unavailable {
+                            ui.add_enabled_ui(false, |ui| key_state(ui, "Bones", "B", false))
+                                .response
+                                .on_disabled_hover_text("This model has no skeleton");
+                        } else {
+                            // Off, bones, bones and names (never off when
+                            // forced), like the B key.
+                            let forced = bones == Bones::Forced;
+                            let shown = s.skeleton.shown(forced);
+                            let label = match shown {
+                                SkeletonMode::Names => "Bones + names",
+                                _ => "Bones",
+                            };
+                            let hover = if forced {
+                                "Skeleton, always shown: this file has animation but no mesh. \
+                                 Click or B: bones, or bones and names"
+                            } else {
+                                "Skeleton. Click or B: off, bones, bones and names"
+                            };
+                            let r = key_state(ui, label, "B", shown != SkeletonMode::Off)
+                                .on_hover_text(hover);
+                            if r.clicked() {
+                                s.skeleton = shown.next(!forced);
+                            }
+                        }
                         key_toggle(ui, "Vsync", "V", &mut s.vsync)
                             .on_hover_text("Limit the frame rate to the display's refresh rate");
                         ui.add_space(4.0);

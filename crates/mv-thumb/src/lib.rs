@@ -4,11 +4,13 @@
 //! code works inside Explorer's thumbnail process, Quick Look's sandbox and
 //! command-line tools. It draws a three-quarter view framed tightly around the
 //! model, with base colour and emissive textures, vertex colours, alpha mask
-//! and blend, and simple key/fill/ambient lighting.
+//! and blend, and simple key/fill/ambient lighting. A file with animations
+//! but no mesh shows its skeleton.
 
 mod camera;
 mod raster;
 pub mod shell;
+mod skeleton;
 mod texture;
 
 use std::path::Path;
@@ -57,10 +59,12 @@ pub struct RgbaImage {
     pub pixels: Vec<u8>,
 }
 
-/// The load options a thumbnail needs: no normal or occlusion maps.
+/// The load options a thumbnail needs: no normal or occlusion maps;
+/// animation-only files too (drawn as their skeleton).
 pub fn load_options() -> LoadOptions {
     LoadOptions {
         images: ImageSelection::Shading,
+        animation_only: true,
     }
 }
 
@@ -84,8 +88,12 @@ pub fn render_bytes(
 }
 
 /// Renders a loaded scene. Skinned or morphed geometry is drawn as stored;
-/// call [`mv_core::anim::bake_rest_pose`] first to show the rest pose.
+/// call [`mv_core::anim::bake_rest_pose`] first to show the rest pose. An
+/// animation-only scene is drawn as its skeleton.
 pub fn render(scene: &Scene, options: &ThumbOptions) -> RgbaImage {
+    if scene.is_animation_only() {
+        return render(&skeleton::skeleton_scene(scene), options);
+    }
     let size = options.size.clamp(1, 4096);
     let ss = options.supersample.clamp(1, 4);
     let camera = Camera::fit(

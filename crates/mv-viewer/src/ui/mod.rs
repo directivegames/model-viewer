@@ -82,6 +82,11 @@ pub struct UiModel<'a> {
     pub notice: Option<&'a str>,
     /// Opacity of the white flash over the view after Copy View (0 = none).
     pub flash: f32,
+    /// The model has a skeleton (skins, or the nodes of an animation-only
+    /// file), for the Bones toggle.
+    pub has_skeleton: bool,
+    /// Bones is on and cannot be turned off (an animation-only file).
+    pub bones_forced: bool,
 }
 
 /// What the stats overlay shows.
@@ -148,6 +153,8 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
         show_updates,
         notice,
         flash,
+        has_skeleton,
+        bones_forced,
     } = m;
 
     if let Some(u) = updates {
@@ -176,14 +183,14 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
     // The view bar at the top left, the stats box under it.
     let mut corner = view_rect.min + egui::vec2(12.0, 12.0);
     if model.is_some() {
-        let has_skeleton = model.is_some_and(|m| m.info.skins > 0);
-        let bar = viewbar::show(
-            ui.ctx(),
-            corner,
-            settings,
-            wireframe_supported,
-            has_skeleton,
-        );
+        let bones = if !has_skeleton {
+            viewbar::Bones::Unavailable
+        } else if bones_forced {
+            viewbar::Bones::Forced
+        } else {
+            viewbar::Bones::Available
+        };
+        let bar = viewbar::show(ui.ctx(), corner, settings, wireframe_supported, bones);
         corner.y = bar.bottom() + 8.0;
     }
     if let Some(stats) = stats {

@@ -42,6 +42,10 @@ Design and roadmap: `docs/PLAN.md`. Build and usage: `README.md`.
   `mv-shell-win`'s `register::FILE_TYPES` (a test keeps them equal), the
   macOS `Info.plist` types and `macos.rs`, the open dialog and the README.
   `tests/models/Cube/make_cube.py` writes the FBX and USD test models.
+  A file with animations but no meshes loads only with
+  `LoadOptions::animation_only` (the viewer and thumbnails set it); the
+  viewer shows its node hierarchy as the skeleton (`skeleton.rs`) and
+  thumbnails draw it as bone shapes (`mv-thumb/src/skeleton.rs`).
 - The app icon is drawn by `assets/icon/make_icon.py` (Pillow); the generated
   `icon.png`, `icon-256.png`, `ModelViewer.ico` and `ModelViewer.icns` (macOS
   bundle) are committed. The exe embeds
@@ -107,7 +111,7 @@ Design and roadmap: `docs/PLAN.md`. Build and usage: `README.md`.
 - To check thumbnail output, render every test model with
   `cargo run --release -p mv-cli -- <model> <out.png>` and look at the images.
 - To check viewer rendering or UI changes without a window, use
-  `ModelViewer --screenshot <out.png> [--no-ui] [--shading normals] [--wireframe] [--skeleton] <model>`
+  `ModelViewer --screenshot <out.png> [--no-ui] [--shading normals] [--wireframe] [--skeleton bones|names] <model>`
   and look at the images. It needs a GPU (or a software adapter).
 - `crates/mv-viewer/src/shader.wgsl` is validated by a unit test with `naga`;
   keep that test passing. Uniform structs in `renderer.rs` must match the WGSL

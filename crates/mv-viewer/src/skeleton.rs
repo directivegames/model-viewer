@@ -1,5 +1,6 @@
-//! The model's skeleton for the debug overlay (B): every joint of its skins
-//! and the joint it hangs from, posed like the mesh.
+//! The model's skeleton for the debug overlay (B): every joint of its skins,
+//! its name and the joint it hangs from, posed like the mesh. A file with
+//! animations but no mesh has no skin: its node hierarchy is the skeleton.
 
 use glam::Vec3;
 use mv_core::Scene;
@@ -13,14 +14,22 @@ pub struct Skeleton {
     /// For each joint, the nearest ancestor that is a joint too (an index
     /// into `joints`); `None` for a root joint.
     pub parents: Vec<Option<usize>>,
+    /// Each joint's node name, or "Joint <node>" when it has none.
+    pub names: Vec<String>,
 }
 
 impl Skeleton {
-    /// `None` when the scene has no skin (or only empty ones).
+    /// `None` when the scene has no skin (or only empty ones) and is not
+    /// animation-only.
     pub fn new(scene: &Scene) -> Option<Skeleton> {
+        let mut candidates: Vec<usize> =
+            scene.skins.iter().flat_map(|s| s.joints.clone()).collect();
+        if candidates.is_empty() && scene.is_animation_only() {
+            candidates = shown_nodes(scene);
+        }
         let mut joints: Vec<usize> = Vec::new();
         let mut index = vec![None; scene.nodes.len()];
-        for &j in scene.skins.iter().flat_map(|s| &s.joints) {
+        for &j in &candidates {
             if j < scene.nodes.len() && index[j].is_none() {
                 index[j] = Some(joints.len());
                 joints.push(j);
@@ -44,8 +53,19 @@ impl Skeleton {
                 }
                 None
             })
+            .collect::<Vec<_>>();
+        let names = joints
+            .iter()
+            .map(|&j| match &scene.nodes[j].name {
+                Some(n) if !n.trim().is_empty() => n.clone(),
+                _ => format!("Joint {j}"),
+            })
             .collect();
-        Some(Skeleton { joints, parents })
+        Some(Skeleton {
+            joints,
+            parents,
+            names,
+        })
     }
 
     /// World positions of the joints in `pose`.
@@ -59,6 +79,22 @@ impl Skeleton {
             })
             .collect()
     }
+}
+
+/// The nodes under the scene's roots, parents before children, children
+/// in order.
+fn shown_nodes(scene: &Scene) -> Vec<usize> {
+    let mut out = Vec::new();
+    let mut seen = vec![false; scene.nodes.len()];
+    let mut stack: Vec<usize> = scene.roots.iter().rev().copied().collect();
+    while let Some(n) = stack.pop() {
+        if n < seen.len() && !seen[n] {
+            seen[n] = true;
+            out.push(n);
+            stack.extend(scene.nodes[n].children.iter().rev());
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -87,7 +123,10 @@ mod tests {
                 node(None, vec![1, 4], 0.0),
                 node(Some(0), vec![2], 1.0),
                 node(Some(1), vec![3], 0.5),
-                node(Some(2), vec![], 0.5),
+                Node {
+                    name: Some("spine".into()),
+                    ..node(Some(2), vec![], 0.5)
+                },
                 node(Some(0), vec![], 3.0),
             ],
             roots: vec![0],
@@ -106,8 +145,35 @@ mod tests {
         let s = Skeleton::new(&scene).unwrap();
         assert_eq!(s.joints, [1, 3, 4]);
         assert_eq!(s.parents, [None, Some(0), None]);
+        assert_eq!(s.names, ["Joint 1", "spine", "Joint 4"]);
         let p = s.positions(&Pose::rest(&scene));
         assert_eq!(p, [Vec3::Y, Vec3::Y * 2.0, Vec3::Y * 3.0]);
+    }
+
+    #[test]
+    fn animation_only_uses_the_nodes() {
+        use mv_core::{Animation, ModelInfo};
+        // 0 root -> 1, 2; 1 -> 3. Node 4 is outside the scene.
+        let scene = Scene {
+            nodes: vec![
+                node(None, vec![1, 2], 0.0),
+                node(Some(0), vec![3], 1.0),
+                node(Some(0), vec![], 1.0),
+                node(Some(1), vec![], 1.0),
+                node(None, vec![], 0.0),
+            ],
+            roots: vec![0],
+            animations: vec![Animation {
+                name: None,
+                channels: Vec::new(),
+                duration: 1.0,
+            }],
+            info: ModelInfo::default(),
+            ..Default::default()
+        };
+        let s = Skeleton::new(&scene).unwrap();
+        assert_eq!(s.joints, [0, 1, 3, 2]);
+        assert_eq!(s.parents, [None, Some(0), Some(1), Some(0)]);
     }
 
     #[test]

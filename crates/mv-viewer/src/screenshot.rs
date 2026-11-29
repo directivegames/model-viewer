@@ -5,7 +5,7 @@ use std::path::Path;
 
 use crate::gpu;
 use crate::prepare;
-use crate::renderer::Shading;
+use crate::renderer::{Shading, SkeletonMode};
 use crate::viewer::Viewer;
 
 pub struct ShotOptions {
@@ -14,7 +14,7 @@ pub struct ShotOptions {
     pub ui: bool,
     pub shading: Shading,
     pub wireframe: bool,
-    pub skeleton: bool,
+    pub skeleton: SkeletonMode,
     /// Camera angles in degrees; `None` keeps the home view.
     pub yaw: Option<f32>,
     pub pitch: Option<f32>,
@@ -33,7 +33,7 @@ impl Default for ShotOptions {
             ui: true,
             shading: Shading::Shaded,
             wireframe: false,
-            skeleton: false,
+            skeleton: SkeletonMode::Off,
             yaw: None,
             pitch: None,
             animation: None,

@@ -50,7 +50,7 @@ the window.
 | `1` / `2` / `3` | Shaded / base colour / normals |
 | `L`, `S`, `W`, `G` | Toggle lighting, shadows, wireframe, grid |
 | `A`, `V` | Toggle the axis gizmo, vsync |
-| `B` | Toggle the skeleton of skinned models |
+| `B` | Skeleton: off, bones, bones and names |
 | Space | Play / pause the animation |
 | Left, Right | Step the paused animation one frame back / forward |
 | Ctrl+C (Cmd+C on macOS) | Copy an image of the 3D view to the clipboard |
@@ -64,9 +64,13 @@ The window has:
 - the **view bar** at the top left of the 3D view: Lighting, Shadows,
   Wireframe, Grid, Gizmo, Bones and Vsync with their hotkeys (a lit entry is
   on; clicking one toggles it), and a swatch for the background colour;
-- the **skeleton** (Bones, `B`), for models with a skin: each joint as a
-  dot (roots larger) and each bone as a tapered shape from the joint it
-  hangs from, posed with the animation and drawn over the model;
+- the **skeleton** (Bones, `B`; each press goes off, bones, bones and
+  names), for models with a skin: each joint as a dot (roots larger) and
+  each bone as a tapered shape from the joint it hangs from, posed with
+  the animation and drawn over the model; with names, each joint's name on
+  a dark tag, growing as you zoom in (names that would overlap are left
+  out). For a file with animations but no mesh, the skeleton is its node
+  hierarchy and is never off;
 - the **stats overlay** under it: frame rate and frame time, and the
   triangles, vertices and draw calls of the last frame;
 - the **axis gizmo** at the bottom right: world X (red), Y (green, up) and Z
@@ -111,7 +115,8 @@ joints per vertex); morph targets blended on the CPU. The first animation
 plays when a model opens. While paused, Left and Right step one frame,
 wrapping at the ends. Thumbnails show skinned and morphed models in their
 rest pose. A file with animations but no meshes (a clip meant for another
-model) is reported as such.
+model) opens as its skeleton, playing the animation, and its thumbnail
+shows the skeleton at the start of the first animation.
 
 ## Supported formats
 
@@ -264,7 +269,7 @@ settings, not the saved ones.
 
 ```sh
 ModelViewer --screenshot out.png [--size 1280x800] [--no-ui] \
-    [--shading shaded|base|normals] [--wireframe] [--skeleton] \
+    [--shading shaded|base|normals] [--wireframe] [--skeleton bones|names] \
     [--yaw 35] [--pitch 20] [--animation <n|none>] [--time <s>] model.glb
 ```
 
