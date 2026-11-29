@@ -198,3 +198,18 @@ Options:
 [glTF-Sample-Assets](https://github.com/KhronosGroup/glTF-Sample-Assets)
 repository. Each folder keeps the model's licence file; see
 [tests/models/README.md](tests/models/README.md).
+
+## Licence
+
+Model Viewer is licensed under either of
+
+- MIT licence ([LICENSE-MIT](LICENSE-MIT))
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+
+at your option. Unless you state otherwise, any contribution you submit for
+inclusion is dual-licensed as above, without additional terms.
+
+Third-party code keeps its own licence: the vendored Basis Universal
+transcoder and zstd (`crates/mv-basisu/vendor/NOTICE.md`), the crates in
+`Cargo.lock` (`cargo xtask notices` lists them), and the test models
+(`tests/models/README.md`; not shipped).

@@ -4,6 +4,7 @@ description = "KTX2 / Basis Universal texture decoding to RGBA8, using the offic
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 
 [build-dependencies]
 cc = "1.2"

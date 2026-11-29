@@ -24,7 +24,7 @@ Usage:
       Build the release zip for this platform in target/dist/:
       Windows: ModelViewer.exe + ModelViewerShell.dll; macOS: ModelViewer.app
       (via platform/macos/bundle.sh; --universal for Apple silicon + Intel).
-      Both with README.txt and THIRD-PARTY-NOTICES.txt.
+      Both with README.txt, THIRD-PARTY-NOTICES.txt and the licence texts.
   cargo xtask notices [-o <file>] [--target <triple>]...
       Write the third-party notices (default: target/dist/THIRD-PARTY-NOTICES.txt
       for this platform's targets).
@@ -43,6 +43,12 @@ Environment (dist):
 fn dist_target_dir(root: &Path) -> PathBuf {
     root.join("target").join("dist").join("build")
 }
+
+/// The project's licence files and their names in the package.
+const LICENSES: [(&str, &str); 2] = [
+    ("LICENSE-MIT", "LICENSE-MIT.txt"),
+    ("LICENSE-APACHE", "LICENSE-APACHE.txt"),
+];
 
 /// Files to stage: (source, path inside the package folder).
 type Staged = Vec<(PathBuf, PathBuf)>;
@@ -193,12 +199,10 @@ fn dist(args: &[String]) -> Result<(), String> {
         &build.targets,
         &stage.join("THIRD-PARTY-NOTICES.txt"),
     )?;
-    match project_license(&root) {
-        Some(license) => copy_tree(&license, &stage.join("LICENSE.txt"))?,
-        None => eprintln!(
-            "xtask: warning: no LICENSE file in the repository; the zip carries no licence \
-             for Model Viewer itself"
-        ),
+    // Model Viewer's own licence: MIT OR Apache-2.0, both texts.
+    for (file, staged) in LICENSES {
+        let text = std::fs::read_to_string(root.join(file)).map_err(|e| format!("{file}: {e}"))?;
+        write_text(&stage.join(staged), &text)?;
     }
 
     if cfg!(windows) {
@@ -273,13 +277,6 @@ fn build_macos(root: &Path, version: &str, universal: bool) -> Result<Build, Str
             PathBuf::from("ModelViewer.app"),
         )],
     })
-}
-
-fn project_license(root: &Path) -> Option<PathBuf> {
-    ["LICENSE", "LICENSE.txt", "LICENSE.md", "LICENCE"]
-        .iter()
-        .map(|n| root.join(n))
-        .find(|p| p.is_file())
 }
 
 /// Runs `$MV_SIGN <file>` on the staged exe and DLL, if set.
@@ -429,6 +426,8 @@ fn verify_zip(zip_path: &Path, top: &str) -> Result<(), String> {
             "ModelViewerShell.dll",
             "README.txt",
             "THIRD-PARTY-NOTICES.txt",
+            "LICENSE-MIT.txt",
+            "LICENSE-APACHE.txt",
         ]
     } else {
         &[
@@ -437,6 +436,8 @@ fn verify_zip(zip_path: &Path, top: &str) -> Result<(), String> {
             "ModelViewer.app/Contents/PlugIns/ModelViewerThumbnail.appex/Contents/MacOS/ModelViewerThumbnail",
             "README.txt",
             "THIRD-PARTY-NOTICES.txt",
+            "LICENSE-MIT.txt",
+            "LICENSE-APACHE.txt",
         ]
     };
     for r in required {

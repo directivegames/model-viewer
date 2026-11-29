@@ -4,6 +4,7 @@ description = "C interface to the thumbnail renderer for the macOS Quick Look ex
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 
 [lib]
 # The Quick Look extension (Swift) links the static library; the rlib is for

@@ -45,4 +45,6 @@ Builds that are not code-signed show this SmartScreen warning the first
 time. Choose "More info", then "Run anyway", if you trust where the zip
 came from.
 
-Third-party software and its licences: THIRD-PARTY-NOTICES.txt.
+Model Viewer is licensed under the MIT licence or the Apache License 2.0,
+at your option (LICENSE-MIT.txt, LICENSE-APACHE.txt). Third-party
+software and its licences: THIRD-PARTY-NOTICES.txt.

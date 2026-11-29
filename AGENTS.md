@@ -51,7 +51,9 @@ Design and roadmap: `docs/PLAN.md`. Build and usage: `README.md`.
   check that its licence appears (`cargo xtask notices`). User-facing
   instructions in the zip are `platform/windows/README.txt` and
   `platform/macos/README.txt`; keep them in step with the UI and controls.
-  The project has no licence yet; do not pick one without the user.
+  The project is MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`, the
+  workspace `license` field); every crate uses `license.workspace = true`.
+  Check that a new dependency's licence is compatible with shipping it.
 - Keep the dependency list small; every new crate is compiled into shipped
   binaries. Prefer `default-features = false` and enable only what is used.
 - Test models in `tests/models/` keep their upstream licence files. Add new

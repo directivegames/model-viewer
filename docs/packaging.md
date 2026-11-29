@@ -14,8 +14,8 @@ not shipped. `.cargo/config.toml` adds the `cargo xtask` alias, and plain
 
 | Platform | Zip | Contents of its single top-level folder |
 |---|---|---|
-| Windows | `ModelViewer-<version>-windows-x64.zip` | `ModelViewer.exe`, `ModelViewerShell.dll`, `README.txt`, `THIRD-PARTY-NOTICES.txt` |
-| macOS | `ModelViewer-<version>-macos-<arm64\|x86_64\|universal>.zip` | `ModelViewer.app` (with the Quick Look extension), `README.txt`, `THIRD-PARTY-NOTICES.txt` |
+| Windows | `ModelViewer-<version>-windows-x64.zip` | `ModelViewer.exe`, `ModelViewerShell.dll`, `README.txt`, `THIRD-PARTY-NOTICES.txt`, `LICENSE-MIT.txt`, `LICENSE-APACHE.txt` |
+| macOS | `ModelViewer-<version>-macos-<arm64\|x86_64\|universal>.zip` | `ModelViewer.app` (with the Quick Look extension), `README.txt`, `THIRD-PARTY-NOTICES.txt`, `LICENSE-MIT.txt`, `LICENSE-APACHE.txt` |
 
 The version comes from `[workspace.package]` in `Cargo.toml`. Each step:
 
@@ -32,7 +32,8 @@ The version comes from `[workspace.package]` in `Cargo.toml`. Each step:
    - The user README from `platform/<os>/README.txt`, with the version filled
      in and CRLF line endings on Windows.
    - The third-party notices.
-   - `LICENSE.txt`, if the repository has a licence file.
+   - Model Viewer's licence texts, `LICENSE-MIT.txt` and
+     `LICENSE-APACHE.txt` (MIT OR Apache-2.0).
 3. **Sign** (optional, see below).
 4. **Zip.** Deflate. Unix permissions are kept, so the macOS executables stay
    executable.
@@ -60,8 +61,6 @@ dependencies, check the `Components` list.
 
 ## Before a release
 
-- [ ] **Choose a licence for Model Viewer.** The repository has none. `dist`
-      warns and ships without one until a `LICENSE` file exists.
 - [ ] Set the version in `Cargo.toml` (`[workspace.package]`).
 - [ ] `cargo fmt --all --check`, `cargo clippy --workspace --all-targets`,
       `cargo test --workspace`.

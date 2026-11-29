@@ -4,6 +4,7 @@ description = "Explorer thumbnail handler (DLL) and per-user registration for Mo
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 
 [lib]
 # Explorer loads `ModelViewerShell.dll`; the viewer links the same crate as a
