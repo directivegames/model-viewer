@@ -53,6 +53,8 @@ tests/models/         Khronos sample models with their licences
 - Left drag: orbit. Right or middle drag: pan. Wheel / pinch: zoom towards the cursor.
 - `F` or double-click: frame the model. `R`: reset the view.
 - Toggles: wireframe, grid, normals view, background colour, lighting.
+- Debug views: draw calls in stable colours, a materials list that
+  highlights where each material is used, the skeleton.
 - Info panel: file name, triangle/vertex/mesh/material/texture counts, bounds,
   glTF extensions used.
 - Rendering: metallic-roughness PBR (base colour, normal, metallic-roughness,

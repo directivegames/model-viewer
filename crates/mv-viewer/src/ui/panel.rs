@@ -274,6 +274,8 @@ fn controls_card(ui: &mut Ui) {
             (&["W", "G", "L"][..], "Wireframe, grid, lighting"),
             (&["S"][..], "Shadows"),
             (&["A", "V"][..], "Axis gizmo, vsync"),
+            (&["M", "Up", "Down"][..], "Materials list, pick one"),
+            (&["D"][..], "Draw call colours"),
             (&["B"][..], "Skeleton: bones, names"),
             (&["Space"][..], "Play / pause"),
             (&["Left", "Right"][..], "Step a frame (paused)"),

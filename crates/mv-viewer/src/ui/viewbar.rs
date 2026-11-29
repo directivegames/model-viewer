@@ -1,5 +1,6 @@
 //! The view settings bar at the top left of the 3D view: lighting, shadows,
-//! wireframe, grid, axis gizmo, skeleton and vsync, each with its hotkey,
+//! wireframe, grid, axis gizmo, materials, draw calls, skeleton and vsync,
+//! each with its hotkey,
 //! and the background colour.
 
 use egui::{CornerRadius, Pos2, Rect};
@@ -25,6 +26,7 @@ pub fn show(
     s: &mut Settings,
     wireframe_supported: bool,
     bones: Bones,
+    has_materials: bool,
 ) -> Rect {
     egui::Area::new(egui::Id::unique("view_bar"))
         .fade_in(false)
@@ -38,12 +40,13 @@ pub fn show(
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 2.0;
-                        ui.add_enabled_ui(s.shading == Shading::Shaded, |ui| {
+                        let shaded = s.shading == Shading::Shaded && !s.draw_calls;
+                        ui.add_enabled_ui(shaded, |ui| {
                             key_toggle(ui, "Lighting", "L", &mut s.lighting)
                         })
                         .response
                         .on_disabled_hover_text("Lighting applies to the Shaded view");
-                        ui.add_enabled_ui(s.shading == Shading::Shaded && s.lighting, |ui| {
+                        ui.add_enabled_ui(shaded && s.lighting, |ui| {
                             key_toggle(ui, "Shadows", "S", &mut s.shadows)
                         })
                         .response
@@ -55,6 +58,27 @@ pub fn show(
                         .on_disabled_hover_text("This GPU does not support line rendering");
                         key_toggle(ui, "Grid", "G", &mut s.grid);
                         key_toggle(ui, "Gizmo", "A", &mut s.gizmo).on_hover_text("Axis gizmo");
+                        // One debug view at a time: each turns the other off.
+                        ui.add_enabled_ui(has_materials, |ui| {
+                            let r = key_state(ui, "Materials", "M", s.materials).on_hover_text(
+                                "List the materials; click one, or use Up / Down, \
+                                 to highlight where it is used",
+                            );
+                            if r.clicked() {
+                                s.toggle_materials();
+                            }
+                        })
+                        .response
+                        .on_disabled_hover_text("This model has no meshes");
+                        ui.add_enabled_ui(has_materials, |ui| {
+                            let r = key_state(ui, "Draw calls", "D", s.draw_calls)
+                                .on_hover_text("Colour each draw call differently");
+                            if r.clicked() {
+                                s.toggle_draw_calls();
+                            }
+                        })
+                        .response
+                        .on_disabled_hover_text("This model has no meshes");
                         if bones == Bones::Unavailable {
                             ui.add_enabled_ui(false, |ui| key_state(ui, "Bones", "B", false))
                                 .response

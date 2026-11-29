@@ -111,7 +111,7 @@ Design and roadmap: `docs/PLAN.md`. Build and usage: `README.md`.
 - To check thumbnail output, render every test model with
   `cargo run --release -p mv-cli -- <model> <out.png>` and look at the images.
 - To check viewer rendering or UI changes without a window, use
-  `ModelViewer --screenshot <out.png> [--no-ui] [--shading normals] [--wireframe] [--skeleton bones|names] <model>`
+  `ModelViewer --screenshot <out.png> [--no-ui] [--shading normals] [--wireframe] [--draw-calls] [--materials] [--material <n>] [--skeleton bones|names] <model>`
   and look at the images. It needs a GPU (or a software adapter).
 - `crates/mv-viewer/src/shader.wgsl` is validated by a unit test with `naga`;
   keep that test passing. Uniform structs in `renderer.rs` must match the WGSL

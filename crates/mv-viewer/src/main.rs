@@ -55,7 +55,11 @@ Screenshot options:
   --size <W>x<H>        Image size (default 1280x800)
   --no-ui               Leave out the toolbar and panel
   --shading <mode>      shaded, base or normals
+  --draw-calls          Colour each draw call differently (not with the
+                        materials list)
   --wireframe           Draw the wireframe overlay
+  --materials           Show the materials list
+  --material <n>        Highlight material n (from 0; implies --materials)
   --skeleton <mode>     Draw the skeleton of skinned models: bones, or names
                         (bones and joint names)
   --yaw <deg>           Camera angle around the model
@@ -208,6 +212,15 @@ fn parse_args() -> Result<Command, String> {
             }
             "--no-ui" => opts.ui = false,
             "--wireframe" => opts.wireframe = true,
+            "--materials" => opts.materials = true,
+            "--draw-calls" => opts.draw_calls = true,
+            "--material" => {
+                let v = value(&flag)?;
+                opts.material = Some(
+                    v.parse()
+                        .map_err(|_| format!("--material: expected a number, got `{v}`"))?,
+                );
+            }
             "--skeleton" => {
                 opts.skeleton = match value(&flag)?.as_str() {
                     "bones" => SkeletonMode::Bones,
@@ -240,6 +253,9 @@ fn parse_args() -> Result<Command, String> {
         }
     }
 
+    if opts.draw_calls && (opts.materials || opts.material.is_some()) {
+        return Err("--draw-calls cannot go with --materials or --material".into());
+    }
     match (screenshot, positional.len()) {
         (Some(out), 1) => Ok(Command::Screenshot {
             model: positional.remove(0),

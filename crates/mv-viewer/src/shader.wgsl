@@ -23,6 +23,9 @@ struct Globals {
     light_view_proj: mat4x4<f32>,
     // x: one shadow map texel in world units, y: ground shadow opacity.
     shadow: vec4<f32>,
+    // x: the highlighted material plus one (0: none), y: 1 = draw call
+    // colours (over any shading mode).
+    debug: vec4<u32>,
 };
 @group(0) @binding(0) var<uniform> g: Globals;
 
@@ -34,7 +37,8 @@ struct Draw {
     model: mat4x4<f32>,
     // Inverse-transpose of the model matrix (upper 3x3 used).
     normal: mat4x4<f32>,
-    // x: 1 when skinned, y: index of the skin's first joint matrix.
+    // x: 1 when skinned, y: index of the skin's first joint matrix,
+    // z: the draw's index (its debug colour), w: its material.
     skin: vec4<u32>,
 };
 @group(1) @binding(0) var<uniform> d: Draw;
@@ -268,6 +272,12 @@ fn shade(v: VsOut, front: bool) -> Shaded {
         n = n_mapped;
     }
 
+    if (g.debug.y == 1u) {
+        // Lit from the eye, so every face shows its shape.
+        let n_v = abs(dot(n_geo, normalize(g.eye.xyz - v.world)));
+        out.color = vec4<f32>(draw_color(d.skin.z) * (0.3 + 0.7 * n_v), base.a);
+        return out;
+    }
     let mode = g.mode.x;
     if (mode == 1u) {
         out.color = vec4<f32>(base.rgb, base.a);
@@ -316,13 +326,43 @@ fn shade(v: VsOut, front: bool) -> Shaded {
     return out;
 }
 
+// A draw call's debug colour: hues a golden-ratio step apart, so draws
+// next to each other differ, and the same draw keeps its colour.
+fn draw_color(i: u32) -> vec3<f32> {
+    let h = fract(f32(i) * 0.618034 + 0.1);
+    let s = select(0.7, 0.45, (i / 7u) % 2u == 1u);
+    let rgb = clamp(abs(fract(h + vec3<f32>(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0,
+        vec3<f32>(0.0), vec3<f32>(1.0));
+    let srgb = mix(vec3<f32>(1.0), rgb, s) * 0.95;
+    return pow(srgb, vec3<f32>(2.2));
+}
+
+// The material highlight's colour (linear).
+const HIGHLIGHT: vec3<f32> = vec3<f32>(1.0, 0.42, 0.05);
+
 @fragment
 fn fs_main(v: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let s = shade(v, front);
     if (s.discard_it) {
         discard;
     }
-    return s.color;
+    var c = s.color;
+    // Material highlight: its parts tinted, everything else greyed out.
+    if (g.debug.x != 0u) {
+        if (d.skin.w + 1u == g.debug.x) {
+            c = vec4<f32>(mix(c.rgb, HIGHLIGHT, 0.45), c.a);
+        } else {
+            let grey = dot(c.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+            c = vec4<f32>(vec3<f32>(grey * 0.35 + 0.01), c.a * 0.6);
+        }
+    }
+    return c;
+}
+
+// The highlighted material where other parts hide it.
+@fragment
+fn fs_xray() -> @location(0) vec4<f32> {
+    return vec4<f32>(HIGHLIGHT, 0.28);
 }
 
 @fragment

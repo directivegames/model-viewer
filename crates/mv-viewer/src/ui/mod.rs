@@ -3,6 +3,7 @@
 //! messages).
 
 mod gizmo;
+pub mod materials;
 mod panel;
 pub mod skeleton;
 pub mod style;
@@ -14,6 +15,7 @@ mod widgets;
 use egui::{CornerRadius, RichText};
 
 pub use gizmo::GizmoView;
+pub use materials::{MaterialEntry, MaterialPick};
 pub use updates::UpdateView;
 
 use crate::camera::Axis;
@@ -28,6 +30,8 @@ pub struct ModelSummary {
     pub warnings: Vec<String>,
     pub load_ms: f64,
     pub animations: Vec<Clip>,
+    /// The materials list (M).
+    pub materials: Vec<MaterialEntry>,
 }
 
 /// One animation, as the timeline shows it.
@@ -87,6 +91,8 @@ pub struct UiModel<'a> {
     pub has_skeleton: bool,
     /// Bones is on and cannot be turned off (an animation-only file).
     pub bones_forced: bool,
+    /// The material picked in the materials list.
+    pub material_pick: &'a mut MaterialPick,
 }
 
 /// What the stats overlay shows.
@@ -155,6 +161,7 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
         flash,
         has_skeleton,
         bones_forced,
+        material_pick,
     } = m;
 
     if let Some(u) = updates {
@@ -190,11 +197,20 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
         } else {
             viewbar::Bones::Available
         };
-        let bar = viewbar::show(ui.ctx(), corner, settings, wireframe_supported, bones);
+        let has_materials = model.is_some_and(|m| !m.materials.is_empty());
+        let bar = viewbar::show(
+            ui.ctx(),
+            corner,
+            settings,
+            wireframe_supported,
+            bones,
+            has_materials,
+        );
         corner.y = bar.bottom() + 8.0;
     }
     if let Some(stats) = stats {
-        stats_overlay(ui.ctx(), corner, stats);
+        let rect = stats_overlay(ui.ctx(), corner, stats);
+        corner.y = rect.bottom() + 8.0;
     }
     // The update button at the top right, while an update needs the user.
     if let Some(u) = updates {
@@ -208,6 +224,17 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
     let timeline = model
         .filter(|m| !m.animations.is_empty())
         .and_then(|model| timeline::show(ui.ctx(), view_rect, model, anim));
+    // The materials list under the stats box, down to the timeline.
+    if let Some(model) = model.filter(|m| settings.materials && !m.materials.is_empty()) {
+        let bottom = timeline.map_or(view_rect.bottom() - 12.0, |bar| bar.top() - 8.0);
+        materials::show(
+            ui.ctx(),
+            corner,
+            bottom - corner.y,
+            &model.materials,
+            material_pick,
+        );
+    }
     if model.is_some() && settings.gizmo {
         // Bottom right; above the timeline when the timeline reaches under it.
         let right = view_rect.right() - 12.0;
@@ -289,7 +316,7 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
     actions
 }
 
-fn stats_overlay(ctx: &egui::Context, corner: egui::Pos2, s: &StatsView) {
+fn stats_overlay(ctx: &egui::Context, corner: egui::Pos2, s: &StatsView) -> egui::Rect {
     egui::Area::new(egui::Id::unique("stats_overlay"))
         .fade_in(false)
         .fixed_pos(corner)
@@ -323,7 +350,9 @@ fn stats_overlay(ctx: &egui::Context, corner: egui::Pos2, s: &StatsView) {
                             }
                         });
                 });
-        });
+        })
+        .response
+        .rect
 }
 
 fn thousands(n: usize) -> String {

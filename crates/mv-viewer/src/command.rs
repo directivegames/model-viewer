@@ -17,6 +17,13 @@ pub enum Command {
     Wireframe,
     Grid,
     Gizmo,
+    /// The materials list over the view (M).
+    Materials,
+    /// Select the previous / next material in the list (Up / Down).
+    PrevMaterial,
+    NextMaterial,
+    /// Each draw call in its own colour (D).
+    DrawCalls,
     /// The skeleton overlay of skinned models (B).
     Skeleton,
     Vsync,
@@ -27,7 +34,7 @@ pub enum Command {
     ReleaseNotes,
 }
 
-pub const ALL: [Command; 19] = [
+pub const ALL: [Command; 23] = [
     Command::Open,
     Command::Quit,
     Command::CopyView,
@@ -41,6 +48,10 @@ pub const ALL: [Command; 19] = [
     Command::Wireframe,
     Command::Grid,
     Command::Gizmo,
+    Command::Materials,
+    Command::PrevMaterial,
+    Command::NextMaterial,
+    Command::DrawCalls,
     Command::Skeleton,
     Command::Vsync,
     Command::PrevFrame,
@@ -66,6 +77,10 @@ impl Command {
             Command::Wireframe => "wireframe",
             Command::Grid => "grid",
             Command::Gizmo => "gizmo",
+            Command::Materials => "materials",
+            Command::PrevMaterial => "previous-material",
+            Command::NextMaterial => "next-material",
+            Command::DrawCalls => "draw-calls",
             Command::Skeleton => "skeleton",
             Command::Vsync => "vsync",
             Command::PrevFrame => "previous-frame",
@@ -91,6 +106,8 @@ impl Command {
             "s" => Command::Shadows,
             "a" => Command::Gizmo,
             "b" => Command::Skeleton,
+            "m" => Command::Materials,
+            "d" => Command::DrawCalls,
             "v" => Command::Vsync,
             "1" => Command::Shading(Shading::Shaded),
             "2" => Command::Shading(Shading::BaseColor),

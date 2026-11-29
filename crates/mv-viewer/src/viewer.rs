@@ -10,7 +10,9 @@ use mv_core::anim::Pose;
 use crate::renderer::{FrameStats, GpuScene, Renderer, Settings, SkeletonMode};
 use crate::skeleton::Skeleton;
 use crate::stats::FrameTimer;
-use crate::ui::{self, Clip, GizmoView, Integration, ModelSummary, StatsView, UiAction, UiModel};
+use crate::ui::{
+    self, Clip, GizmoView, Integration, MaterialPick, ModelSummary, StatsView, UiAction, UiModel,
+};
 
 /// How long a notice stays over the view.
 const NOTICE_TIME: std::time::Duration = std::time::Duration::from_millis(2500);
@@ -67,6 +69,9 @@ pub struct Viewer {
     pub summary: Option<ModelSummary>,
     pub camera: OrbitCamera,
     pub settings: Settings,
+    /// The material picked in the materials list; highlighted
+    /// while the list is on.
+    pub material_pick: MaterialPick,
     /// `false` hides the toolbar and panel entirely (screenshots).
     pub ui_visible: bool,
     /// File name being loaded, if any.
@@ -116,6 +121,7 @@ impl Viewer {
             summary: None,
             camera: OrbitCamera::default(),
             settings: Settings::default(),
+            material_pick: MaterialPick::default(),
             ui_visible: true,
             loading: None,
             error: None,
@@ -180,7 +186,12 @@ impl Viewer {
                     }
                 })
                 .collect(),
+            materials: ui::materials::entries(&prepared.scene, &|t| {
+                let image = prepared.scene.textures.get(t)?.image?;
+                average_color(prepared.mips.get(image)?.as_ref()?)
+            }),
         });
+        self.material_pick = MaterialPick::default();
         self.scene = Some(scene);
         // Play the first animation, if any, like most viewers do.
         self.anim = AnimState {
@@ -203,6 +214,23 @@ impl Viewer {
         self.model
             .as_ref()
             .is_some_and(mv_core::Scene::is_animation_only)
+    }
+
+    /// The material to highlight in the 3D view, if any.
+    fn highlight(&self) -> Option<usize> {
+        self.settings
+            .materials
+            .then_some(self.material_pick.selected)
+            .flatten()
+    }
+
+    /// Moves the materials list's selection `delta` rows (Up / Down),
+    /// while the list is shown.
+    pub fn step_material(&mut self, delta: i32) {
+        let count = self.summary.as_ref().map_or(0, |s| s.materials.len());
+        if self.settings.materials {
+            self.material_pick.step(count, delta);
+        }
     }
 
     /// Moves playback forward by the time since the last frame and uploads
@@ -283,6 +311,7 @@ impl Viewer {
         let view = texture.create_view(&Default::default());
         let mut encoder = device.create_command_encoder(&Default::default());
         let viewport = [0.0, 0.0, size.0 as f32, size.1 as f32];
+        let highlight = self.highlight();
         self.renderer.render(
             device,
             queue,
@@ -293,6 +322,7 @@ impl Viewer {
             self.scene.as_ref(),
             &self.camera,
             &self.settings,
+            highlight,
         );
         queue.submit(Some(encoder.finish()));
         let mut pixels = crate::screenshot::read_texture(device, queue, &texture, size)?;
@@ -438,6 +468,7 @@ impl Viewer {
                     flash: flash.max(0.0),
                     has_skeleton: skeleton.is_some(),
                     bones_forced,
+                    material_pick: &mut self.material_pick,
                 },
             );
             central = ui.available_rect_before_wrap();
@@ -485,6 +516,7 @@ impl Viewer {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("frame"),
         });
+        let highlight = self.highlight();
         self.frame_stats = self.renderer.render(
             device,
             queue,
@@ -495,6 +527,7 @@ impl Viewer {
             self.scene.as_ref(),
             &self.camera,
             &self.settings,
+            highlight,
         );
         let extra =
             self.egui_renderer
@@ -532,4 +565,21 @@ impl Viewer {
             platform_output: full.platform_output,
         }
     }
+}
+
+/// The average colour of a texture (linear RGB), from its smallest level.
+/// Its texels are sRGB (it is a base colour texture).
+fn average_color(chain: &crate::prepare::MipChain) -> Option<[f32; 3]> {
+    let level = chain.levels.last()?;
+    let texels = level.as_chunks::<4>().0;
+    if texels.is_empty() {
+        return None;
+    }
+    let mut sum = [0.0f32; 3];
+    for t in texels {
+        for c in 0..3 {
+            sum[c] += egui::ecolor::linear_f32_from_gamma_u8(t[c]);
+        }
+    }
+    Some(sum.map(|s| s / texels.len() as f32))
 }

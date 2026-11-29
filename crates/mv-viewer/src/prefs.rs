@@ -137,6 +137,9 @@ fn view_from_json(v: &Value) -> Settings {
         wireframe: flag("wireframe", d.wireframe),
         grid: flag("grid", d.grid),
         gizmo: flag("gizmo", d.gizmo),
+        materials: flag("materials", d.materials),
+        // One debug view at a time; the materials list wins.
+        draw_calls: flag("draw_calls", d.draw_calls) && !flag("materials", d.materials),
         skeleton: match &v["skeleton"] {
             Value::String(m) if m == "off" => SkeletonMode::Off,
             Value::String(m) if m == "bones" => SkeletonMode::Bones,
@@ -167,6 +170,8 @@ fn view_to_json(s: &Settings) -> Value {
         "wireframe": s.wireframe,
         "grid": s.grid,
         "gizmo": s.gizmo,
+        "materials": s.materials,
+        "draw_calls": s.draw_calls,
         "skeleton": match s.skeleton {
             SkeletonMode::Off => "off",
             SkeletonMode::Bones => "bones",
@@ -255,6 +260,8 @@ mod tests {
             wireframe: true,
             grid: false,
             gizmo: false,
+            materials: true,
+            draw_calls: false,
             skeleton: SkeletonMode::Names,
             vsync: false,
             background: [0.25, 0.5, 0.05],
@@ -272,6 +279,9 @@ mod tests {
         assert!(!s.grid);
         assert_eq!(s.shading, Settings::default().shading);
         assert_eq!(s.background, Settings::default().background);
+        // Both debug views saved on: only the materials list.
+        let s = view_from_json(&parse(r#"{"materials": true, "draw_calls": true}"#));
+        assert!(s.materials && !s.draw_calls);
     }
 
     #[test]

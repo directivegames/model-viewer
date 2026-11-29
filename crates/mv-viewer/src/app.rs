@@ -371,18 +371,25 @@ impl ApplicationHandler<UserEvent> for App {
                 state.viewer.camera_mut().zoom(steps, ndc, aspect);
                 state.window.request_redraw();
             }
-            // Frame stepping repeats while the key is held.
+            // Frame and material stepping repeat while the key is held.
             WindowEvent::KeyboardInput { event, .. }
                 if event.state == ElementState::Pressed
                     && !egui_keys
                     && matches!(
                         event.logical_key,
-                        Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowRight)
+                        Key::Named(
+                            NamedKey::ArrowLeft
+                                | NamedKey::ArrowRight
+                                | NamedKey::ArrowUp
+                                | NamedKey::ArrowDown
+                        )
                     ) =>
             {
                 let command = match event.logical_key {
                     Key::Named(NamedKey::ArrowLeft) => Command::PrevFrame,
-                    _ => Command::NextFrame,
+                    Key::Named(NamedKey::ArrowRight) => Command::NextFrame,
+                    Key::Named(NamedKey::ArrowUp) => Command::PrevMaterial,
+                    _ => Command::NextMaterial,
                 };
                 self.run_command(command, event_loop);
             }
@@ -454,6 +461,10 @@ impl App {
             Command::Wireframe => v.settings.wireframe ^= true,
             Command::Grid => v.settings.grid ^= true,
             Command::Gizmo => v.settings.gizmo ^= true,
+            Command::Materials => v.settings.toggle_materials(),
+            Command::PrevMaterial => v.step_material(-1),
+            Command::NextMaterial => v.step_material(1),
+            Command::DrawCalls => v.settings.toggle_draw_calls(),
             // Off, bones, bones and names; never off for an animation-only
             // file.
             Command::Skeleton => {

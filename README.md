@@ -50,6 +50,9 @@ the window.
 | `1` / `2` / `3` | Shaded / base colour / normals |
 | `L`, `S`, `W`, `G` | Toggle lighting, shadows, wireframe, grid |
 | `A`, `V` | Toggle the axis gizmo, vsync |
+| `M` | Toggle the materials list |
+| Up, Down | Select the previous / next material in the list |
+| `D` | Toggle draw call colours |
 | `B` | Skeleton: off, bones, bones and names |
 | Space | Play / pause the animation |
 | Left, Right | Step the paused animation one frame back / forward |
@@ -62,8 +65,19 @@ The window has:
   its overlays, at its size in pixels, as an image on the clipboard) and
   **Help** (Check for updates, Release notes, About);
 - the **view bar** at the top left of the 3D view: Lighting, Shadows,
-  Wireframe, Grid, Gizmo, Bones and Vsync with their hotkeys (a lit entry is
-  on; clicking one toggles it), and a swatch for the background colour;
+  Wireframe, Grid, Gizmo, Materials, Draw calls, Bones and Vsync with their
+  hotkeys (a lit entry is on; clicking one toggles it), and a swatch for the
+  background colour;
+- **draw call colours** (Draw calls, `D`): each draw call in its own
+  colour, the same one every time the model is shown, lit from the camera
+  so the shape still reads. It and the materials list are one at a time:
+  turning one on turns the other off;
+- the **materials list** (Materials, `M`) under the stats overlay: each
+  material with a swatch of its base colour (times its texture's average
+  colour) and the number of draw calls using it. Clicking a material (again
+  to clear it), or moving to it with Up / Down, tints its parts orange,
+  greys out the rest and shows its parts hidden behind others in
+  see-through orange;
 - the **skeleton** (Bones, `B`; each press goes off, bones, bones and
   names), for models with a skin: each joint as a dot (roots larger) and
   each bone as a tapered shape from the joint it hangs from, posed with
@@ -269,7 +283,8 @@ settings, not the saved ones.
 
 ```sh
 ModelViewer --screenshot out.png [--size 1280x800] [--no-ui] \
-    [--shading shaded|base|normals] [--wireframe] [--skeleton bones|names] \
+    [--shading shaded|base|normals] [--wireframe] [--draw-calls] \
+    [--materials] [--material <n>] [--skeleton bones|names] \
     [--yaw 35] [--pitch 20] [--animation <n|none>] [--time <s>] model.glb
 ```
 

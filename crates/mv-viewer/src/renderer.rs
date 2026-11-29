@@ -82,6 +82,11 @@ pub struct Settings {
     pub grid: bool,
     /// Show the axis gizmo (drawn by the UI, not the renderer).
     pub gizmo: bool,
+    /// The materials list over the view; picking one highlights where it
+    /// is used. Never on with `draw_calls` (see [`Settings::toggle_materials`]).
+    pub materials: bool,
+    /// Each draw call in its own colour, whatever the shading.
+    pub draw_calls: bool,
     /// The skeleton overlay of skinned models (drawn by the UI over the
     /// view).
     pub skeleton: SkeletonMode,
@@ -90,6 +95,25 @@ pub struct Settings {
     pub vsync: bool,
     /// Linear RGB.
     pub background: [f32; 3],
+}
+
+impl Settings {
+    /// Turns the materials list on or off. The materials and draw call
+    /// views are one at a time: turning one on turns the other off.
+    pub fn toggle_materials(&mut self) {
+        self.materials ^= true;
+        if self.materials {
+            self.draw_calls = false;
+        }
+    }
+
+    /// Turns draw call colours on or off (turning off the materials list).
+    pub fn toggle_draw_calls(&mut self) {
+        self.draw_calls ^= true;
+        if self.draw_calls {
+            self.materials = false;
+        }
+    }
 }
 
 impl Default for Settings {
@@ -101,6 +125,8 @@ impl Default for Settings {
             wireframe: false,
             grid: true,
             gizmo: true,
+            materials: false,
+            draw_calls: false,
             skeleton: SkeletonMode::Off,
             vsync: true,
             background: [0.045, 0.05, 0.06],
@@ -143,6 +169,9 @@ struct Globals {
     light_view_proj: [[f32; 4]; 4],
     /// x: shadow map texel in world units, y: ground shadow opacity.
     shadow: [f32; 4],
+    /// x: the highlighted material plus one (0: none), y: 1 = draw call
+    /// colours.
+    debug: [u32; 4],
 }
 
 #[repr(C)]
@@ -150,7 +179,8 @@ struct Globals {
 struct DrawUniform {
     model: [[f32; 4]; 4],
     normal: [[f32; 4]; 4],
-    /// x: 1 when skinned, y: first joint matrix of the skin.
+    /// x: 1 when skinned, y: first joint matrix of the skin, z: the draw's
+    /// index (its debug colour), w: its material.
     skin: [u32; 4],
 }
 
@@ -178,7 +208,24 @@ struct PipelineKey {
     /// Mirrored instances (negative determinant) flip the winding.
     clockwise: bool,
     wire: bool,
+    /// The highlighted material's parts hidden behind others, see-through.
+    xray: bool,
 }
+
+const WIRE: PipelineKey = PipelineKey {
+    blend: false,
+    cull: false,
+    clockwise: false,
+    wire: true,
+    xray: false,
+};
+const XRAY: PipelineKey = PipelineKey {
+    blend: false,
+    cull: false,
+    clockwise: false,
+    wire: false,
+    xray: true,
+};
 
 struct Targets {
     size: (u32, u32),
@@ -581,7 +628,7 @@ impl Renderer {
                     } else {
                         wgpu::FrontFace::Ccw
                     },
-                    cull_mode: key.cull.then_some(wgpu::Face::Back),
+                    cull_mode: (key.cull && !key.xray).then_some(wgpu::Face::Back),
                     polygon_mode: if key.wire {
                         wgpu::PolygonMode::Line
                     } else {
@@ -591,8 +638,11 @@ impl Renderer {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: DEPTH_FORMAT,
-                    depth_write_enabled: Some(!key.blend && !key.wire),
-                    depth_compare: Some(if key.wire {
+                    depth_write_enabled: Some(!key.blend && !key.wire && !key.xray),
+                    depth_compare: Some(if key.xray {
+                        // Only where something else is in front.
+                        wgpu::CompareFunction::Greater
+                    } else if key.wire {
                         wgpu::CompareFunction::LessEqual
                     } else {
                         wgpu::CompareFunction::Less
@@ -614,11 +664,17 @@ impl Renderer {
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &self.shader,
-                    entry_point: Some(if key.wire { "fs_wire" } else { "fs_main" }),
+                    entry_point: Some(if key.xray {
+                        "fs_xray"
+                    } else if key.wire {
+                        "fs_wire"
+                    } else {
+                        "fs_main"
+                    }),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: self.format,
-                        blend: key.blend.then_some(wgpu::BlendState::ALPHA_BLENDING),
+                        blend: (key.blend || key.xray).then_some(wgpu::BlendState::ALPHA_BLENDING),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
@@ -889,6 +945,9 @@ impl Renderer {
     /// Draws the scene (or just the background) into `target`, which must
     /// have this renderer's format and the given size. The model is drawn
     /// inside `viewport` (x, y, width, height in pixels); the rest is cleared.
+    /// The parts using material `highlight` (an index into the scene's
+    /// materials, or one past them for the default material) stand out and
+    /// the rest is dimmed.
     #[allow(clippy::too_many_arguments)]
     pub fn render(
         &mut self,
@@ -901,6 +960,7 @@ impl Renderer {
         scene: Option<&GpuScene>,
         camera: &OrbitCamera,
         settings: &Settings,
+        highlight: Option<usize>,
     ) -> FrameStats {
         self.ensure_targets(device, size);
         let viewport = clamp_viewport(viewport, size);
@@ -919,6 +979,7 @@ impl Renderer {
         let shadows = scene.is_some()
             && settings.shadows
             && settings.lighting
+            && !settings.draw_calls
             && settings.shading == Shading::Shaded;
         let reach = radius * 1.25;
         let light_view_proj = light_view_proj(bounds.center(), light_dir, reach);
@@ -951,6 +1012,12 @@ impl Renderer {
             grid_center: [bounds.center().x, bounds.center().z, 0.0, 0.0],
             light_view_proj: light_view_proj.to_cols_array_2d(),
             shadow: [2.0 * reach / SHADOW_SIZE as f32, ground_shadow, 0.0, 0.0],
+            debug: [
+                highlight.map_or(0, |m| m as u32 + 1),
+                settings.draw_calls as u32,
+                0,
+                0,
+            ],
         };
         queue.write_buffer(&self.globals_buf, 0, bytemuck::bytes_of(&globals));
 
@@ -977,16 +1044,20 @@ impl Renderer {
                 cull: d.cull,
                 clockwise: d.clockwise,
                 wire: false,
+                xray: false,
             })
             .collect();
         let wire = settings.wireframe && self.wireframe_supported;
         if wire {
-            keys.push(PipelineKey {
-                blend: false,
-                cull: false,
-                clockwise: false,
-                wire: true,
-            });
+            keys.push(WIRE);
+        }
+        // The highlighted material's draws, drawn again where hidden.
+        let xray: Vec<&GpuDraw> = match (scene, highlight) {
+            (Some(scene), Some(m)) => scene.draws.iter().filter(|d| d.material == m).collect(),
+            _ => Vec::new(),
+        };
+        if !xray.is_empty() {
+            keys.push(XRAY);
         }
         for k in keys {
             self.pipeline(device, k);
@@ -1073,6 +1144,7 @@ impl Renderer {
             cull: d.cull,
             clockwise: d.clockwise,
             wire: false,
+            xray: false,
         };
         for d in &order {
             draw_one(&mut pass, d, &self.pipelines[&key_of(d)]);
@@ -1093,13 +1165,14 @@ impl Renderer {
             draw_one(&mut pass, d, &self.pipelines[&key_of(d)]);
         }
         if wire {
-            let pipeline = &self.pipelines[&PipelineKey {
-                blend: false,
-                cull: false,
-                clockwise: false,
-                wire: true,
-            }];
+            let pipeline = &self.pipelines[&WIRE];
             for d in order.iter().chain(blended.iter().map(|(d, _)| d)) {
+                draw_one(&mut pass, d, pipeline);
+            }
+        }
+        if !xray.is_empty() {
+            let pipeline = &self.pipelines[&XRAY];
+            for d in &xray {
                 draw_one(&mut pass, d, pipeline);
             }
         }
@@ -1107,6 +1180,7 @@ impl Renderer {
         let model_draws = (order.len() + blended.len()) as u32;
         let mut stats = FrameStats {
             draw_calls: model_draws * (1 + wire as u32 + shadows as u32)
+                + xray.len() as u32
                 + settings.grid as u32
                 + ground as u32,
             ..Default::default()
@@ -1159,7 +1233,7 @@ impl GpuScene {
 
         let size = std::mem::size_of::<DrawUniform>();
         let mut bytes = vec![0u8; self.draws.len().max(1) * self.draw_stride];
-        for d in &mut self.draws {
+        for (i, d) in self.draws.iter_mut().enumerate() {
             let inst = &scene.instances[d.instance];
             let p = &scene.meshes[inst.mesh].primitives[d.mesh_primitive];
             let skin = inst
@@ -1176,8 +1250,8 @@ impl GpuScene {
                 skin: [
                     skin.is_some() as u32,
                     skin.map_or(0, |s| self.skin_bases[s]),
-                    0,
-                    0,
+                    i as u32,
+                    d.material as u32,
                 ],
             };
             let at = d.offset as usize;
@@ -1346,6 +1420,19 @@ fn material_uniform(m: &Material) -> MaterialUniform {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn materials_and_draw_calls_are_exclusive() {
+        let mut s = super::Settings::default();
+        s.toggle_materials();
+        assert!(s.materials && !s.draw_calls);
+        s.toggle_draw_calls();
+        assert!(!s.materials && s.draw_calls);
+        s.toggle_materials();
+        assert!(s.materials && !s.draw_calls);
+        s.toggle_materials();
+        assert!(!s.materials && !s.draw_calls);
+    }
+
     #[test]
     fn skeleton_modes_cycle() {
         use super::SkeletonMode::*;
