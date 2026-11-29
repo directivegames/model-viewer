@@ -99,7 +99,7 @@ mod imp {
                     )
                 } else {
                     format!(
-                        "{} files have no working default app: the app chosen for them was \
+                        "{} files have no working default app: the app set for them was \
                          uninstalled, so Windows asks which app to use. Pick Model Viewer in \
                          Default apps, or in that prompt with Always.",
                         d.extension

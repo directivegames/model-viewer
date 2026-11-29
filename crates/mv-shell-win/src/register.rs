@@ -121,8 +121,10 @@ pub struct Status {
 pub struct OtherDefault {
     pub extension: &'static str,
     pub prog_id: String,
-    /// The ProgID is still registered. `false` when the chosen app was
-    /// uninstalled: Windows then asks which app to use on double-click.
+    /// The ProgID is still registered. `false` when the extension's default
+    /// names an app that was uninstalled: Windows then asks which app to use
+    /// on double-click. (A stale "Always" choice is not reported: Windows
+    /// skips it and uses the extension's default.)
     pub installed: bool,
 }
 
@@ -278,9 +280,13 @@ pub fn status(exe: &Path) -> Status {
     if user_command.is_some() || machine_command.is_some() {
         for t in &FILE_TYPES {
             // The user's choice wins over the extension's default ProgID,
-            // and a per-user default over the machine-wide one.
+            // and a per-user default over the machine-wide one. A choice
+            // whose app was uninstalled (its ProgID is gone) is ignored:
+            // Windows then opens the file with the extension's default
+            // (observed on Windows 11 23H2 with a removed Store app).
             let ext = format!(r"{CLASSES}\{}", t.extension);
             let effective = user_choice(t.extension)
+                .filter(|p| class_exists(p))
                 .or_else(|| user.get(&ext, None))
                 .or_else(|| machine.get(&ext, None));
             if let Some(p) = effective.filter(|p| !is_ours(p, t)) {

@@ -3,7 +3,8 @@
 Rust cargo workspace for a glTF model viewer with Explorer/Finder thumbnails.
 Design and roadmap: `docs/PLAN.md`. Build and usage: `README.md`.
 
-- Default branch: `main`.
+- Default branch: `main`. Commit and push straight to `main`; do not create
+  feature branches or pull requests unless the user asks for one.
 - Run `cargo fmt --all`, `cargo clippy --workspace --all-targets` and
   `cargo test --workspace` before committing. CI (`.github/workflows/ci.yml`)
   runs the same on Windows and macOS for every pull request and push to
