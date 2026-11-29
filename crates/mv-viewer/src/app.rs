@@ -445,7 +445,6 @@ impl App {
             Command::Wireframe => v.settings.wireframe ^= true,
             Command::Grid => v.settings.grid ^= true,
             Command::Gizmo => v.settings.gizmo ^= true,
-            Command::Stats => v.settings.stats ^= true,
             Command::Vsync => v.settings.vsync ^= true,
             Command::PrevFrame => v.step_frame(-1),
             Command::NextFrame => v.step_frame(1),

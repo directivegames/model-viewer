@@ -61,8 +61,7 @@ load shows its error in the window.
 | `R`, Home | Reset to the home view |
 | `1` / `2` / `3` | Shaded / base colour / normals |
 | `W`, `G`, `L` | Toggle wireframe, grid, lighting |
-| `H` | Toggle shadows |
-| `S` | Toggle the stats overlay |
+| `S` | Toggle shadows |
 | `A` | Toggle the axis gizmo |
 | `V` | Toggle vsync |
 | Click an axis end on the gizmo | Look along that axis (front, top, …) |
@@ -76,7 +75,7 @@ Release notes, About). The file name is in the window title, and the
 **Details** panel is always shown on the right.
 
 The **view bar** (top left of the 3D view) shows Lighting, Shadows, Wireframe,
-Grid, Gizmo, Stats and Vsync with their hotkeys; a lit entry is on, and
+Grid, Gizmo and Vsync with their hotkeys; a lit entry is on, and
 clicking one toggles it like its key. The swatch at its end sets the
 background colour.
 
@@ -91,7 +90,7 @@ between runs (in `settings.json`, see [Updates](#updates)), as are the
 window's position, size and maximized state. A position that is off every
 screen (after a monitor was unplugged) is ignored.
 
-The **stats overlay** (under the view bar, on by default) shows the frame rate and frame
+The **stats overlay** (under the view bar, always shown) shows the frame rate and frame
 time, and the triangles, vertices and draw calls of the last frame. The viewer
 draws continuously; with vsync on (the default) the frame rate matches the
 display's refresh rate unless rendering is slower, and with it off it shows

@@ -238,7 +238,7 @@ impl Viewer {
         let ctx = self.egui_ctx.clone();
         let ui_visible = self.ui_visible;
         let now = Instant::now();
-        let stats = (self.settings.stats && self.scene.is_some()).then(|| StatsView {
+        let stats = self.scene.is_some().then(|| StatsView {
             rate: if self.measure_fps {
                 self.timer.rate(now)
             } else {

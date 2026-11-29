@@ -49,8 +49,6 @@ pub struct Settings {
     pub shadows: bool,
     pub wireframe: bool,
     pub grid: bool,
-    /// Show the stats overlay (frame rate, triangles, vertices, draw calls).
-    pub stats: bool,
     /// Show the axis gizmo (drawn by the UI, not the renderer).
     pub gizmo: bool,
     /// Wait for the display's refresh when presenting (the window only;
@@ -68,7 +66,6 @@ impl Default for Settings {
             shadows: true,
             wireframe: false,
             grid: true,
-            stats: true,
             gizmo: true,
             vsync: true,
             background: [0.045, 0.05, 0.06],

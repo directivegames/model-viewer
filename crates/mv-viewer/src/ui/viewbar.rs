@@ -1,6 +1,6 @@
 //! The view settings bar at the top left of the 3D view: lighting, shadows,
-//! wireframe, grid, axis gizmo, stats and vsync, each with its hotkey, and
-//! the background colour.
+//! wireframe, grid, axis gizmo and vsync, each with its hotkey, and the
+//! background colour.
 
 use egui::{CornerRadius, Pos2, Rect};
 
@@ -33,7 +33,7 @@ pub fn show(
                         .response
                         .on_disabled_hover_text("Lighting applies to the Shaded view");
                         ui.add_enabled_ui(s.shading == Shading::Shaded && s.lighting, |ui| {
-                            key_toggle(ui, "Shadows", "H", &mut s.shadows)
+                            key_toggle(ui, "Shadows", "S", &mut s.shadows)
                         })
                         .response
                         .on_disabled_hover_text("Shadows need lighting, in the Shaded view");
@@ -44,8 +44,6 @@ pub fn show(
                         .on_disabled_hover_text("This GPU does not support line rendering");
                         key_toggle(ui, "Grid", "G", &mut s.grid);
                         key_toggle(ui, "Gizmo", "A", &mut s.gizmo).on_hover_text("Axis gizmo");
-                        key_toggle(ui, "Stats", "S", &mut s.stats)
-                            .on_hover_text("Frame rate, triangles, vertices, draw calls");
                         key_toggle(ui, "Vsync", "V", &mut s.vsync)
                             .on_hover_text("Limit the frame rate to the display's refresh rate");
                         ui.add_space(4.0);

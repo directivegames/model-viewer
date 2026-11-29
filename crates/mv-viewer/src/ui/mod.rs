@@ -68,7 +68,7 @@ pub struct UiModel<'a> {
     pub error: Option<&'a str>,
     pub wireframe_supported: bool,
     pub integration: Option<&'a Integration>,
-    /// The stats overlay, when it is on and a model is shown.
+    /// The stats overlay, shown whenever a model is.
     pub stats: Option<&'a StatsView>,
     pub anim: &'a mut crate::viewer::AnimState,
     /// The camera's orientation, for the axis gizmo.

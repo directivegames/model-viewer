@@ -15,7 +15,6 @@ pub enum Command {
     Wireframe,
     Grid,
     Gizmo,
-    Stats,
     Vsync,
     /// Step a paused animation back / forward one frame (Left / Right).
     PrevFrame,
@@ -24,7 +23,7 @@ pub enum Command {
     ReleaseNotes,
 }
 
-pub const ALL: [Command; 18] = [
+pub const ALL: [Command; 17] = [
     Command::Open,
     Command::Quit,
     Command::Frame,
@@ -37,7 +36,6 @@ pub const ALL: [Command; 18] = [
     Command::Wireframe,
     Command::Grid,
     Command::Gizmo,
-    Command::Stats,
     Command::Vsync,
     Command::PrevFrame,
     Command::NextFrame,
@@ -61,7 +59,6 @@ impl Command {
             Command::Wireframe => "wireframe",
             Command::Grid => "grid",
             Command::Gizmo => "gizmo",
-            Command::Stats => "stats",
             Command::Vsync => "vsync",
             Command::PrevFrame => "previous-frame",
             Command::NextFrame => "next-frame",
@@ -83,8 +80,7 @@ impl Command {
             "w" => Command::Wireframe,
             "g" => Command::Grid,
             "l" => Command::Lighting,
-            "h" => Command::Shadows,
-            "s" => Command::Stats,
+            "s" => Command::Shadows,
             "a" => Command::Gizmo,
             "v" => Command::Vsync,
             "1" => Command::Shading(Shading::Shaded),

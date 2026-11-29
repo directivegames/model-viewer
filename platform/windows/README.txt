@@ -29,8 +29,7 @@ Controls
   R, Home                        reset the view
   1 / 2 / 3                      shaded / base colour / normals
   W, G, L                        wireframe, grid, lighting
-  H                              shadows
-  S                              stats overlay
+  S                              shadows
   A                              axis gizmo
   V                              vsync (limit to the display's refresh rate)
   Space                          play / pause the animation
