@@ -8,4 +8,4 @@ repository.workspace = true
 
 [dependencies]
 glam = "0.34.3"
-mv-core = { version = "0.2.0", path = "../mv-core" }
+mv-core = { version = "0.3.0", path = "../mv-core" }

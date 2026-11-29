@@ -1327,14 +1327,14 @@ dependencies = [
 
 [[package]]
 name = "mv-basisu"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "cc",
 ]
 
 [[package]]
 name = "mv-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "image",
  "mv-core",
@@ -1343,7 +1343,7 @@ dependencies = [
 
 [[package]]
 name = "mv-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64",
  "draco-core",
@@ -1360,7 +1360,7 @@ dependencies = [
 
 [[package]]
 name = "mv-quicklook"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "mv-core",
  "mv-thumb",
@@ -1368,7 +1368,7 @@ dependencies = [
 
 [[package]]
 name = "mv-shell-win"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "image",
  "mv-core",
@@ -1379,7 +1379,7 @@ dependencies = [
 
 [[package]]
 name = "mv-thumb"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "glam",
  "mv-core",
@@ -1387,7 +1387,7 @@ dependencies = [
 
 [[package]]
 name = "mv-viewer"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "arboard",
  "block2 0.6.2",
@@ -3501,7 +3501,7 @@ checksum = "b9cc00251562a284751c9973bace760d86c0276c471b4be569fe6b068ee97a56"
 
 [[package]]
 name = "xtask"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "image",
  "serde_json",
