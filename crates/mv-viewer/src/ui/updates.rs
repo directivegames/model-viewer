@@ -1,5 +1,5 @@
-//! Updates: the toolbar button (only while an update needs the user) and the
-//! updates dialog with the version, status, actions and settings. Help >
+//! Updates: the button at the top right of the 3D view (only while an
+//! update needs the user) and the updates dialog with the version, status, actions and settings. Help >
 //! Check for updates opens the dialog too.
 
 use egui::{RichText, Ui};
@@ -17,10 +17,10 @@ pub struct UpdateView {
     pub cannot_install: Option<String>,
 }
 
-/// The toolbar's update button, shown while an update needs the user:
-/// available, downloading, installed (restart) or failed. It opens the
-/// dialog.
-pub fn toolbar(ui: &mut Ui, u: &UpdateView, show: &mut bool) {
+/// The update button with its top-right corner at `corner`, shown while an
+/// update needs the user: available, downloading, installed (restart) or
+/// failed. It opens the dialog.
+pub fn button(ctx: &egui::Context, corner: egui::Pos2, u: &UpdateView, show: &mut bool) {
     let (text, accent) = match &u.status {
         Status::Available(r) if u.cannot_install.is_none() => {
             (format!("Update to {}", r.version), true)
@@ -39,13 +39,25 @@ pub fn toolbar(ui: &mut Ui, u: &UpdateView, show: &mut bool) {
         (Status::Failed(_), _) => style::ERROR,
         _ => style::MUTED,
     };
-    let mut button = egui::Button::new(RichText::new(text).color(colour));
-    if accent {
-        button = button.fill(style::ACCENT.gamma_multiply(0.8));
-    }
-    if ui.add(button).on_hover_text("Updates").clicked() {
-        *show = true;
-    }
+    let fill = if accent {
+        style::ACCENT.gamma_multiply(0.8)
+    } else {
+        style::OVERLAY
+    };
+    let button = egui::Button::new(RichText::new(text).color(colour))
+        .fill(fill)
+        .corner_radius(egui::CornerRadius::same(8))
+        .min_size(egui::vec2(0.0, 28.0));
+    egui::Area::new(egui::Id::unique("update_button"))
+        .fade_in(false)
+        .pivot(egui::Align2::RIGHT_TOP)
+        .fixed_pos(corner)
+        .order(egui::Order::Middle)
+        .show(ctx, |ui| {
+            if ui.add(button).on_hover_text("Updates").clicked() {
+                *show = true;
+            }
+        });
 }
 
 /// The updates dialog, while `show` is set; Close, Escape or a click

@@ -47,7 +47,6 @@ pub struct Viewer {
     pub summary: Option<ModelSummary>,
     pub camera: OrbitCamera,
     pub settings: Settings,
-    pub show_panel: bool,
     /// `false` hides the toolbar and panel entirely (screenshots).
     pub ui_visible: bool,
     /// File name being loaded, if any.
@@ -93,7 +92,6 @@ impl Viewer {
             summary: None,
             camera: OrbitCamera::default(),
             settings: Settings::default(),
-            show_panel: true,
             ui_visible: true,
             loading: None,
             error: None,
@@ -260,7 +258,6 @@ impl Viewer {
                 UiModel {
                     model: self.summary.as_ref(),
                     settings: &mut self.settings,
-                    show_panel: &mut self.show_panel,
                     loading: self.loading.as_deref(),
                     error: self.error.as_deref(),
                     wireframe_supported: self.renderer.wireframe_supported,

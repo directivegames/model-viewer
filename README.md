@@ -69,9 +69,8 @@ load shows its error in the window.
 
 The **menu bar** (under the title bar on Windows, at the top of the screen
 on macOS) has **File** (Open, Exit) and **Help** (Check for updates,
-Release notes, About). The file name is in the window title. The bar
-above the view holds the **Details** toggle, and the update button while an
-update needs you.
+Release notes, About). The file name is in the window title, and the
+**Details** panel is always shown on the right.
 
 The **view bar** (top left of the 3D view) shows Lighting, Wireframe, Grid,
 Gizmo and Stats with their hotkeys; a lit entry is on, and clicking one
@@ -153,7 +152,8 @@ Model Viewer updates itself from the
   this off with **Check automatically** in the dialog; **Check now** checks
   on demand). Development builds only check on demand.
 - When a newer release exists, an **Update to <version>** button appears
-  above the view (also while downloading, after installing, or when an
+  at the top right of the 3D view (also while downloading, after
+  installing, or when an
   update failed); it opens the dialog, which offers **Install**, **Release
   notes** and **Skip** (a skipped version is not offered automatically
   again).

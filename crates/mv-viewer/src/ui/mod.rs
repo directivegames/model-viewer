@@ -1,4 +1,4 @@
-//! egui overlay: toolbar, details panel, and the overlays on the 3D view
+//! egui overlay: the details panel, and the overlays on the 3D view
 //! (view settings bar, stats, axis gizmo, animation timeline, status
 //! messages).
 
@@ -10,7 +10,7 @@ mod updates;
 mod viewbar;
 mod widgets;
 
-use egui::{Color32, CornerRadius, RichText};
+use egui::{CornerRadius, RichText};
 
 pub use gizmo::GizmoView;
 pub use updates::UpdateView;
@@ -33,7 +33,6 @@ pub struct ModelSummary {
 pub struct UiModel<'a> {
     pub model: Option<&'a ModelSummary>,
     pub settings: &'a mut Settings,
-    pub show_panel: &'a mut bool,
     pub loading: Option<&'a str>,
     pub error: Option<&'a str>,
     pub wireframe_supported: bool,
@@ -101,7 +100,6 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
     let UiModel {
         model,
         settings,
-        show_panel,
         loading,
         error,
         wireframe_supported,
@@ -113,29 +111,26 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
         show_updates,
     } = m;
 
-    toolbar(ui, show_panel, updates, show_updates);
     if let Some(u) = updates {
         updates::dialog(ui.ctx(), u, show_updates, &mut actions);
     }
 
-    if *show_panel {
-        egui::Panel::right("details")
-            .resizable(true)
-            .default_size(300.0)
-            .size_range(250.0..=440.0)
-            .frame(
-                egui::Frame::new()
-                    .fill(style::PANEL)
-                    .inner_margin(egui::Margin::symmetric(10, 10)),
-            )
-            .show(ui, |ui| {
-                egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        panel::show(ui, settings, model, integration, &mut actions);
-                    });
-            });
-    }
+    egui::Panel::right("details")
+        .resizable(true)
+        .default_size(300.0)
+        .size_range(250.0..=440.0)
+        .frame(
+            egui::Frame::new()
+                .fill(style::PANEL)
+                .inner_margin(egui::Margin::symmetric(10, 10)),
+        )
+        .show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    panel::show(ui, settings, model, integration, &mut actions);
+                });
+        });
 
     // Overlays on the 3D view.
     let view_rect = ui.available_rect_before_wrap();
@@ -147,6 +142,15 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
     }
     if let Some(stats) = stats {
         stats_overlay(ui.ctx(), corner, stats);
+    }
+    // The update button at the top right, while an update needs the user.
+    if let Some(u) = updates {
+        updates::button(
+            ui.ctx(),
+            view_rect.right_top() + egui::vec2(-12.0, 12.0),
+            u,
+            show_updates,
+        );
     }
     let timeline = model
         .filter(|m| !m.animations.is_empty())
@@ -197,34 +201,6 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
     }
 
     actions
-}
-
-/// The bar above the view: the update button while an update needs the
-/// user, and the Details toggle. Open, Frame and Reset are in the menu bar
-/// and on keys; the file name is in the window title.
-fn toolbar(
-    ui: &mut egui::Ui,
-    show_panel: &mut bool,
-    updates: Option<&UpdateView>,
-    show_updates: &mut bool,
-) {
-    egui::Panel::top("toolbar")
-        .frame(
-            egui::Frame::new()
-                .fill(style::PANEL)
-                .inner_margin(egui::Margin::symmetric(8, 5))
-                .stroke(egui::Stroke::new(1.0, Color32::from_rgb(40, 44, 52))),
-        )
-        .show(ui, |ui| {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.toggle_value(show_panel, "Details")
-                    .on_hover_text("Show or hide the details panel");
-                if let Some(u) = updates {
-                    ui.add_space(6.0);
-                    updates::toolbar(ui, u, show_updates);
-                }
-            });
-        });
 }
 
 fn stats_overlay(ctx: &egui::Context, corner: egui::Pos2, s: &StatsView) {
