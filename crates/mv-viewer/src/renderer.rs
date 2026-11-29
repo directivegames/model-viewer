@@ -15,6 +15,10 @@ use crate::prepare::Prepared;
 
 pub const SAMPLE_COUNT: u32 = 4;
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// Width and height of the key light's shadow map.
+const SHADOW_SIZE: u32 = 2048;
+/// Opacity of the model's shadow on the ground at its darkest.
+const GROUND_SHADOW: f32 = 0.5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shading {
@@ -40,6 +44,9 @@ pub struct FrameStats {
 pub struct Settings {
     pub shading: Shading,
     pub lighting: bool,
+    /// The key light casts shadows on the model and the ground (with
+    /// lighting on, in the Shaded view).
+    pub shadows: bool,
     pub wireframe: bool,
     pub grid: bool,
     /// Show the stats overlay (frame rate, triangles, vertices, draw calls).
@@ -58,6 +65,7 @@ impl Default for Settings {
         Self {
             shading: Shading::Shaded,
             lighting: true,
+            shadows: true,
             wireframe: false,
             grid: true,
             stats: true,
@@ -100,6 +108,9 @@ struct Globals {
     grid: [f32; 4],
     grid_color: [f32; 4],
     grid_center: [f32; 4],
+    light_view_proj: [[f32; 4]; 4],
+    /// x: shadow map texel in world units, y: ground shadow opacity.
+    shadow: [f32; 4],
 }
 
 #[repr(C)]
@@ -152,7 +163,17 @@ pub struct Renderer {
     globals_buf: wgpu::Buffer,
     globals_bg: wgpu::BindGroup,
     grid_pipeline: wgpu::RenderPipeline,
+    /// The model's shadow on the ground plane.
+    ground_pipeline: wgpu::RenderPipeline,
     pipelines: HashMap<PipelineKey, wgpu::RenderPipeline>,
+    /// Shadow pass: depth only (opaque), and with an alpha test (masked
+    /// and blended materials).
+    shadow_opaque: wgpu::RenderPipeline,
+    shadow_alpha: wgpu::RenderPipeline,
+    shadow_view: wgpu::TextureView,
+    shadow_bg: wgpu::BindGroup,
+    /// Fills the ground shadow pipeline's unused groups 1 and 2.
+    empty_bg: wgpu::BindGroup,
     targets: Option<Targets>,
     white: wgpu::Texture,
     flat_normal: wgpu::Texture,
@@ -180,6 +201,8 @@ struct GpuDraw {
     /// Byte offset into the draw uniform buffer.
     offset: u32,
     key_blend: bool,
+    /// Masked or blended: the shadow pass tests alpha.
+    alpha_test: bool,
     cull: bool,
     clockwise: bool,
     /// World-space centre, for sorting transparent draws.
@@ -263,8 +286,41 @@ impl Renderer {
             label: Some("material"),
             entries: &material_entries,
         });
+        // The shadow map, read by the model and ground passes (group 3);
+        // the shadow pass that writes it leaves group 3 out.
+        let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("shadow map"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                    count: None,
+                },
+            ],
+        });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("model"),
+            bind_group_layouts: &[
+                Some(&globals_layout),
+                Some(&draw_layout),
+                Some(&material_layout),
+                Some(&shadow_layout),
+            ],
+            immediate_size: 0,
+        });
+        let shadow_pass_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("shadow pass"),
             bind_group_layouts: &[
                 Some(&globals_layout),
                 Some(&draw_layout),
@@ -272,6 +328,110 @@ impl Renderer {
             ],
             immediate_size: 0,
         });
+        // Groups 1 and 2 are unused by the ground shadow; they get an empty
+        // layout, not `None` (with gaps, DX12 read the shadow map as zeros).
+        let empty_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("empty"),
+            entries: &[],
+        });
+        let empty_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("empty"),
+            layout: &empty_layout,
+            entries: &[],
+        });
+        let ground_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("ground shadow"),
+            bind_group_layouts: &[
+                Some(&globals_layout),
+                Some(&empty_layout),
+                Some(&empty_layout),
+                Some(&shadow_layout),
+            ],
+            immediate_size: 0,
+        });
+
+        let shadow_view = device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("shadow map"),
+                size: wgpu::Extent3d {
+                    width: SHADOW_SIZE,
+                    height: SHADOW_SIZE,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: DEPTH_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&Default::default());
+        // Lit where the point is no farther from the light than the
+        // nearest caster; linear filtering blends four such tests.
+        let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("shadow map"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            compare: Some(wgpu::CompareFunction::LessEqual),
+            ..Default::default()
+        });
+        let shadow_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("shadow map"),
+            layout: &shadow_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&shadow_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&shadow_sampler),
+                },
+            ],
+        });
+        let shadow_pipeline = |alpha_test: bool| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("shadow pass"),
+                layout: Some(&shadow_pass_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_shadow"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<Vertex>() as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &VERTEX_ATTRIBUTES,
+                    })],
+                },
+                // Both faces cast: single-sided and open meshes too.
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: Default::default(),
+                    // Keeps lit surfaces from shadowing themselves (acne),
+                    // more where they face away from the light.
+                    bias: wgpu::DepthBiasState {
+                        constant: 2,
+                        slope_scale: 2.0,
+                        clamp: 0.0,
+                    },
+                }),
+                multisample: Default::default(),
+                fragment: alpha_test.then(|| wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_shadow"),
+                    compilation_options: Default::default(),
+                    targets: &[],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let shadow_opaque = shadow_pipeline(false);
+        let shadow_alpha = shadow_pipeline(true);
 
         let globals_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("globals"),
@@ -293,40 +453,46 @@ impl Renderer {
             bind_group_layouts: &[Some(&globals_layout)],
             immediate_size: 0,
         });
-        let grid_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("grid"),
-            layout: Some(&grid_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_grid"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: wgpu::MultisampleState {
-                count: SAMPLE_COUNT,
-                ..Default::default()
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_grid"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        // The grid and the ground shadow: the same quad on the ground plane,
+        // blended over the scene without writing depth.
+        let ground_quad = |layout: &wgpu::PipelineLayout, fragment: &str| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(fragment),
+                layout: Some(layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_grid"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: wgpu::MultisampleState {
+                    count: SAMPLE_COUNT,
+                    ..Default::default()
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(fragment),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let grid_pipeline = ground_quad(&grid_layout, "fs_grid");
+        let ground_pipeline = ground_quad(&ground_layout, "fs_ground");
 
         let white = solid_texture(device, queue, [255, 255, 255, 255]);
         let flat_normal = solid_texture(device, queue, [128, 128, 255, 255]);
@@ -340,7 +506,13 @@ impl Renderer {
             globals_buf,
             globals_bg,
             grid_pipeline,
+            ground_pipeline,
             pipelines: HashMap::new(),
+            shadow_opaque,
+            shadow_alpha,
+            shadow_view,
+            shadow_bg,
+            empty_bg,
             targets: None,
             white,
             flat_normal,
@@ -589,6 +761,7 @@ impl Renderer {
                     material: material_idx.unwrap_or(default_material),
                     offset: (draws.len() * draw_stride) as u32,
                     key_blend: m.alpha_mode == AlphaMode::Blend,
+                    alpha_test: m.alpha_mode != AlphaMode::Opaque,
                     cull: !m.double_sided,
                     clockwise: false,
                     center: Vec3::ZERO,
@@ -704,6 +877,23 @@ impl Renderer {
         let bounds = scene.map(|s| s.bounds).unwrap_or_default();
         let radius = bounds.radius().max(1e-3);
         let cell = 10f32.powf((radius * 0.25).log10().round());
+
+        // Shadows follow the key light. Its view is an orthographic box
+        // around the model's bounding sphere, with some room for animation
+        // to move outside the rest-pose bounds.
+        let shadows = scene.is_some()
+            && settings.shadows
+            && settings.lighting
+            && settings.shading == Shading::Shaded;
+        let reach = radius * 1.25;
+        let light_view_proj = light_view_proj(bounds.center(), light_dir, reach);
+        // The ground only catches light from above; fade its shadow out as
+        // the light gets low (it also moves with the camera).
+        let ground_shadow = if shadows {
+            GROUND_SHADOW * smoothstep(0.05, 0.3, light_dir.y)
+        } else {
+            0.0
+        };
         let globals = Globals {
             view_proj: view_proj.to_cols_array_2d(),
             eye: camera.eye().extend(1.0).into(),
@@ -718,12 +908,14 @@ impl Renderer {
                     Shading::Normals => 2,
                 },
                 settings.lighting as u32,
-                0,
+                shadows as u32,
                 0,
             ],
             grid: [bounds.min.y, cell, radius * 4.0, 0.0],
             grid_color: [0.55, 0.58, 0.62, 1.0],
             grid_center: [bounds.center().x, bounds.center().z, 0.0, 0.0],
+            light_view_proj: light_view_proj.to_cols_array_2d(),
+            shadow: [2.0 * reach / SHADOW_SIZE as f32, ground_shadow, 0.0, 0.0],
         };
         queue.write_buffer(&self.globals_buf, 0, bytemuck::bytes_of(&globals));
 
@@ -765,6 +957,37 @@ impl Renderer {
             self.pipeline(device, k);
         }
 
+        // Shadow pass: every model draw's depth as seen from the light.
+        if shadows && let Some(scene) = scene {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("shadow map"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.shadow_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+            pass.set_bind_group(0, &self.globals_bg, &[]);
+            for d in &scene.draws {
+                let p = &scene.primitives[d.primitive];
+                pass.set_pipeline(if d.alpha_test {
+                    &self.shadow_alpha
+                } else {
+                    &self.shadow_opaque
+                });
+                pass.set_bind_group(1, &scene.draw_bg, &[d.offset]);
+                pass.set_bind_group(2, &scene.materials[d.material], &[]);
+                pass.set_vertex_buffer(0, p.vertices.slice(..));
+                pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..p.index_count, 0, 0..1);
+            }
+        }
+
         let targets = self.targets.as_ref().unwrap();
         let [r, g, b] = settings.background;
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -794,6 +1017,7 @@ impl Renderer {
             ..Default::default()
         });
         pass.set_bind_group(0, &self.globals_bg, &[]);
+        pass.set_bind_group(3, &self.shadow_bg, &[]);
         pass.set_viewport(viewport[0], viewport[1], viewport[2], viewport[3], 0.0, 1.0);
 
         let Some(scene) = scene else {
@@ -818,6 +1042,13 @@ impl Renderer {
         for d in &order {
             draw_one(&mut pass, d, &self.pipelines[&key_of(d)]);
         }
+        let ground = ground_shadow > 0.0;
+        if ground {
+            pass.set_pipeline(&self.ground_pipeline);
+            pass.set_bind_group(1, &self.empty_bg, &[]);
+            pass.set_bind_group(2, &self.empty_bg, &[]);
+            pass.draw(0..6, 0..1);
+        }
         if settings.grid {
             pass.set_pipeline(&self.grid_pipeline);
             pass.set_bind_group(0, &self.globals_bg, &[]);
@@ -840,7 +1071,9 @@ impl Renderer {
 
         let model_draws = (order.len() + blended.len()) as u32;
         let mut stats = FrameStats {
-            draw_calls: model_draws * (1 + wire as u32) + settings.grid as u32,
+            draw_calls: model_draws * (1 + wire as u32 + shadows as u32)
+                + settings.grid as u32
+                + ground as u32,
             ..Default::default()
         };
         for d in order.iter().chain(blended.iter().map(|(d, _)| d)) {
@@ -948,6 +1181,33 @@ impl GpuScene {
         }
     }
 }
+/// The key light's view and orthographic projection: looking along
+/// `-light_dir` at `center`, covering a sphere of radius `reach` around it.
+fn light_view_proj(center: Vec3, light_dir: Vec3, reach: f32) -> Mat4 {
+    let up = if light_dir.y.abs() > 0.99 {
+        Vec3::Z
+    } else {
+        Vec3::Y
+    };
+    let eye = center + light_dir * reach * 2.0;
+    let view = glam::camera::rh::view::look_at_mat4(eye, center, up);
+    // DirectX depth (0..1), as wgpu uses.
+    let proj = glam::camera::rh::proj::directx::orthographic(
+        -reach,
+        reach,
+        -reach,
+        reach,
+        reach,
+        reach * 3.0,
+    );
+    proj * view
+}
+
+fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
+    let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 /// Keeps a viewport inside the target and at least one pixel in size.
 fn clamp_viewport(v: [f32; 4], size: (u32, u32)) -> [f32; 4] {
     let (w, h) = (size.0.max(1) as f32, size.1.max(1) as f32);

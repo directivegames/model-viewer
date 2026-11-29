@@ -1,6 +1,6 @@
-//! The view settings bar at the top left of the 3D view: lighting, wireframe,
-//! grid, axis gizmo, stats and vsync, each with its hotkey, and the
-//! background colour.
+//! The view settings bar at the top left of the 3D view: lighting, shadows,
+//! wireframe, grid, axis gizmo, stats and vsync, each with its hotkey, and
+//! the background colour.
 
 use egui::{CornerRadius, Pos2, Rect};
 
@@ -32,6 +32,11 @@ pub fn show(
                         })
                         .response
                         .on_disabled_hover_text("Lighting applies to the Shaded view");
+                        ui.add_enabled_ui(s.shading == Shading::Shaded && s.lighting, |ui| {
+                            key_toggle(ui, "Shadows", "H", &mut s.shadows)
+                        })
+                        .response
+                        .on_disabled_hover_text("Shadows need lighting, in the Shaded view");
                         ui.add_enabled_ui(wireframe_supported, |ui| {
                             key_toggle(ui, "Wireframe", "W", &mut s.wireframe)
                         })

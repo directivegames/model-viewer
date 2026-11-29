@@ -441,6 +441,7 @@ impl App {
             Command::Reset => v.reset_view(),
             Command::Shading(mode) => v.settings.shading = mode,
             Command::Lighting => v.settings.lighting ^= true,
+            Command::Shadows => v.settings.shadows ^= true,
             Command::Wireframe => v.settings.wireframe ^= true,
             Command::Grid => v.settings.grid ^= true,
             Command::Gizmo => v.settings.gizmo ^= true,

@@ -11,6 +11,7 @@ pub enum Command {
     Reset,
     Shading(Shading),
     Lighting,
+    Shadows,
     Wireframe,
     Grid,
     Gizmo,
@@ -23,7 +24,7 @@ pub enum Command {
     ReleaseNotes,
 }
 
-pub const ALL: [Command; 17] = [
+pub const ALL: [Command; 18] = [
     Command::Open,
     Command::Quit,
     Command::Frame,
@@ -32,6 +33,7 @@ pub const ALL: [Command; 17] = [
     Command::Shading(Shading::BaseColor),
     Command::Shading(Shading::Normals),
     Command::Lighting,
+    Command::Shadows,
     Command::Wireframe,
     Command::Grid,
     Command::Gizmo,
@@ -55,6 +57,7 @@ impl Command {
             Command::Shading(Shading::BaseColor) => "shading-base-colour",
             Command::Shading(Shading::Normals) => "shading-normals",
             Command::Lighting => "lighting",
+            Command::Shadows => "shadows",
             Command::Wireframe => "wireframe",
             Command::Grid => "grid",
             Command::Gizmo => "gizmo",
@@ -80,6 +83,7 @@ impl Command {
             "w" => Command::Wireframe,
             "g" => Command::Grid,
             "l" => Command::Lighting,
+            "h" => Command::Shadows,
             "s" => Command::Stats,
             "a" => Command::Gizmo,
             "v" => Command::Vsync,

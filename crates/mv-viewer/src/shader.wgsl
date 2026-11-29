@@ -1,5 +1,6 @@
-// Model shader: glTF metallic-roughness with one directional light and a
-// hemisphere ambient, plus debug views. Outputs linear colour to an sRGB target.
+// Model shader: glTF metallic-roughness with one directional light (with a
+// shadow map) and a hemisphere ambient, plus debug views. Outputs linear
+// colour to an sRGB target.
 
 struct Globals {
     view_proj: mat4x4<f32>,
@@ -11,14 +12,23 @@ struct Globals {
     sky: vec4<f32>,
     ground: vec4<f32>,
     // x: 0 shaded, 1 base colour, 2 normals. y: 1 = lighting on.
+    // z: 1 = shadows on.
     mode: vec4<u32>,
     // Ground grid: x height, y cell size, z half extent, w unused.
     grid: vec4<f32>,
     grid_color: vec4<f32>,
     // Grid centre on the ground plane: x, z.
     grid_center: vec4<f32>,
+    // World to shadow map clip space (the key light's orthographic view).
+    light_view_proj: mat4x4<f32>,
+    // x: one shadow map texel in world units, y: ground shadow opacity.
+    shadow: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> g: Globals;
+
+// The key light's depth from the shadow pass. Not bound in that pass.
+@group(3) @binding(0) var shadow_map: texture_depth_2d;
+@group(3) @binding(1) var shadow_smp: sampler_comparison;
 
 struct Draw {
     model: mat4x4<f32>,
@@ -89,6 +99,16 @@ struct VsOut {
 
 @vertex
 fn vs_main(v: VsIn) -> VsOut {
+    return transform(v, g.view_proj);
+}
+
+// The shadow pass: the same geometry seen from the key light.
+@vertex
+fn vs_shadow(v: VsIn) -> VsOut {
+    return transform(v, g.light_view_proj);
+}
+
+fn transform(v: VsIn, view_proj: mat4x4<f32>) -> VsOut {
     var o: VsOut;
     // Linear blend skinning: the skin matrix replaces the model matrix
     // (glTF ignores a skinned mesh's node transform).
@@ -105,7 +125,7 @@ fn vs_main(v: VsIn) -> VsOut {
         normal_m = model;
     }
     let world = model * vec4<f32>(v.position, 1.0);
-    o.clip = g.view_proj * world;
+    o.clip = view_proj * world;
     o.world = world.xyz;
     o.normal = (normal_m * vec4<f32>(v.normal, 0.0)).xyz;
     o.tangent = vec4<f32>((model * vec4<f32>(v.tangent.xyz, 0.0)).xyz, v.tangent.w);
@@ -157,6 +177,33 @@ fn tonemap(c_in: vec3<f32>) -> vec3<f32> {
     return mix(c, vec3<f32>(new_peak), gg);
 }
 
+// How much of the key light reaches `world` (0 in shadow, 1 lit), with a
+// 3x3 filter over the shadow map. `n` is the surface normal; the point is
+// pushed along it a little so surfaces do not shadow themselves.
+fn shadow_visibility(world: vec3<f32>, n: vec3<f32>) -> f32 {
+    if (g.mode.z == 0u) {
+        return 1.0;
+    }
+    let c = g.light_view_proj * vec4<f32>(world + n * g.shadow.x * 1.5, 1.0);
+    let uv = vec2<f32>(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5);
+    // Outside the map nothing casts a shadow.
+    if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) {
+        return 1.0;
+    }
+    // A point beyond the far plane is behind every caster: clamp it so it
+    // is still shadowed where something is in front of it.
+    let depth = min(c.z, 1.0);
+    let texel = 1.0 / vec2<f32>(textureDimensions(shadow_map));
+    var lit = 0.0;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let at = uv + vec2<f32>(f32(x), f32(y)) * texel;
+            lit += textureSampleCompareLevel(shadow_map, shadow_smp, at, depth);
+        }
+    }
+    return lit / 9.0;
+}
+
 struct Shaded {
     color: vec4<f32>,
     discard_it: bool,
@@ -199,6 +246,7 @@ fn shade(v: VsOut, front: bool) -> Shaded {
     if (!front) {
         n = -n;
     }
+    let n_geo = n;
     var t: vec3<f32>;
     var b: vec3<f32>;
     if (v.tangent.w != 0.0) {
@@ -253,7 +301,8 @@ fn shade(v: VsOut, front: bool) -> Shaded {
     let fresnel = f0 + (1.0 - f0) * pow(1.0 - v_h, 5.0);
     let spec = fresnel * d_ggx(n_h, a) * v_smith(n_v, n_l, a);
     let diffuse_color = base.rgb * (1.0 - metallic);
-    let direct = ((1.0 - fresnel) * diffuse_color / PI + spec) * g.light_color.rgb * n_l;
+    let shadow = shadow_visibility(v.world, n_geo);
+    let direct = ((1.0 - fresnel) * diffuse_color / PI + spec) * g.light_color.rgb * n_l * shadow;
 
     // Ambient: hemisphere light for diffuse, and a rough environment stand-in
     // for reflections so metals are not black.
@@ -279,6 +328,19 @@ fn fs_main(v: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f3
 @fragment
 fn fs_wire() -> @location(0) vec4<f32> {
     return vec4<f32>(0.02, 0.02, 0.02, 1.0);
+}
+
+// Shadow pass for alpha-masked and blended materials: cut-out parts cast
+// no shadow. (Opaque materials use a depth-only pipeline.)
+@fragment
+fn fs_shadow(v: VsOut) {
+    let base_s = textureSample(base_tex, base_smp,
+        transform_uv(pick_uv(m.uv_sets.x, v), m.base_tf0, m.base_tf1));
+    let alpha = m.base_color.a * v.color.a * base_s.a;
+    let cutoff = select(0.5, m.emissive.w, m.flags.x == 1u);
+    if (alpha < cutoff) {
+        discard;
+    }
 }
 
 // ---- Ground grid ---------------------------------------------------------
@@ -321,4 +383,18 @@ fn fs_grid(v: GridOut) -> @location(0) vec4<f32> {
         discard;
     }
     return vec4<f32>(g.grid_color.rgb, a);
+}
+
+// The model's shadow on the ground plane (the grid's quad): transparent
+// where lit, darker where shadowed. Drawn whether or not the grid is.
+@fragment
+fn fs_ground(v: GridOut) -> @location(0) vec4<f32> {
+    let world = vec3<f32>(v.pos.x, g.grid.x, v.pos.y);
+    let lit = shadow_visibility(world, vec3<f32>(0.0, 1.0, 0.0));
+    let fade = 1.0 - smoothstep(0.4, 1.0, length(v.local) / g.grid.z);
+    let a = (1.0 - lit) * g.shadow.y * fade;
+    if (a <= 0.001) {
+        discard;
+    }
+    return vec4<f32>(0.0, 0.0, 0.0, a);
 }

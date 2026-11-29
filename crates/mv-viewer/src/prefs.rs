@@ -136,6 +136,7 @@ fn view_from_json(v: &Value) -> Settings {
     Settings {
         shading,
         lighting: flag("lighting", d.lighting),
+        shadows: flag("shadows", d.shadows),
         wireframe: flag("wireframe", d.wireframe),
         grid: flag("grid", d.grid),
         stats: flag("stats", d.stats),
@@ -157,6 +158,7 @@ fn view_to_json(s: &Settings) -> Value {
     json!({
         "shading": shading,
         "lighting": s.lighting,
+        "shadows": s.shadows,
         "wireframe": s.wireframe,
         "grid": s.grid,
         "stats": s.stats,
@@ -241,6 +243,7 @@ mod tests {
         let s = Settings {
             shading: Shading::Normals,
             lighting: false,
+            shadows: false,
             wireframe: true,
             grid: false,
             stats: false,

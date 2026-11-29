@@ -61,6 +61,7 @@ load shows its error in the window.
 | `R`, Home | Reset to the home view |
 | `1` / `2` / `3` | Shaded / base colour / normals |
 | `W`, `G`, `L` | Toggle wireframe, grid, lighting |
+| `H` | Toggle shadows |
 | `S` | Toggle the stats overlay |
 | `A` | Toggle the axis gizmo |
 | `V` | Toggle vsync |
@@ -74,9 +75,17 @@ on macOS) has **File** (Open, Exit) and **Help** (Check for updates,
 Release notes, About). The file name is in the window title, and the
 **Details** panel is always shown on the right.
 
-The **view bar** (top left of the 3D view) shows Lighting, Wireframe, Grid,
-Gizmo, Stats and Vsync with their hotkeys; a lit entry is on, and clicking one
-toggles it like its key. The swatch at its end sets the background colour.
+The **view bar** (top left of the 3D view) shows Lighting, Shadows, Wireframe,
+Grid, Gizmo, Stats and Vsync with their hotkeys; a lit entry is on, and
+clicking one toggles it like its key. The swatch at its end sets the
+background colour.
+
+**Shadows** (on by default, Shaded view with lighting on): the key light,
+which sits above and to the left of the camera and turns with it, casts
+shadows on the model and on the ground under it, from a 2048² shadow map
+fitted to the model. Alpha-masked and blended parts cast cut-out shadows.
+The ground shadow fades out when the camera is low enough to bring the
+light near the horizon.
 These toggles, the background colour and the shading mode are remembered
 between runs (in `settings.json`, see [Updates](#updates)), as are the
 window's position, size and maximized state. A position that is off every
