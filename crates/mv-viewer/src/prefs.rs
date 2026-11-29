@@ -4,7 +4,7 @@
 //! A missing or unreadable file gives the defaults.
 //!
 //! Two parts of the app write it: the updater ([`Prefs`]) and the window
-//! (the view settings, under `"view"`). Each save rewrites only its own keys
+//! (the view settings under `"view"`, its placement under `"window"`). Each save rewrites only its own keys
 //! in the file as it is now, so neither drops the other's.
 
 use std::path::PathBuf;
@@ -59,6 +59,51 @@ impl Prefs {
         m.insert("last_update_check".into(), json!(self.last_update_check));
         m.insert("skipped_version".into(), json!(self.skipped_version));
     }
+}
+
+/// Where the window was: its restored (not maximized) outer position and
+/// inner size in physical pixels, and whether it was maximized.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Placement {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub maximized: bool,
+}
+
+/// The saved window placement, if there is a usable one.
+pub fn load_placement() -> Option<Placement> {
+    placement_from_json(&read()["window"])
+}
+
+pub fn save_placement(p: &Placement) {
+    edit(|m| {
+        m.insert("window".into(), placement_to_json(p));
+    });
+}
+
+fn placement_from_json(v: &Value) -> Option<Placement> {
+    let int = |key: &str| v[key].as_i64().and_then(|n| i32::try_from(n).ok());
+    let size = |key: &str| v[key].as_u64().and_then(|n| u32::try_from(n).ok());
+    let p = Placement {
+        x: int("x")?,
+        y: int("y")?,
+        width: size("width")?,
+        height: size("height")?,
+        maximized: v["maximized"].as_bool().unwrap_or(false),
+    };
+    (p.width > 0 && p.height > 0).then_some(p)
+}
+
+fn placement_to_json(p: &Placement) -> Value {
+    json!({
+        "x": p.x,
+        "y": p.y,
+        "width": p.width,
+        "height": p.height,
+        "maximized": p.maximized,
+    })
 }
 
 /// The view settings saved by the window, or the defaults.
@@ -216,5 +261,34 @@ mod tests {
         assert!(!s.grid);
         assert_eq!(s.shading, Settings::default().shading);
         assert_eq!(s.background, Settings::default().background);
+    }
+
+    #[test]
+    fn placement_round_trip() {
+        let p = Placement {
+            x: -1200,
+            y: 40,
+            width: 1600,
+            height: 900,
+            maximized: true,
+        };
+        assert_eq!(placement_from_json(&placement_to_json(&p)), Some(p));
+    }
+
+    #[test]
+    fn bad_placement_is_ignored() {
+        assert_eq!(placement_from_json(&Value::Null), None);
+        assert_eq!(
+            placement_from_json(&parse(r#"{"x": 0, "y": 0, "width": 800}"#)),
+            None
+        );
+        assert_eq!(
+            placement_from_json(&parse(r#"{"x": 0, "y": 0, "width": 0, "height": 600}"#)),
+            None
+        );
+        assert_eq!(
+            placement_from_json(&parse(r#"{"x": 0, "y": 0, "width": -5, "height": 600}"#)),
+            None
+        );
     }
 }

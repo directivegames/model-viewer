@@ -14,6 +14,7 @@ use winit::window::{Window, WindowId};
 use crate::command::Command;
 use crate::gpu::{self, Gpu};
 use crate::integration;
+use crate::prefs::Placement;
 use crate::prepare::{self, Prepared};
 use crate::renderer::Settings;
 use crate::ui::UiAction;
@@ -106,15 +107,55 @@ struct State {
     modifiers: ModifiersState,
     /// The window is fully hidden (macOS); drawing pauses until it shows.
     occluded: bool,
-    /// The view settings as last saved, and since when they have differed
-    /// (with the value then); see [`State::save_view`].
-    saved_view: Settings,
-    view_pending: Option<(Instant, Settings)>,
+    /// Where the window is when not maximized, and whether it is; see
+    /// [`State::track_placement`].
+    placement: Placement,
+    /// Position and size seen on the last frame, not yet taken.
+    seen: Option<(i32, i32, u32, u32)>,
+    saved_view: Debounced<Settings>,
+    saved_placement: Debounced<Placement>,
 }
 
-/// How long the view settings must stay unchanged before they are saved, so
-/// dragging the background colour does not write the file every frame.
-const SAVE_VIEW_AFTER: Duration = Duration::from_millis(500);
+/// How long a setting must stay unchanged before it is saved, so dragging
+/// the background colour or the window does not write the file every frame.
+const SAVE_AFTER: Duration = Duration::from_millis(500);
+
+/// The last saved copy of a setting, and since when it has differed (with
+/// the value then).
+struct Debounced<T> {
+    saved: T,
+    pending: Option<(Instant, T)>,
+}
+
+impl<T: Copy + PartialEq> Debounced<T> {
+    fn new(saved: T) -> Self {
+        Self {
+            saved,
+            pending: None,
+        }
+    }
+
+    /// Whether to save `current` now: it differs from the saved copy and has
+    /// not changed for `wait` (`Duration::ZERO`: whenever it differs).
+    fn due(&mut self, current: T, wait: Duration) -> bool {
+        if current == self.saved {
+            self.pending = None;
+            return false;
+        }
+        let since = match self.pending {
+            Some((t, pending)) if pending == current => t,
+            _ => Instant::now(),
+        };
+        if since.elapsed() >= wait {
+            self.saved = current;
+            self.pending = None;
+            true
+        } else {
+            self.pending = Some((since, current));
+            false
+        }
+    }
+}
 
 impl ApplicationHandler<UserEvent> for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
@@ -131,6 +172,7 @@ impl ApplicationHandler<UserEvent> for App {
                     }
                     Err(e) => eprintln!("ModelViewer: cannot build the menu bar: {e}"),
                 }
+                state.show();
                 self.state = Some(state);
                 self.refresh_updates();
                 self.updater.start();
@@ -147,7 +189,7 @@ impl ApplicationHandler<UserEvent> for App {
 
     fn exiting(&mut self, _: &ActiveEventLoop) {
         if let Some(state) = &mut self.state {
-            state.save_view(Duration::ZERO);
+            state.save_prefs(Duration::ZERO);
         }
     }
 
@@ -413,7 +455,7 @@ impl App {
         };
         // Before the new copy starts and reads them.
         if let Some(state) = &mut self.state {
-            state.save_view(Duration::ZERO);
+            state.save_prefs(Duration::ZERO);
         }
         match crate::update::install::relaunch(target, self.current.as_deref()) {
             Ok(()) => event_loop.exit(),
@@ -488,17 +530,38 @@ impl App {
 
 impl State {
     fn new(event_loop: &ActiveEventLoop) -> Result<State, String> {
-        let attrs = Window::default_attributes()
+        // Hidden until the menu bar is attached; see `State::show`.
+        let mut attrs = Window::default_attributes()
+            .with_visible(false)
             .with_title(APP_NAME)
             .with_window_icon(app_icon())
             .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 800.0))
             .with_min_inner_size(winit::dpi::LogicalSize::new(400.0, 300.0));
+        // Where the window was last time, unless that is off every screen
+        // now (a monitor was unplugged or rearranged).
+        let saved = crate::prefs::load_placement().filter(|p| on_screen(event_loop, p));
+        if let Some(p) = saved {
+            attrs = attrs
+                .with_position(winit::dpi::PhysicalPosition::new(p.x, p.y))
+                .with_inner_size(winit::dpi::PhysicalSize::new(p.width, p.height));
+        }
         #[cfg(windows)]
         let attrs = {
             use winit::platform::windows::WindowAttributesExtWindows;
             attrs.with_taskbar_icon(app_icon())
         };
         let window = Arc::new(event_loop.create_window(attrs).map_err(|e| e.to_string())?);
+        let placement = saved.unwrap_or_else(|| {
+            let pos = window.outer_position().unwrap_or_default();
+            let size = window.inner_size();
+            Placement {
+                x: pos.x,
+                y: pos.y,
+                width: size.width,
+                height: size.height,
+                maximized: false,
+            }
+        });
 
         let instance = gpu::instance();
         let surface = instance
@@ -553,8 +616,10 @@ impl State {
             last_click: None,
             modifiers: ModifiersState::empty(),
             occluded: false,
-            saved_view: settings,
-            view_pending: None,
+            placement,
+            seen: None,
+            saved_view: Debounced::new(settings),
+            saved_placement: Debounced::new(placement),
         })
     }
 
@@ -608,29 +673,70 @@ impl State {
             self.config.present_mode = mode;
             self.surface.configure(&self.gpu.device, &self.config);
         }
-        self.save_view(SAVE_VIEW_AFTER);
+        self.save_prefs(SAVE_AFTER);
         self.request_next_frame();
         out.actions
     }
 
-    /// Saves the view settings once they have stayed the same for `wait`
-    /// since they last changed (`Duration::ZERO`: now, if they changed).
-    fn save_view(&mut self, wait: Duration) {
-        let s = self.viewer.settings;
-        if s == self.saved_view {
-            self.view_pending = None;
+    /// Saves the view settings and the window placement once each has
+    /// stayed the same for `wait` since it last changed (`Duration::ZERO`:
+    /// now, if it changed).
+    fn save_prefs(&mut self, wait: Duration) {
+        self.track_placement();
+        if self.saved_view.due(self.viewer.settings, wait) {
+            crate::prefs::save_view(&self.viewer.settings);
+        }
+        if self.saved_placement.due(self.placement, wait) {
+            crate::prefs::save_placement(&self.placement);
+        }
+    }
+
+    /// Shows the window, which starts hidden. The menu bar (Windows) takes
+    /// its height from the client area when attached, so the size is set
+    /// again first; then the window is maximized if it was last time.
+    fn show(&self) {
+        let p = self.placement;
+        let _ = self
+            .window
+            .request_inner_size(winit::dpi::PhysicalSize::new(p.width, p.height));
+        if p.maximized {
+            self.window.set_maximized(true);
+        }
+        self.window.set_visible(true);
+    }
+
+    /// Notes where the window is. Position and size are only taken while it
+    /// is neither maximized, minimized nor full screen, so they are what it
+    /// returns to when restored.
+    fn track_placement(&mut self) {
+        let w = &self.window;
+        if w.is_minimized() == Some(true) || w.fullscreen().is_some() {
             return;
         }
-        let since = match self.view_pending {
-            Some((t, pending)) if pending == s => t,
-            _ => Instant::now(),
-        };
-        if since.elapsed() >= wait {
-            crate::prefs::save_view(&s);
-            self.saved_view = s;
-            self.view_pending = None;
-        } else {
-            self.view_pending = Some((since, s));
+        if is_maximized(w) {
+            self.placement.maximized = true;
+            self.seen = None;
+            return;
+        }
+        let pos = w
+            .outer_position()
+            .unwrap_or(winit::dpi::PhysicalPosition::new(
+                self.placement.x,
+                self.placement.y,
+            ));
+        let size = w.inner_size();
+        let now = (pos.x, pos.y, size.width, size.height);
+        // Take position and size only once two frames in a row agree, so a
+        // frame caught halfway through maximizing or restoring is skipped.
+        if self.seen.replace(now) == Some(now) {
+            let (x, y, width, height) = now;
+            self.placement = Placement {
+                x,
+                y,
+                width,
+                height,
+                maximized: false,
+            };
         }
     }
 
@@ -643,6 +749,39 @@ impl State {
             self.window.request_redraw();
         }
     }
+}
+
+/// Whether the window is maximized. On Windows this asks the system:
+/// winit's own flag only changes in WM_SIZE, and frames drawn after the
+/// window has moved to its maximized position but before that would record
+/// the maximized size as the size to restore to.
+fn is_maximized(window: &Window) -> bool {
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::IsZoomed;
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        if let Ok(handle) = window.window_handle()
+            && let RawWindowHandle::Win32(w) = handle.as_raw()
+        {
+            // SAFETY: the handle is the live window's HWND.
+            return unsafe { IsZoomed(HWND(w.hwnd.get() as *mut _)) }.as_bool();
+        }
+    }
+    window.is_maximized()
+}
+
+/// Whether a saved placement is still reachable: the top of the window
+/// (where the title bar is) overlaps a monitor by enough to grab it.
+fn on_screen(event_loop: &ActiveEventLoop, p: &Placement) -> bool {
+    let (x, y, w) = (i64::from(p.x), i64::from(p.y), i64::from(p.width));
+    event_loop.available_monitors().any(|m| {
+        let (mp, ms) = (m.position(), m.size());
+        let (mx, my) = (i64::from(mp.x), i64::from(mp.y));
+        let overlap_x = (x + w).min(mx + i64::from(ms.width)) - x.max(mx);
+        let overlap_y = (y + 40).min(my + i64::from(ms.height)) - y.max(my);
+        overlap_x >= 100 && overlap_y > 0
+    })
 }
 
 /// With vsync, presenting waits for the display's refresh (FifoRelaxed or

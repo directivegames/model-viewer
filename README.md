@@ -77,7 +77,9 @@ The **view bar** (top left of the 3D view) shows Lighting, Wireframe, Grid,
 Gizmo, Stats and Vsync with their hotkeys; a lit entry is on, and clicking one
 toggles it like its key. The swatch at its end sets the background colour.
 These toggles, the background colour and the shading mode are remembered
-between runs (in `settings.json`, see [Updates](#updates)).
+between runs (in `settings.json`, see [Updates](#updates)), as are the
+window's position, size and maximized state. A position that is off every
+screen (after a monitor was unplugged) is ignored.
 
 The **stats overlay** (under the view bar, on by default) shows the frame rate and frame
 time, and the triangles, vertices and draw calls of the last frame. The viewer

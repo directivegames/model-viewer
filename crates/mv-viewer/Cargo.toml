@@ -36,7 +36,7 @@ muda = { version = "0.22", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 shell = { package = "mv-shell-win", version = "0.1.0", path = "../mv-shell-win" }
-windows = { version = "0.62", features = ["Win32_System_Console"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Console", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
