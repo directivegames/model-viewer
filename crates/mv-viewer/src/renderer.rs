@@ -519,6 +519,11 @@ impl Renderer {
         }
     }
 
+    /// The colour format this renderer draws to.
+    pub fn format(&self) -> wgpu::TextureFormat {
+        self.format
+    }
+
     fn pipeline(&mut self, device: &wgpu::Device, key: PipelineKey) -> &wgpu::RenderPipeline {
         self.pipelines.entry(key).or_insert_with(|| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {

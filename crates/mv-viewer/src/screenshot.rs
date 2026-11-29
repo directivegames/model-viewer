@@ -116,7 +116,8 @@ pub fn run(model: &Path, out: &Path, opts: &ShotOptions) -> Result<(), String> {
     .map_err(|e| format!("{}: {e}", out.display()))
 }
 
-fn read_texture(
+/// Copies a texture of 4-byte pixels back from the GPU, rows packed.
+pub(crate) fn read_texture(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     texture: &wgpu::Texture,

@@ -7,6 +7,8 @@ use crate::renderer::Shading;
 pub enum Command {
     Open,
     Quit,
+    /// Put an image of the 3D view on the clipboard (Ctrl/Cmd+C).
+    CopyView,
     Frame,
     Reset,
     Shading(Shading),
@@ -23,9 +25,10 @@ pub enum Command {
     ReleaseNotes,
 }
 
-pub const ALL: [Command; 17] = [
+pub const ALL: [Command; 18] = [
     Command::Open,
     Command::Quit,
+    Command::CopyView,
     Command::Frame,
     Command::Reset,
     Command::Shading(Shading::Shaded),
@@ -48,6 +51,7 @@ impl Command {
     pub fn id(self) -> &'static str {
         match self {
             Command::Open => "open",
+            Command::CopyView => "copy-view",
             Command::Quit => "quit",
             Command::Frame => "frame",
             Command::Reset => "reset",

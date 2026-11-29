@@ -12,6 +12,7 @@
 
 mod app;
 mod camera;
+mod clipboard;
 mod command;
 mod gpu;
 mod integration;

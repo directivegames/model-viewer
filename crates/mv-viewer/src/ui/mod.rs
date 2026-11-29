@@ -77,6 +77,10 @@ pub struct UiModel<'a> {
     pub updates: Option<&'a UpdateView>,
     /// The updates dialog is open (closing it clears this).
     pub show_updates: &'a mut bool,
+    /// A short message at the bottom of the view ("Copied the view ...").
+    pub notice: Option<&'a str>,
+    /// Opacity of the white flash over the view after Copy View (0 = none).
+    pub flash: f32,
 }
 
 /// What the stats overlay shows.
@@ -120,7 +124,7 @@ pub struct Integration {
     /// Waiting for an administrator step (Windows) or the default-app change
     /// (macOS).
     pub busy: bool,
-    /// Another app is the default for .glb or .gltf.
+    /// Another app is the default for one of the model types.
     pub default_elsewhere: bool,
     pub notes: Vec<String>,
     /// Result of the last button press.
@@ -141,6 +145,8 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
         view,
         updates,
         show_updates,
+        notice,
+        flash,
     } = m;
 
     if let Some(u) = updates {
@@ -214,12 +220,45 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
         Some((err.to_string(), style::ERROR))
     } else if model.is_none() {
         Some((
-            format!("Drop a .glb or .gltf file here, or press {open_key}"),
+            format!("Drop a glTF, FBX or USD file here, or press {open_key}"),
             style::MUTED,
         ))
     } else {
         None
     };
+    // Copy View: a camera-like flash over the view, fading out quickly.
+    if flash > 0.0 {
+        let alpha = (flash.min(1.0).powi(2) * 200.0) as u8;
+        ui.ctx()
+            .layer_painter(egui::LayerId::new(
+                egui::Order::Foreground,
+                egui::Id::unique("copy_flash"),
+            ))
+            .rect_filled(
+                view_rect,
+                CornerRadius::ZERO,
+                egui::Color32::from_white_alpha(alpha),
+            );
+    }
+    if let Some(text) = notice {
+        // Bottom centre, above the timeline when there is one.
+        let bottom = timeline.map_or(view_rect.bottom() - 16.0, |bar| bar.top() - 10.0);
+        egui::Area::new(egui::Id::unique("notice"))
+            .fade_in(false)
+            .pivot(egui::Align2::CENTER_BOTTOM)
+            .fixed_pos(egui::pos2(view_rect.center().x, bottom))
+            .order(egui::Order::Foreground)
+            .interactable(false)
+            .show(ui.ctx(), |ui| {
+                egui::Frame::new()
+                    .fill(style::OVERLAY)
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(egui::Margin::symmetric(12, 7))
+                    .show(ui, |ui| {
+                        ui.label(RichText::new(text).color(style::STRONG));
+                    });
+            });
+    }
     if let Some((text, color)) = message {
         egui::Area::new(egui::Id::unique("status"))
             .fade_in(false)

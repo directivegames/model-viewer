@@ -46,12 +46,14 @@ the window.
 | `A`, `V` | Toggle the axis gizmo, vsync |
 | Space | Play / pause the animation |
 | Left, Right | Step the paused animation one frame back / forward |
+| Ctrl+C (Cmd+C on macOS) | Copy an image of the 3D view to the clipboard |
 
 The window has:
 
 - a **menu bar** (under the title bar on Windows, at the top of the screen on
-  macOS) with **File** (Open, Exit) and **Help** (Check for updates, Release
-  notes, About);
+  macOS) with **File** (Open, Exit), **Edit** (Copy View: the 3D view without
+  its overlays, at its size in pixels, as an image on the clipboard) and
+  **Help** (Check for updates, Release notes, About);
 - the **view bar** at the top left of the 3D view: Lighting, Shadows,
   Wireframe, Grid, Gizmo and Vsync with their hotkeys (a lit entry is on;
   clicking one toggles it), and a swatch for the background colour;

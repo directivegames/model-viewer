@@ -11,6 +11,11 @@ use crate::renderer::{FrameStats, GpuScene, Renderer, Settings};
 use crate::stats::FrameTimer;
 use crate::ui::{self, Clip, GizmoView, Integration, ModelSummary, StatsView, UiAction, UiModel};
 
+/// How long a notice stays over the view.
+const NOTICE_TIME: std::time::Duration = std::time::Duration::from_millis(2500);
+/// How long the Copy View flash takes to fade out.
+const FLASH_TIME: std::time::Duration = std::time::Duration::from_millis(350);
+
 /// Animation playback.
 #[derive(Debug, Clone)]
 pub struct AnimState {
@@ -58,6 +63,11 @@ pub struct Viewer {
     pub updates: Option<ui::UpdateView>,
     /// The updates dialog is open.
     pub show_updates: bool,
+    /// A short message over the view ("Copied the view"), and when it was
+    /// set; shown for a few seconds.
+    pub notice: Option<(String, Instant)>,
+    /// When the view was copied: the view flashes white, fading out.
+    pub flash: Option<Instant>,
     pub egui_ctx: egui::Context,
     egui_renderer: egui_wgpu::Renderer,
     /// The 3D viewport (the area not covered by panels), in pixels.
@@ -94,6 +104,8 @@ impl Viewer {
             integration: None,
             updates: None,
             show_updates: false,
+            notice: None,
+            flash: None,
             egui_ctx,
             egui_renderer: egui_wgpu::Renderer::new(
                 device,
@@ -211,6 +223,59 @@ impl Viewer {
         }
     }
 
+    /// Renders the 3D view alone (no overlays) at its size in pixels and
+    /// returns it as RGBA8: what Copy View puts on the clipboard.
+    pub fn capture_view(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> Result<(u32, u32, Vec<u8>), String> {
+        let [_, _, w, h] = self.viewport;
+        let size = (w.round().max(1.0) as u32, h.round().max(1.0) as u32);
+        let format = self.renderer.format();
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("copy view"),
+            size: wgpu::Extent3d {
+                width: size.0,
+                height: size.1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&Default::default());
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let viewport = [0.0, 0.0, size.0 as f32, size.1 as f32];
+        self.renderer.render(
+            device,
+            queue,
+            &mut encoder,
+            &view,
+            size,
+            viewport,
+            self.scene.as_ref(),
+            &self.camera,
+            &self.settings,
+        );
+        queue.submit(Some(encoder.finish()));
+        let mut pixels = crate::screenshot::read_texture(device, queue, &texture, size)?;
+        let bgra = matches!(
+            format,
+            wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
+        );
+        for px in pixels.as_chunks_mut::<4>().0 {
+            if bgra {
+                px.swap(0, 2);
+            }
+            px[3] = 255;
+        }
+        Ok((size.0, size.1, pixels))
+    }
+
     pub fn frame_model(&mut self) {
         if let Some(scene) = &self.scene {
             let aspect = self.aspect();
@@ -238,6 +303,20 @@ impl Viewer {
         let ctx = self.egui_ctx.clone();
         let ui_visible = self.ui_visible;
         let now = Instant::now();
+        if self
+            .notice
+            .as_ref()
+            .is_some_and(|(_, at)| now.duration_since(*at) > NOTICE_TIME)
+        {
+            self.notice = None;
+        }
+        let notice = self.notice.as_ref().map(|(text, _)| text.clone());
+        let flash = self.flash.map_or(0.0, |at| {
+            1.0 - now.duration_since(at).as_secs_f32() / FLASH_TIME.as_secs_f32()
+        });
+        if flash <= 0.0 {
+            self.flash = None;
+        }
         let stats = self.scene.is_some().then(|| StatsView {
             rate: if self.measure_fps {
                 self.timer.rate(now)
@@ -271,6 +350,8 @@ impl Viewer {
                     view,
                     updates: self.updates.as_ref(),
                     show_updates: &mut self.show_updates,
+                    notice: notice.as_deref(),
+                    flash: flash.max(0.0),
                 },
             );
             central = ui.available_rect_before_wrap();

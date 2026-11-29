@@ -32,6 +32,7 @@ Controls
   V                              vsync (limit to the display's refresh rate)
   Space                          play / pause the animation
   Left, Right                    step the paused animation one frame
+  Cmd+C                          copy the 3D view to the clipboard (as an image)
   Cmd+O                          open a file
 
 "ModelViewer.app cannot be opened"

@@ -30,9 +30,11 @@ zip = { version = "9.9", default-features = false, features = ["deflate-flate2-z
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "dx12", "metal", "vulkan", "wgsl"] }
 winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 
-# The native menu bar (Win32 and AppKit backends; no GTK).
+# The native menu bar (Win32 and AppKit backends; no GTK), and the
+# clipboard for Copy View (images only).
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 muda = { version = "0.22", default-features = false }
+arboard = { version = "3.7", default-features = false, features = ["image-data"] }
 
 [target.'cfg(windows)'.dependencies]
 shell = { package = "mv-shell-win", version = "0.2.0", path = "../mv-shell-win" }

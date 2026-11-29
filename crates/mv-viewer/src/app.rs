@@ -388,11 +388,16 @@ impl ApplicationHandler<UserEvent> for App {
             {
                 let ctrl = state.modifiers.control_key() || state.modifiers.super_key();
                 let command = match event.logical_key.as_ref() {
-                    // On macOS the menu's Cmd+O does this.
+                    // On macOS the menu's Cmd+O and Cmd+C do these.
                     Key::Character("o") | Key::Character("O")
                         if ctrl && !cfg!(target_os = "macos") =>
                     {
                         Command::Open
+                    }
+                    Key::Character("c") | Key::Character("C")
+                        if ctrl && !cfg!(target_os = "macos") =>
+                    {
+                        Command::CopyView
                     }
                     Key::Character(c) if !ctrl => {
                         match Command::from_key(&c.to_ascii_lowercase()) {
@@ -420,6 +425,7 @@ impl App {
     fn run_command(&mut self, command: Command, event_loop: &ActiveEventLoop) {
         match command {
             Command::Open => return self.pick_file(),
+            Command::CopyView => return self.copy_view(),
             Command::Quit => return event_loop.exit(),
             Command::ReleaseNotes => {
                 let url = format!("https://github.com/{}/releases", crate::update::repo());
@@ -450,6 +456,29 @@ impl App {
             Command::NextFrame => v.step_frame(1),
             _ => {}
         }
+        state.window.request_redraw();
+    }
+
+    /// Puts an image of the 3D view on the clipboard and says so over the
+    /// view.
+    fn copy_view(&mut self) {
+        let Some(state) = &mut self.state else { return };
+        if state.viewer.scene.is_none() {
+            return;
+        }
+        let Gpu { device, queue, .. } = &state.gpu;
+        let result = state
+            .viewer
+            .capture_view(device, queue)
+            .and_then(|(w, h, rgba)| crate::clipboard::copy_image(w, h, rgba).map(|()| (w, h)));
+        let text = match result {
+            Ok((w, h)) => {
+                state.viewer.flash = Some(Instant::now());
+                format!("Copied the view to the clipboard ({w} × {h})")
+            }
+            Err(e) => format!("Cannot copy the view: {e}"),
+        };
+        state.viewer.notice = Some((text, Instant::now()));
         state.window.request_redraw();
     }
 

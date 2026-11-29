@@ -257,10 +257,10 @@ fn finder_buttons(ui: &mut Ui, i: &Integration, actions: &mut Vec<UiAction>) {
 }
 
 fn controls_card(ui: &mut Ui) {
-    let open_key = if cfg!(target_os = "macos") {
-        "Cmd+O"
+    let (open_key, copy_key) = if cfg!(target_os = "macos") {
+        ("Cmd+O", "Cmd+C")
     } else {
-        "Ctrl+O"
+        ("Ctrl+O", "Ctrl+C")
     };
     card(ui, "Controls", false, |ui| {
         ui.spacing_mut().item_spacing.y = 4.0;
@@ -277,6 +277,7 @@ fn controls_card(ui: &mut Ui) {
             (&["Space"][..], "Play / pause"),
             (&["Left", "Right"][..], "Step a frame (paused)"),
             (&[open_key][..], "Open file"),
+            (&[copy_key][..], "Copy view as image"),
         ] {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 3.0;
