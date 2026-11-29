@@ -238,12 +238,25 @@ jobs:
           cat smoke/macos-open-stderr.txt
           grep -q "opened .*Duck.glb" smoke/macos-open-stderr.txt
 
-          # Quick Look thumbnail extension.
+          # Quick Look thumbnail extension. Registration and quicklookd's
+          # restart take a moment, so wait for the extension to be listed
+          # (`-p com.apple.quicklook.thumbnail` lists nothing on newer
+          # macOS; look it up by bundle ID) and retry the thumbnail.
+          ext="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist").thumbnail"
           pluginkit -a "$app/Contents/PlugIns/ModelViewerThumbnail.appex"
-          pluginkit -m -v -p com.apple.quicklook.thumbnail | grep -i model || true
+          for _ in $(seq 60); do
+            pluginkit -m -v -i "$ext" | grep -q "$ext" && break
+            sleep 1
+          done
+          pluginkit -m -v -i "$ext" || true
+          pluginkit -e use -i "$ext" || true
           qlmanage -r
           qlmanage -r cache
-          qlmanage -t -x -s 512 -o smoke "$model"
+          for _ in $(seq 10); do
+            qlmanage -t -x -s 512 -o smoke "$model" || true
+            [ -f smoke/Duck.glb.png ] && break
+            sleep 3
+          done
           mv smoke/Duck.glb.png smoke/macos-quicklook-thumbnail.png
           cargo xtask check-image --colour 230,190,40 \
             smoke/macos-render.png smoke/macos-quicklook-thumbnail.png
