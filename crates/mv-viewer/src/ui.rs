@@ -48,15 +48,20 @@ pub enum UiAction {
     /// Needs administrator rights (registers for all users).
     EnableThumbnails,
     DisableThumbnails,
+    /// Finder section button (macOS): make Model Viewer the default app.
+    MakeDefault,
 }
 
-/// The panel's Explorer section: file association and thumbnail handler.
+/// The panel's Explorer section (Windows: file association and thumbnail
+/// handler) or Finder section (macOS: default app; `registered` and
+/// `thumbnails` are unused there).
 pub struct Integration {
     pub status: String,
     pub registered: bool,
     /// Explorer thumbnails are registered (for all users).
     pub thumbnails: bool,
-    /// Waiting for an administrator step.
+    /// Waiting for an administrator step (Windows) or the default-app change
+    /// (macOS).
     pub busy: bool,
     /// Another app is the default for .glb or .gltf.
     pub default_elsewhere: bool,
@@ -342,6 +347,9 @@ fn model_section(ui: &mut egui::Ui, model: &ModelSummary) {
 }
 
 fn integration_section(ui: &mut egui::Ui, i: &Integration, actions: &mut Vec<UiAction>) {
+    if cfg!(target_os = "macos") {
+        return finder_section(ui, i, actions);
+    }
     ui.heading("Explorer");
     ui.add(egui::Label::new(&i.status).wrap());
     if let Some(message) = &i.message {
@@ -402,6 +410,33 @@ fn integration_section(ui: &mut egui::Ui, i: &Integration, actions: &mut Vec<UiA
             actions.push(UiAction::DefaultApps);
         }
     }));
+}
+
+/// macOS: which app Finder opens glTF files with, and a button to make it
+/// Model Viewer.
+fn finder_section(ui: &mut egui::Ui, i: &Integration, actions: &mut Vec<UiAction>) {
+    ui.heading("Finder");
+    ui.add(egui::Label::new(&i.status).wrap());
+    if let Some(message) = &i.message {
+        ui.add(egui::Label::new(RichText::new(message).color(Color32::LIGHT_BLUE)).wrap());
+    }
+    for note in &i.notes {
+        ui.add(egui::Label::new(RichText::new(note).color(Color32::from_rgb(240, 190, 90))).wrap());
+    }
+    if i.default_elsewhere {
+        ui.add_enabled_ui(!i.busy, |ui| {
+            if ui
+                .button("Make Model Viewer the default")
+                .on_hover_text(
+                    "Open .glb and .gltf files with Model Viewer when you double-click them \
+                     in Finder (macOS may ask you to confirm)",
+                )
+                .clicked()
+            {
+                actions.push(UiAction::MakeDefault);
+            }
+        });
+    }
 }
 
 fn controls_section(ui: &mut egui::Ui) {

@@ -1,6 +1,7 @@
-//! Explorer integration: `--register` / `--unregister` and the panel's
-//! "Explorer" section. The registry work is in the `mv-shell-win` crate;
-//! other platforms get stubs.
+//! Shell integration: `--register` / `--unregister` and the panel's
+//! "Explorer" section on Windows (the registry work is in the `mv-shell-win`
+//! crate), the "Finder" section on macOS (default app for glTF files, in
+//! `macos.rs`); other platforms get stubs.
 
 use crate::ui::{Integration, UiAction};
 
@@ -148,8 +149,6 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
-    use crate::ui::Integration;
-
     const ONLY_WINDOWS: &str = "--register and --unregister are only available on Windows";
 
     pub fn register(_all_users: bool) -> Result<Vec<String>, String> {
@@ -168,8 +167,62 @@ mod imp {
         Err(ONLY_WINDOWS.into())
     }
 
+    #[cfg(target_os = "macos")]
+    pub use super::finder::summary;
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn summary() -> crate::ui::Integration {
+        unreachable!("the integration section is only shown on Windows and macOS")
+    }
+}
+
+/// The panel's Finder section (macOS): which app opens glTF files.
+#[cfg(target_os = "macos")]
+mod finder {
+    use crate::macos::{self, Handler};
+    use crate::ui::Integration;
+
     pub fn summary() -> Integration {
-        unreachable!("the Explorer section is only shown on Windows")
+        let defaults = macos::default_apps();
+        let mut notes = Vec::new();
+        let status = if !defaults.supported {
+            "Checking the default app for .glb and .gltf files needs macOS 12 or later.".to_string()
+        } else {
+            for (ext, handler) in &defaults.handlers {
+                match handler {
+                    Handler::ThisApp => {}
+                    Handler::Other(app) => notes.push(format!("{ext} files open with {app}.")),
+                    Handler::Nothing => notes.push(format!("{ext} files have no default app.")),
+                }
+            }
+            if notes.is_empty() {
+                "Model Viewer opens .glb and .gltf files from Finder.".to_string()
+            } else if defaults.bundled {
+                "Model Viewer is not the default app for all glTF files.".to_string()
+            } else {
+                "Running outside ModelViewer.app: macOS can only make an app bundle the \
+                 default."
+                    .to_string()
+            }
+        };
+        Integration {
+            status,
+            registered: false,
+            thumbnails: false,
+            default_elsewhere: defaults.supported && defaults.bundled && !notes.is_empty(),
+            notes,
+            message: None,
+            busy: false,
+        }
+    }
+
+    pub fn make_default(done: impl FnOnce(String) + Send + 'static) {
+        macos::make_default(move |result| {
+            done(match result {
+                Ok(()) => "Model Viewer is now the default app for .glb and .gltf files.".into(),
+                Err(e) => e,
+            })
+        });
     }
 }
 
@@ -189,9 +242,20 @@ pub fn unregister_cli(all_users: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// The panel's Explorer section; `None` where there is none (macOS).
+/// The panel's Explorer (Windows) or Finder (macOS) section; `None`
+/// elsewhere.
 pub fn summary() -> Option<Integration> {
-    cfg!(windows).then(imp::summary)
+    cfg!(any(windows, target_os = "macos")).then(imp::summary)
+}
+
+/// Makes Model Viewer the default app for glTF files (macOS; the Finder
+/// section's button). macOS may ask the user first, so the answer comes
+/// later: `done` gets the message to show, on another thread.
+pub fn make_default(done: impl FnOnce(String) + Send + 'static) {
+    #[cfg(target_os = "macos")]
+    finder::make_default(done);
+    #[cfg(not(target_os = "macos"))]
+    done("Changing the default app from Model Viewer is only available on macOS.".into());
 }
 
 /// The command line for an action that needs administrator rights, if
@@ -217,7 +281,7 @@ pub fn run_elevated(args: &str) -> String {
 }
 
 /// Handles the Explorer section's buttons that need no administrator
-/// rights; returns the refreshed section.
+/// rights and finish at once; returns the refreshed section.
 pub fn handle(action: UiAction) -> Option<Integration> {
     let result = match action {
         UiAction::Register => imp::register(false).map(|n| n.into_iter().next()),

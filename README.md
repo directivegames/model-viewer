@@ -73,6 +73,8 @@ nothing moves; it measures while you orbit or zoom.
 The **Details** panel shows triangle, vertex, mesh, node, material and texture
 counts, the model's size, load time, generator, glTF extensions and any
 loading warnings, plus the view settings (including the background colour).
+On macOS its **Finder** section shows which app opens `.glb` and `.gltf`
+files and can make Model Viewer the default.
 
 Rendering: metallic-roughness PBR with base colour, metallic-roughness,
 normal, occlusion and emissive textures, vertex colours, alpha mask and blend

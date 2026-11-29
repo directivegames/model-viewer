@@ -15,6 +15,13 @@
 - **`ModelViewer.app`**: the viewer (Metal backend) with its icon and the
   `.glb` / `.gltf` document types, so Finder's **Open With** lists it and a
   double-click opens a model in it.
+- **Default app**: the Details panel's **Finder** section shows which app
+  opens `.glb` and `.gltf` files (NSWorkspace, macOS 12 and later) and, when
+  it is not Model Viewer, a **Make Model Viewer the default** button. Unlike
+  Windows, macOS lets an app set itself as the default; the system may ask
+  the user to confirm first, so the answer arrives in a completion handler.
+  It works only when the viewer runs from its `.app` bundle, because
+  LaunchServices records bundles, not bare binaries.
 - **Finder open events**: Finder sends documents to an app as an "open
   documents" event, not as command-line arguments. `winit` does not pass that
   event on, so `crates/mv-viewer/src/macos.rs` adds
@@ -102,7 +109,7 @@ systems: Privacy & Security → Extensions → Quick Look). Then run
   `.gltf` with embedded data are not affected. (Same limit as on Windows.)
 - **The Explorer section** of the Details panel and `--register` are
   Windows-only. On macOS, LaunchServices registers the app when it is opened
-  or copied to /Applications.
+  or copied to /Applications; the panel shows a **Finder** section instead.
 - **Another app's declaration** of `org.khronos.glb` (or a future system
   type with a different identifier) may take precedence. If `mdls` shows a
   different type, add it to `LSItemContentTypes` in `Info.plist` and to
@@ -138,6 +145,10 @@ Verified on a real Mac (macOS 27.0.1, Apple silicon, Apple clang 21, Swift
 - [x] With the app left in `target/macos/`, `lsregister -f` registers the
       extension (`pluginkit -m -v -i` lists it) and `qlmanage -t -x` writes
       thumbnails of Duck and DamagedHelmet; Duck's matches `mv-thumb` output.
+- [x] The Finder section's **Make Model Viewer the default** button (app in
+      `target/macos/`, clicked by hand): `.glb` and `.gltf` went from Preview
+      to Model Viewer, as `URLForApplicationToOpenContentType:` reports
+      afterwards.
 
 Not yet verified (needs a person at a Mac):
 

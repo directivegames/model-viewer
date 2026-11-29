@@ -26,8 +26,10 @@ pub enum UserEvent {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Open(PathBuf),
     Loaded(PathBuf, Result<Box<Prepared>, String>),
-    /// An administrator step (thumbnails on/off) finished with this message.
-    Elevated(String),
+    /// An integration step that ran off the UI thread finished with this
+    /// message: the Windows administrator step (thumbnails on/off) or the
+    /// macOS default-app change.
+    IntegrationDone(String),
     /// A delayed repaint is due.
     Repaint,
 }
@@ -139,7 +141,7 @@ impl ApplicationHandler<UserEvent> for App {
                 state.window.request_redraw();
             }
             UserEvent::Repaint => state.window.request_redraw(),
-            UserEvent::Elevated(message) => {
+            UserEvent::IntegrationDone(message) => {
                 state.viewer.integration = integration::with_message(Some(message));
                 state.window.request_redraw();
             }
@@ -180,6 +182,7 @@ impl ApplicationHandler<UserEvent> for App {
                         UiAction::EnableThumbnails | UiAction::DisableThumbnails => {
                             self.run_elevated(a);
                         }
+                        UiAction::MakeDefault => self.make_default(),
                         _ => {}
                     }
                 }
@@ -310,7 +313,23 @@ impl App {
         state.window.request_redraw();
         let proxy = self.proxy.clone();
         std::thread::spawn(move || {
-            let _ = proxy.send_event(UserEvent::Elevated(integration::run_elevated(args)));
+            let _ = proxy.send_event(UserEvent::IntegrationDone(integration::run_elevated(args)));
+        });
+    }
+
+    /// Makes Model Viewer the default app for glTF files (macOS). macOS may
+    /// ask the user first; the section is disabled until it answers.
+    fn make_default(&mut self) {
+        let Some(state) = &mut self.state else { return };
+        if let Some(section) = &mut state.viewer.integration {
+            section.busy = true;
+            section.message = Some("Changing the default app…".into());
+        }
+        state.window.request_redraw();
+        let proxy = std::sync::Mutex::new(self.proxy.clone());
+        integration::make_default(move |message| {
+            let proxy = proxy.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = proxy.send_event(UserEvent::IntegrationDone(message));
         });
     }
 

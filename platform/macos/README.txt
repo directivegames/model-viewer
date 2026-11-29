@@ -9,8 +9,9 @@ Getting started
 2. Open it once. This registers it for .glb and .gltf files and turns on
    its Quick Look thumbnails.
 3. Double-click a model in Finder, or use Open With > Model Viewer. To make
-   it the default: Get Info on a model, Open with: Model Viewer,
-   Change All.
+   it the default, click "Make Model Viewer the default" under Finder in
+   the viewer's Details panel (macOS 12 or later), or: Get Info on a
+   model, Open with: Model Viewer, Change All.
 
 If Finder shows no thumbnails, check that "Model Viewer" is turned on in
 System Settings > General > Login Items & Extensions > Quick Look, then
