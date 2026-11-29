@@ -59,18 +59,43 @@ binaries.
 The file is generated from `Cargo.lock` on every `dist`. After changing
 dependencies, check the `Components` list.
 
+## GitHub releases
+
+`.github/workflows/release.yml` builds both zips on GitHub's runners and
+publishes them:
+
+```sh
+# Version in Cargo.toml must be 0.2.0.
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+- **windows** (`windows-latest`): `cargo xtask dist`.
+- **macos** (`macos-latest`, Apple silicon): `cargo xtask dist --universal`,
+  then checks the bundle (architectures, `codesign --verify`, the extension's
+  Rust symbols, `ModelViewer --help`).
+- **release** (tags only): creates the GitHub release with both zips and
+  `SHA256SUMS.txt`, short download notes and GitHub's generated change
+  list. A tag with a hyphen (`v0.2.0-beta.1`) makes a pre-release.
+
+The tag must match `version` in `Cargo.toml`, or the build fails. Running the
+workflow by hand (Actions → Release → Run workflow) builds the zips as
+workflow artifacts without making a release, for checking a build. The
+builds are unsigned (macOS ad hoc); the release notes say so.
+
 ## Before a release
 
 - [ ] Set the version in `Cargo.toml` (`[workspace.package]`).
 - [ ] `cargo fmt --all --check`, `cargo clippy --workspace --all-targets`,
       `cargo test --workspace`.
-- [ ] `cargo xtask dist` on Windows, and on a Mac (`--universal`).
+- [ ] Run the Release workflow by hand and download its zips (or
+      `cargo xtask dist` locally on each platform).
 - [ ] Unzip on a clean machine or account:
   - start the viewer, open a model;
   - Windows: Register and Turn on thumbnails from the unzipped folder;
   - macOS: copy to /Applications, open once, check thumbnails.
-- [ ] Sign (below), or say in the release notes that the builds are
-      unsigned.
+- [ ] Tag and push (`git tag v<version>`, `git push origin v<version>`).
+- [ ] Sign (below), or keep the release notes' unsigned-build warning.
 - [ ] Ship no test models. `tests/models/DamagedHelmet` is non-commercial.
 
 ## Signing
@@ -147,5 +172,6 @@ no Apple certificate was available.
   the thumbnail handler without the administrator step.
 - **macOS disk image:** a `.dmg` with an Applications link instead of the
   zip.
-- **CI:** a GitHub Actions workflow running `cargo xtask dist` on Windows and
-  macOS runners. The repository has no remote yet.
+- **Signing in CI:** pass certificates to the release workflow as secrets
+  (Windows `MV_SIGN` with Trusted Signing, macOS `SIGN_IDENTITY` +
+  `MV_NOTARY_PROFILE` with an imported keychain).

@@ -45,7 +45,9 @@ Design and roadmap: `docs/PLAN.md`. Build and usage: `README.md`.
   `CXX_aarch64_apple_darwin`, `AR_aarch64_apple_darwin` at it, set `SDKROOT`
   to any directory, then
   `cargo clippy --workspace --all-targets --target aarch64-apple-darwin`.
-- Release zips: `cargo xtask dist` (see `docs/packaging.md`). It builds into
+- Releases: pushing a `v<version>` tag runs `.github/workflows/release.yml`
+  (Windows and macOS zips, GitHub release); the tag must match the Cargo.toml
+  version. Release zips: `cargo xtask dist` (see `docs/packaging.md`). It builds into
   `target/dist/build/`, not `target/release/`. It regenerates
   `THIRD-PARTY-NOTICES.txt` from `Cargo.lock`; after adding a dependency,
   check that its licence appears (`cargo xtask notices`). User-facing

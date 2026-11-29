@@ -1,0 +1,119 @@
+# Builds the Windows and macOS release zips with `cargo xtask dist` and,
+# for a version tag, publishes them as a GitHub release.
+#
+#   git tag v0.1.0 && git push origin v0.1.0   -> build + release v0.1.0
+#   Actions > Release > Run workflow           -> build only (zips as
+#                                                 workflow artifacts)
+#
+# The tag must match `version` in Cargo.toml ([workspace.package]). A tag
+# with a hyphen (v0.2.0-beta.1) makes a pre-release. Builds are not
+# code-signed (macOS: ad hoc); see docs/packaging.md.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    name: Windows zip
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust toolchain
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustc --version
+      - name: Check the tag matches the version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: bash .github/scripts/check-version.sh "${GITHUB_REF_NAME#v}"
+      - name: Build the zip
+        run: cargo xtask dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: target/dist/*.zip
+          if-no-files-found: error
+
+  macos:
+    name: macOS zip
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust toolchain (Apple silicon + Intel)
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          rustc --version
+          swiftc --version
+      - name: Check the tag matches the version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: bash .github/scripts/check-version.sh "${GITHUB_REF_NAME#v}"
+      - name: Build the zip
+        run: cargo xtask dist --universal
+      - name: Check the bundle
+        run: |
+          app=target/macos/ModelViewer.app
+          lipo -archs "$app/Contents/MacOS/ModelViewer"
+          lipo -archs "$app/Contents/PlugIns/ModelViewerThumbnail.appex/Contents/MacOS/ModelViewerThumbnail"
+          codesign --verify --strict --deep --verbose=2 "$app"
+          nm -gU "$app/Contents/PlugIns/ModelViewerThumbnail.appex/Contents/MacOS/ModelViewerThumbnail" | grep -c mv_quicklook || true
+          "$app/Contents/MacOS/ModelViewer" --help
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: target/dist/*.zip
+          if-no-files-found: error
+
+  release:
+    name: GitHub release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: |
+          sha256sum *.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          prerelease=()
+          [[ $TAG == *-* ]] && prerelease=(--prerelease)
+          cat > notes.md <<'EOF'
+          Downloads:
+          - **Windows** (x64): `ModelViewer-<version>-windows-x64.zip`: unzip and run `ModelViewer.exe`.
+          - **macOS** (Apple silicon and Intel, macOS 11+): `ModelViewer-<version>-macos-universal.zip`: move `ModelViewer.app` to Applications.
+
+          The builds are not code-signed: Windows SmartScreen and macOS Gatekeeper warn on first start. `README.txt` in each zip explains how to open them anyway. `SHA256SUMS.txt` lists the checksums.
+          EOF
+          gh release create "$TAG" dist/*.zip dist/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Model Viewer ${TAG#v}" \
+            --notes-file notes.md \
+            --generate-notes \
+            "${prerelease[@]}"
