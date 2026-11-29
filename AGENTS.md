@@ -1,6 +1,7 @@
 # model-viewer
 
-Rust cargo workspace for a glTF model viewer with Explorer/Finder thumbnails.
+Rust cargo workspace for a 3D model viewer (glTF, FBX, USD) with
+Explorer/Finder thumbnails.
 Design and roadmap: `docs/PLAN.md`. Build and usage: `README.md`.
 
 - Default branch: `main`. Commit and push straight to `main`; do not create
@@ -33,8 +34,14 @@ Design and roadmap: `docs/PLAN.md`. Build and usage: `README.md`.
   its `NOTICE.md`) and `meshopt` compiles meshoptimizer. No libclang/bindgen.
 - To check loader coverage on a folder of models, run
   `cargo run --release -p mv-core --example survey -- <folder>...`; it groups
-  load errors and warnings. Supported extensions are listed in
+  load errors and warnings. Supported glTF extensions are listed in
   `crates/mv-core/src/extensions.rs` (keep it and the README table in step).
+- File formats: `mv-core` loads glTF (`load.rs`), FBX (`fbx.rs`, through the
+  ufbx C library) and USD (`usd.rs`, through the pure-Rust `openusd`) into
+  the same `Scene`. A new file extension goes in `mv_core::FILE_EXTENSIONS`,
+  `mv-shell-win`'s `register::FILE_TYPES` (a test keeps them equal), the
+  macOS `Info.plist` types and `macos.rs`, the open dialog and the README.
+  `tests/models/Cube/make_cube.py` writes the FBX and USD test models.
 - The app icon is drawn by `assets/icon/make_icon.py` (Pillow); the generated
   `icon.png`, `icon-256.png`, `ModelViewer.ico` and `ModelViewer.icns` (macOS
   bundle) are committed. The exe embeds

@@ -1,4 +1,5 @@
-// Quick Look thumbnail extension for .glb / .gltf files.
+// Quick Look thumbnail extension for glTF and FBX files (macOS makes USD
+// thumbnails itself).
 //
 // Finder asks the extension for a thumbnail; the extension renders it with
 // the Rust CPU renderer (libmv_quicklook.a, see

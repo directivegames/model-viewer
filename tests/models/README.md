@@ -1,6 +1,6 @@
 # Test models
 
-Copied unchanged from the Khronos
+The glTF models are copied unchanged from the Khronos
 [glTF-Sample-Assets](https://github.com/KhronosGroup/glTF-Sample-Assets)
 repository at commit `e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea`. Each folder
 keeps its upstream `LICENSE.md`; read it before reusing a model outside this
@@ -13,6 +13,7 @@ repository's tests.
 | Duck | `glTF-Binary/Duck.glb` | Node hierarchy with transforms, textured GLB | SCEA Shared Source 1.0 and CC-BY-4.0 |
 | DamagedHelmet | `glTF-Binary/DamagedHelmet.glb` | Full PBR texture set, larger mesh | CC-BY-4.0 and CC-BY-NC-4.0 (non-commercial) |
 | AlphaBlendModeTest | `glTF-Binary/AlphaBlendModeTest.glb` | `OPAQUE` / `MASK` / `BLEND` alpha modes | CC-BY-4.0 |
+| Cube | `fbx/Cube.fbx` (ASCII, external `.png`), `usda/Cube.usda` (external `.png`), `usdz/Cube.usdz` (packaged) | FBX and USD: unit and up-axis conversion, a `materialBind` subset, textures, FBX animation | MIT OR Apache-2.0 (written here by `make_cube.py`) |
 
 DamagedHelmet carries a non-commercial licence for part of its content. It is
 here only as a test fixture; do not ship it.

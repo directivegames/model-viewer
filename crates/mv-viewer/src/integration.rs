@@ -39,18 +39,19 @@ mod imp {
             "the current user"
         };
         let mut notes = vec![format!(
-            "Registered {} for .glb and .gltf files ({who}).",
+            "Registered {} for glTF, FBX and USD files ({who}).",
             exe.display()
         )];
         if status.thumbnails() {
             notes.push("Explorer thumbnails are on.".into());
-        } else {
+        } else if status.thumbnails_missing.is_empty() {
             notes.push(
                 "Explorer thumbnails need a registration for all users: run \
                  `ModelViewer --register --all-users` as administrator."
                     .into(),
             );
         }
+        notes.extend(thumbnail_notes(&status));
         notes.extend(default_notes(&status));
         Ok(notes)
     }
@@ -68,7 +69,7 @@ mod imp {
             "the current user"
         };
         Ok(vec![format!(
-            "Unregistered for {who}: Explorer no longer uses Model Viewer for .glb and .gltf files."
+            "Unregistered for {who}: Explorer no longer uses Model Viewer for glTF, FBX and USD files."
         )])
     }
 
@@ -82,6 +83,19 @@ mod imp {
             0 => Ok(()),
             code => Err(format!("the administrator step failed (exit code {code})")),
         }
+    }
+
+    /// Types the thumbnail handler does not cover yet, after an update added
+    /// them (the administrator step registers every type).
+    fn thumbnail_notes(status: &Status) -> Vec<String> {
+        if status.thumbnail_dll.is_none() || status.thumbnails_missing.is_empty() {
+            return Vec::new();
+        }
+        vec![format!(
+            "Explorer shows no thumbnails for {} files yet. Use Turn on thumbnails \
+             to add them (asks for administrator rights).",
+            status.thumbnails_missing.join(", ")
+        )]
     }
 
     fn default_notes(status: &Status) -> Vec<String> {
@@ -128,8 +142,8 @@ mod imp {
             .flatten()
             .next();
         let text = match (status.registered(), status.this_exe) {
-            (false, _) => "Not registered for .glb and .gltf files.".to_string(),
-            (true, true) => "Registered for .glb and .gltf files.".to_string(),
+            (false, _) => "Not registered for glTF, FBX and USD files.".to_string(),
+            (true, true) => "Registered for glTF, FBX and USD files.".to_string(),
             (true, false) => format!(
                 "Registered to another copy: {}",
                 other.map_or("", String::as_str)
@@ -140,7 +154,10 @@ mod imp {
             registered: status.registered(),
             thumbnails: status.thumbnails(),
             default_elsewhere: !status.defaults_elsewhere.is_empty(),
-            notes: default_notes(&status),
+            notes: thumbnail_notes(&status)
+                .into_iter()
+                .chain(default_notes(&status))
+                .collect(),
             message: None,
             busy: false,
         }
@@ -186,7 +203,8 @@ mod finder {
         let defaults = macos::default_apps();
         let mut notes = Vec::new();
         let status = if !defaults.supported {
-            "Checking the default app for .glb and .gltf files needs macOS 12 or later.".to_string()
+            "Checking the default app for glTF, FBX and USD files needs macOS 12 or later."
+                .to_string()
         } else {
             for (ext, handler) in &defaults.handlers {
                 match handler {
@@ -196,9 +214,9 @@ mod finder {
                 }
             }
             if notes.is_empty() {
-                "Model Viewer opens .glb and .gltf files from Finder.".to_string()
+                "Model Viewer opens glTF, FBX and USD files from Finder.".to_string()
             } else if defaults.bundled {
-                "Model Viewer is not the default app for all glTF files.".to_string()
+                "Model Viewer is not the default app for all model files.".to_string()
             } else {
                 "Running outside ModelViewer.app: macOS can only make an app bundle the \
                  default."
@@ -219,7 +237,7 @@ mod finder {
     pub fn make_default(done: impl FnOnce(String) + Send + 'static) {
         macos::make_default(move |result| {
             done(match result {
-                Ok(()) => "Model Viewer is now the default app for .glb and .gltf files.".into(),
+                Ok(()) => "Model Viewer is now the default app for glTF, FBX and USD files.".into(),
                 Err(e) => e,
             })
         });

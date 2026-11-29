@@ -3,7 +3,7 @@
 //! Two scopes:
 //!
 //! - [`Scope::User`] (`HKEY_CURRENT_USER`, no administrator rights): the
-//!   `.glb` / `.gltf` file association, "Open with", and the entry in
+//!   file associations ([`FILE_TYPES`]: glTF, FBX, USD), "Open with", and the entry in
 //!   Settings → Default apps.
 //! - [`Scope::Machine`] (`HKEY_LOCAL_MACHINE`, administrator): the same, plus
 //!   the Explorer thumbnail handler. Explorer runs thumbnail handlers in an
@@ -46,7 +46,9 @@ pub struct FileType {
     pub description: &'static str,
 }
 
-pub const FILE_TYPES: [FileType; 2] = [
+/// Every extension `mv_core` loads (`mv_core::FILE_EXTENSIONS`); a test
+/// keeps the two lists in step.
+pub const FILE_TYPES: [FileType; 7] = [
     FileType {
         extension: ".glb",
         prog_id: "ModelViewer.glb",
@@ -56,6 +58,31 @@ pub const FILE_TYPES: [FileType; 2] = [
         extension: ".gltf",
         prog_id: "ModelViewer.gltf",
         description: "glTF model",
+    },
+    FileType {
+        extension: ".fbx",
+        prog_id: "ModelViewer.fbx",
+        description: "FBX model",
+    },
+    FileType {
+        extension: ".usd",
+        prog_id: "ModelViewer.usd",
+        description: "USD model",
+    },
+    FileType {
+        extension: ".usda",
+        prog_id: "ModelViewer.usda",
+        description: "USD text model",
+    },
+    FileType {
+        extension: ".usdc",
+        prog_id: "ModelViewer.usdc",
+        description: "USD binary model",
+    },
+    FileType {
+        extension: ".usdz",
+        prog_id: "ModelViewer.usdz",
+        description: "USDZ model",
     },
 ];
 
@@ -110,6 +137,10 @@ pub struct Status {
     pub this_exe: bool,
     /// The thumbnail DLL registered for all users, if any.
     pub thumbnail_dll: Option<PathBuf>,
+    /// Extensions without our thumbnail handler for all users, while the DLL
+    /// is registered: types added by a newer version until the
+    /// administrator step runs again (or taken over by another program).
+    pub thumbnails_missing: Vec<&'static str>,
     /// Extensions whose default app is another program. Double-clicking
     /// these files does not open the viewer until the user changes the
     /// default.
@@ -133,13 +164,14 @@ impl Status {
         self.user_command.is_some() || self.machine_command.is_some()
     }
 
-    /// Thumbnails are registered and the DLL exists.
+    /// Thumbnails are registered for every model type and the DLL exists.
     pub fn thumbnails(&self) -> bool {
         self.thumbnail_dll.as_deref().is_some_and(Path::is_file)
+            && self.thumbnails_missing.is_empty()
     }
 }
 
-/// Registers `exe` as the viewer for `.glb` and `.gltf`. For
+/// Registers `exe` as the viewer for every [`FILE_TYPES`] extension. For
 /// [`Scope::Machine`], also registers `dll` as their thumbnail handler.
 /// Re-registering replaces an earlier registration in the same scope, e.g.
 /// after moving the program.
@@ -265,6 +297,21 @@ pub fn status(exe: &Path) -> Status {
             None,
         )
         .map(PathBuf::from);
+    let clsid = clsid_string();
+    let thumbnails_missing = if thumbnail_dll.is_some() {
+        FILE_TYPES
+            .iter()
+            .filter(|t| {
+                let handler = format!(r"{CLASSES}\{}\ShellEx\{THUMBNAIL_HANDLER}", t.extension);
+                !machine
+                    .get(&handler, None)
+                    .is_some_and(|h| h.eq_ignore_ascii_case(&clsid))
+            })
+            .map(|t| t.extension)
+            .collect()
+    } else {
+        Vec::new()
+    };
 
     let exe_names: Vec<String> = [&user, &machine]
         .iter()
@@ -303,12 +350,13 @@ pub fn status(exe: &Path) -> Status {
         machine_command,
         this_exe,
         thumbnail_dll,
+        thumbnails_missing,
         defaults_elsewhere,
     }
 }
 
 /// Opens Settings → Default apps on Model Viewer's page, where the user can
-/// make it the default for `.glb` and `.gltf`.
+/// make it the default for the model file types.
 pub fn open_default_apps() -> Result<(), String> {
     let uri = HSTRING::from("ms-settings:defaultapps?registeredAppUser=Model%20Viewer");
     let result = unsafe { ShellExecuteW(None, w!("open"), &uri, None, None, SW_SHOWNORMAL) };
@@ -593,6 +641,15 @@ impl Reg {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_types_match_the_loader() {
+        let registered: Vec<&str> = FILE_TYPES
+            .iter()
+            .map(|t| t.extension.trim_start_matches('.'))
+            .collect();
+        assert_eq!(registered, mv_core::FILE_EXTENSIONS);
+    }
 
     #[test]
     fn clsid_format() {

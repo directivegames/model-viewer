@@ -368,6 +368,16 @@ mod tests {
         assert!(thumbnail(&bytes, 128).unwrap().2 > 0);
     }
 
+    /// FBX and USD come through the same stream; USDZ textures are read
+    /// from inside the package.
+    #[test]
+    fn renders_fbx_and_usdz() {
+        for rel in ["Cube/fbx/Cube.fbx", "Cube/usdz/Cube.usdz"] {
+            let bytes = model(rel);
+            assert!(thumbnail(&bytes, 128).unwrap().2 > 0, "{rel}");
+        }
+    }
+
     #[test]
     fn rejects_garbage() {
         assert!(thumbnail(b"not a model", 256).is_err());

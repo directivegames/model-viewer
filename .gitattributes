@@ -6,3 +6,5 @@
 *.jpeg binary
 *.ico binary
 *.icns binary
+*.usdz binary
+*.usdc binary

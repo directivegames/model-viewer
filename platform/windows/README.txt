@@ -1,6 +1,7 @@
 Model Viewer @VERSION@ for Windows
 
-A viewer for glTF 2.0 models (.glb, .gltf) with thumbnails in Explorer.
+A viewer for 3D models with thumbnails in Explorer: glTF (.glb, .gltf),
+FBX (.fbx) and USD (.usd, .usda, .usdc, .usdz).
 Needs Windows 10 or 11 (64-bit) and a graphics card with Direct3D 12 or
 Vulkan. Nothing to install.
 
@@ -13,7 +14,7 @@ Getting started
 2. Start ModelViewer.exe. Open a model with Open... (Ctrl+O), by dropping a
    file on the window, or with: ModelViewer.exe model.glb
 3. Optional, in the Details panel under Explorer:
-   - "Register": double-click opens .glb and .gltf files here, for your
+   - "Register": double-click opens model files here, for your
      account. If another program was already chosen for these files, pick
      Model Viewer once in Default apps (the "Default apps..." button).
    - "Turn on thumbnails...": shows model thumbnails in Explorer, for all

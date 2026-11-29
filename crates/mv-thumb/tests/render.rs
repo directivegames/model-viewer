@@ -66,6 +66,9 @@ fn every_model_renders_from_memory() {
         "Duck/glTF-Binary/Duck.glb",
         "DamagedHelmet/glTF-Binary/DamagedHelmet.glb",
         "AlphaBlendModeTest/glTF-Binary/AlphaBlendModeTest.glb",
+        "Cube/fbx/Cube.fbx",
+        "Cube/usda/Cube.usda",
+        "Cube/usdz/Cube.usdz",
     ] {
         let bytes = std::fs::read(model(rel)).unwrap();
         let img = render_bytes(

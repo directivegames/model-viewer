@@ -2,7 +2,8 @@
 
 ## Goal
 
-A desktop viewer for 3D models, starting with glTF 2.0 (`.glb`, `.gltf`).
+A desktop viewer for 3D models: glTF 2.0 (`.glb`, `.gltf`), then FBX and USD
+(`.usd`, `.usda`, `.usdc`, `.usdz`), converted on load to the same scene.
 
 - Runs on Windows and macOS.
 - Nothing for users to install: libraries are compiled into the binaries.

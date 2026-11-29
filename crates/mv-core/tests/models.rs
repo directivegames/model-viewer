@@ -84,3 +84,108 @@ fn not_gltf_is_an_error() {
     let err = load_slice(b"hello", None, &LoadOptions::default()).unwrap_err();
     assert!(matches!(err, Error::Gltf(_)));
 }
+
+/// The cube is 1 m on every side, resting on the ground (y from 0 to 1),
+/// whatever the file's units and up axis.
+fn assert_metre_cube_on_ground(s: &mv_core::Scene, what: &str) {
+    let size = s.bounds.size();
+    assert!(
+        (size - glam::Vec3::ONE).abs().max_element() < 1e-3,
+        "{what}: {size:?}"
+    );
+    assert!(s.bounds.min.y.abs() < 1e-3, "{what}: {:?}", s.bounds);
+}
+
+#[test]
+fn usd_cube_with_subset_material_and_texture() {
+    let s = load_path(&model("Cube/usda/Cube.usda"), &LoadOptions::default()).unwrap();
+    assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+    assert_eq!(s.info.triangles, 12);
+    assert_metre_cube_on_ground(&s, "usda");
+    // The red top (a `materialBind` subset) and the textured rest.
+    let prims: Vec<_> = s.draws().map(|(p, _)| p).collect();
+    assert_eq!(prims.len(), 2);
+    let red = prims
+        .iter()
+        .map(|p| s.material(p))
+        .find(|m| m.base_color_texture.is_none())
+        .expect("untextured material");
+    assert!(
+        red.base_color.x > 0.5 && red.base_color.y < 0.1,
+        "{:?}",
+        red.base_color
+    );
+    let textured = prims
+        .iter()
+        .find_map(|p| s.material(p).base_color_texture)
+        .expect("textured material");
+    let (img, _) = s.image(&textured).expect("texture decoded");
+    assert_eq!((img.width, img.height), (8, 8));
+}
+
+#[test]
+fn usdz_from_file_and_memory() {
+    let path = model("Cube/usdz/Cube.usdz");
+    let bytes = std::fs::read(&path).unwrap();
+    for (what, s) in [
+        ("file", load_path(&path, &LoadOptions::default()).unwrap()),
+        (
+            "memory",
+            load_slice(&bytes, None, &LoadOptions::default()).unwrap(),
+        ),
+    ] {
+        assert!(s.warnings.is_empty(), "{what}: {:?}", s.warnings);
+        assert_metre_cube_on_ground(&s, what);
+        // The texture is read from inside the package.
+        assert_eq!(s.images.iter().flatten().count(), 1, "{what}");
+    }
+}
+
+#[test]
+fn fbx_cube_with_texture_and_animation() {
+    let s = load_path(&model("Cube/fbx/Cube.fbx"), &LoadOptions::default()).unwrap();
+    assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+    assert_eq!(s.info.triangles, 12);
+    assert_metre_cube_on_ground(&s, "fbx");
+    let prim = s.draws().next().unwrap().0;
+    let tex = s.material(prim).base_color_texture.expect("textured");
+    assert!(s.image(&tex).is_some(), "texture decoded");
+    // One clip sliding the cube 1 m along X over a second.
+    assert_eq!(s.animations.len(), 1);
+    let clip = &s.animations[0];
+    assert!((clip.duration - 1.0).abs() < 0.05, "{}", clip.duration);
+    let start = mv_core::anim::Pose::at(&s, 0, 0.0);
+    let end = mv_core::anim::Pose::at(&s, 0, clip.duration);
+    let inst = &s.instances[0];
+    let moved = end.instance_world(inst).w_axis - start.instance_world(inst).w_axis;
+    assert!(
+        (moved.x - 1.0).abs() < 0.01 && moved.y.abs() < 0.01,
+        "{moved:?}"
+    );
+}
+
+#[test]
+fn fbx_from_memory() {
+    let bytes = std::fs::read(model("Cube/fbx/Cube.fbx")).unwrap();
+    // Without a folder the external texture is missing, but the cube loads.
+    let s = load_slice(&bytes, None, &LoadOptions::default()).unwrap();
+    assert_eq!(s.info.triangles, 12);
+    assert_eq!(s.warnings.len(), 1, "{:?}", s.warnings);
+}
+
+#[test]
+fn formats_from_content_and_extension() {
+    use mv_core::Format;
+    let read = |rel: &str| std::fs::read(model(rel)).unwrap();
+    assert_eq!(Format::sniff(&read("Cube/fbx/Cube.fbx")), Format::Fbx);
+    assert_eq!(Format::sniff(&read("Cube/usda/Cube.usda")), Format::Usd);
+    assert_eq!(Format::sniff(&read("Cube/usdz/Cube.usdz")), Format::Usd);
+    assert_eq!(
+        Format::sniff(&read("Box/glTF-Binary/Box.glb")),
+        Format::Gltf
+    );
+    assert_eq!(Format::sniff(b"Kaydara FBX Binary  \0"), Format::Fbx);
+    assert_eq!(Format::sniff(b"PXR-USDC"), Format::Usd);
+    assert_eq!(Format::from_extension("USDZ"), Some(Format::Usd));
+    assert_eq!(Format::from_extension("obj"), None);
+}

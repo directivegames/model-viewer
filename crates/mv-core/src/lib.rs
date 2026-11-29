@@ -1,8 +1,11 @@
 //! Platform-independent model loading for the model viewer.
 //!
-//! [`load_path`] and [`load_slice`] turn a glTF 2.0 file (`.glb` or `.gltf`)
-//! into a [`Scene`]: meshes with decoded vertex data, materials, decoded RGBA8
-//! images, the flattened node transforms and the world-space bounds.
+//! [`load_path`] and [`load_slice`] turn a glTF 2.0 file (`.glb` or `.gltf`),
+//! an FBX file, or a USD file (`.usd`, `.usda`, `.usdc`, `.usdz`) into a
+//! [`Scene`]: meshes with decoded vertex data, materials, decoded RGBA8
+//! images, the flattened node transforms and the world-space bounds. FBX and
+//! USD are converted to glTF's conventions (Y up, metres, metallic-roughness
+//! materials); see the `fbx` and `usd` modules for what is kept.
 //!
 //! Loading is tolerant: a texture that cannot be decoded or an external file
 //! that cannot be read is skipped with a [`Warning`] instead of failing the
@@ -20,10 +23,12 @@ mod data;
 mod draco;
 mod error;
 pub mod extensions;
+mod fbx;
 mod load;
 mod scene;
 mod uri;
+mod usd;
 
 pub use error::{Error, Result};
-pub use load::{ImageSelection, LoadOptions, load_path, load_slice};
+pub use load::{FILE_EXTENSIONS, Format, ImageSelection, LoadOptions, load_path, load_slice};
 pub use scene::*;

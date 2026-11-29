@@ -36,16 +36,84 @@ pub struct LoadOptions {
 /// `EXT_texture_avif` is not decoded, so its textures fall back to `source`.
 const TEXTURE_SOURCES: [&str; 2] = ["KHR_texture_basisu", "EXT_texture_webp"];
 
-/// Loads a `.glb` or `.gltf` file. External buffers and images are resolved
-/// relative to the file's folder.
-pub fn load_path(path: &Path, options: &LoadOptions) -> Result<Scene> {
-    let bytes = std::fs::read(path)?;
-    load_slice(&bytes, path.parent(), options)
+/// File formats [`load_path`] and [`load_slice`] read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    /// glTF 2.0: `.glb` or `.gltf`.
+    Gltf,
+    /// Autodesk FBX, binary or ASCII.
+    Fbx,
+    /// Universal Scene Description: `.usd`, `.usda`, `.usdc` or `.usdz`.
+    Usd,
 }
 
-/// Loads a `.glb` or `.gltf` file from memory. `base_dir` is the folder used to
-/// resolve external URIs; with `None`, only embedded data can be used.
+/// Every file extension the loader reads (lower case, without the dot).
+pub const FILE_EXTENSIONS: &[&str] = &["glb", "gltf", "fbx", "usd", "usda", "usdc", "usdz"];
+
+impl Format {
+    /// The format a file extension stands for.
+    pub fn from_extension(ext: &str) -> Option<Format> {
+        Some(match ext.to_ascii_lowercase().as_str() {
+            "glb" | "gltf" => Format::Gltf,
+            "fbx" => Format::Fbx,
+            "usd" | "usda" | "usdc" | "usdz" => Format::Usd,
+            _ => return None,
+        })
+    }
+
+    /// The format of a file from its first bytes. Anything that is not
+    /// recognisably FBX or USD is taken as glTF (JSON or GLB).
+    pub fn sniff(bytes: &[u8]) -> Format {
+        let text = |prefix: &str| {
+            let start = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+            start.trim_ascii_start().starts_with(prefix.as_bytes())
+        };
+        if bytes.starts_with(b"Kaydara FBX Binary") || text("; FBX") {
+            Format::Fbx
+        } else if bytes.starts_with(b"PXR-USDC")
+            || text("#usda")
+            || bytes.starts_with(b"PK\x03\x04")
+        {
+            Format::Usd
+        } else {
+            Format::Gltf
+        }
+    }
+}
+
+/// Loads a model file (glTF, FBX or USD, see [`Format`]). External buffers
+/// and images are resolved relative to the file's folder.
+pub fn load_path(path: &Path, options: &LoadOptions) -> Result<Scene> {
+    let format = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .and_then(Format::from_extension);
+    match format {
+        Some(Format::Fbx) => crate::fbx::load_path(path, options),
+        Some(Format::Usd) => crate::usd::load_path(path, options),
+        Some(Format::Gltf) => {
+            let bytes = std::fs::read(path)?;
+            load_gltf(&bytes, path.parent(), options)
+        }
+        None => {
+            let bytes = std::fs::read(path)?;
+            load_slice(&bytes, path.parent(), options)
+        }
+    }
+}
+
+/// Loads a model from memory, telling the format from its content.
+/// `base_dir` is the folder used to resolve external files; with `None`, only
+/// embedded data can be used.
 pub fn load_slice(bytes: &[u8], base_dir: Option<&Path>, options: &LoadOptions) -> Result<Scene> {
+    match Format::sniff(bytes) {
+        Format::Fbx => crate::fbx::load_slice(bytes, base_dir, options),
+        Format::Usd => crate::usd::load_slice(bytes, base_dir, options),
+        Format::Gltf => load_gltf(bytes, base_dir, options),
+    }
+}
+
+fn load_gltf(bytes: &[u8], base_dir: Option<&Path>, options: &LoadOptions) -> Result<Scene> {
     let (document, blob, mut warnings) = parse(bytes)?;
 
     let buffers = load_buffers(&document, blob, base_dir, &mut warnings);
@@ -90,7 +158,6 @@ pub fn load_slice(bytes: &[u8], base_dir: Option<&Path>, options: &LoadOptions) 
         .map(|a| convert_animation(&a, &data))
         .collect();
 
-    let mut bounds = Aabb::EMPTY;
     let info = ModelInfo {
         meshes: meshes.len(),
         primitives: meshes.iter().map(|m| m.primitives.len()).sum(),
@@ -105,7 +172,7 @@ pub fn load_slice(bytes: &[u8], base_dir: Option<&Path>, options: &LoadOptions) 
         generator: document.as_json().asset.generator.clone(),
         ..Default::default()
     };
-    let mut scene = Scene {
+    finish(Scene {
         meshes,
         instances,
         nodes,
@@ -115,11 +182,17 @@ pub fn load_slice(bytes: &[u8], base_dir: Option<&Path>, options: &LoadOptions) 
         materials,
         textures,
         images,
-        bounds,
+        bounds: Aabb::EMPTY,
         info,
         warnings,
-    };
-    // Bounds of the rest pose: skinned and morphed vertices where they are shown.
+    })
+}
+
+/// Completes a converted scene, whatever its format: counts the drawn
+/// triangles and vertices and takes the bounds of the rest pose (skinned and
+/// morphed vertices where they are shown). Fails if nothing would be drawn.
+pub(crate) fn finish(mut scene: Scene) -> Result<Scene> {
+    let mut bounds = Aabb::EMPTY;
     let pose = Pose::rest(&scene);
     for inst in &scene.instances {
         for prim in &scene.meshes[inst.mesh].primitives {
@@ -339,15 +412,31 @@ fn load_images(
         .collect()
 }
 
-/// Decodes PNG, JPEG, WebP or KTX2 (Basis Universal) to RGBA8.
-fn decode_image(bytes: &[u8]) -> std::result::Result<(u32, u32, Vec<u8>), String> {
+/// Decodes PNG, JPEG, WebP, BMP or KTX2 (Basis Universal) to RGBA8.
+pub(crate) fn decode_image(bytes: &[u8]) -> std::result::Result<(u32, u32, Vec<u8>), String> {
+    decode_image_named(bytes, None)
+}
+
+/// [`decode_image`], also reading TGA when `name` (the image's file name)
+/// says so: TGA has no signature to recognise it by.
+pub(crate) fn decode_image_named(
+    bytes: &[u8],
+    name: Option<&str>,
+) -> std::result::Result<(u32, u32, Vec<u8>), String> {
     if mv_basisu::is_ktx2(bytes) {
         let img = mv_basisu::decode(bytes).map_err(|e| e.to_string())?;
         return Ok((img.width, img.height, img.pixels));
     }
-    let img = image::load_from_memory(bytes)
-        .map_err(|e| format!("cannot decode: {e}"))?
-        .into_rgba8();
+    let named = name.and_then(|n| image::ImageFormat::from_path(n).ok());
+    let img = match image::guess_format(bytes) {
+        Ok(format) => image::load_from_memory_with_format(bytes, format),
+        Err(e) => match named {
+            Some(format) => image::load_from_memory_with_format(bytes, format),
+            None => Err(e),
+        },
+    }
+    .map_err(|e| format!("cannot decode: {e}"))?
+    .into_rgba8();
     Ok((img.width(), img.height(), img.into_raw()))
 }
 
@@ -674,7 +763,7 @@ fn unindex(p: &mut Primitive) {
 
 /// Flat normals for an unindexed triangle list, as the glTF spec requires when
 /// `NORMAL` is absent.
-fn compute_flat_normals(p: &mut Primitive) {
+pub(crate) fn compute_flat_normals(p: &mut Primitive) {
     p.normals = p
         .positions
         .as_chunks::<3>()

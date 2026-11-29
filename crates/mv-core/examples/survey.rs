@@ -1,5 +1,6 @@
-//! Loads every `.glb` / `.gltf` under the given folders and reports which
-//! fail and which load with warnings. For checking loader coverage:
+//! Loads every model file under the given folders (every extension in
+//! `mv_core::FILE_EXTENSIONS`: glTF, FBX, USD) and reports which fail and
+//! which load with warnings. For checking loader coverage:
 //!
 //! ```text
 //! cargo run --release -p mv-core --example survey -- <folder>...
@@ -21,11 +22,11 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
                 continue;
             }
             walk(&p, out);
-        } else if p
-            .extension()
-            .and_then(|x| x.to_str())
-            .is_some_and(|x| x.eq_ignore_ascii_case("glb") || x.eq_ignore_ascii_case("gltf"))
-        {
+        } else if p.extension().and_then(|x| x.to_str()).is_some_and(|x| {
+            mv_core::FILE_EXTENSIONS
+                .iter()
+                .any(|e| x.eq_ignore_ascii_case(e))
+        }) {
             out.push(p);
         }
     }

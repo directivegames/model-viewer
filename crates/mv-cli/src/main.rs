@@ -7,7 +7,9 @@ use std::time::Instant;
 use mv_thumb::ThumbOptions;
 
 const USAGE: &str = "\
-Usage: mv-thumb <model.glb|model.gltf> <out.png> [options]
+Usage: mv-thumb <model> <out.png> [options]
+
+Models: glTF (.glb, .gltf), FBX (.fbx), USD (.usd, .usda, .usdc, .usdz).
 
 Options:
   --size <px>          Output width and height (default 256)

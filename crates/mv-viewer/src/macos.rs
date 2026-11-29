@@ -9,7 +9,7 @@
 //! [`UserEvent::Open`].
 //!
 //! [`default_apps`] and [`make_default`] read and set the app Finder uses for
-//! `.glb` and `.gltf` (NSWorkspace, macOS 12 and later). Unlike Windows,
+//! the model types (glTF, FBX, USD; NSWorkspace, macOS 12 and later). Unlike Windows,
 //! macOS lets an app make itself the default; it may ask the user first.
 
 use std::ffi::{CStr, CString, OsStr, c_char};
@@ -101,12 +101,18 @@ unsafe extern "C-unwind" fn open_urls(
 #[link(name = "UniformTypeIdentifiers", kind = "framework")]
 unsafe extern "C" {}
 
-/// The glTF types `Info.plist` declares (`LSItemContentTypes`), with the
-/// extension shown to the user.
-const CONTENT_TYPES: [(&str, &str); 2] =
-    [(".glb", "org.khronos.glb"), (".gltf", "org.khronos.gltf")];
+/// The model types `Info.plist` declares (`LSItemContentTypes`), with the
+/// extension shown to the user. `.usd` stands for `.usda` and `.usdc` too
+/// (one type).
+const CONTENT_TYPES: [(&str, &str); 5] = [
+    (".glb", "org.khronos.glb"),
+    (".gltf", "org.khronos.gltf"),
+    (".fbx", "com.autodesk.fbx"),
+    (".usd", "com.pixar.universal-scene-description"),
+    (".usdz", "com.pixar.universal-scene-description-mobile"),
+];
 
-/// Which app Finder opens one glTF type with.
+/// Which app Finder opens one model type with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Handler {
     /// Model Viewer (any copy with this bundle identifier).
@@ -117,7 +123,7 @@ pub enum Handler {
     Nothing,
 }
 
-/// The default apps for the glTF types, as Finder sees them.
+/// The default apps for the model types, as Finder sees them.
 pub struct Defaults {
     /// macOS 12 or later: the NSWorkspace calls exist.
     pub supported: bool,
@@ -169,7 +175,7 @@ unsafe fn own_bundle() -> Option<(String, *mut AnyObject)> {
     }
 }
 
-/// Reads which app Finder opens `.glb` and `.gltf` files with.
+/// Reads which app Finder opens each model type with.
 pub fn default_apps() -> Defaults {
     autoreleasepool(|_| {
         // SAFETY: Foundation/AppKit class and instance methods with the
@@ -240,7 +246,7 @@ struct Pending {
     done: Option<Done>,
 }
 
-/// Makes this app the default for `.glb` and `.gltf`. macOS may ask the user
+/// Makes this app the default for the model types. macOS may ask the user
 /// first; `done` runs once every type has an answer, on another thread.
 pub fn make_default(done: impl FnOnce(Result<(), String>) + Send + 'static) {
     autoreleasepool(|_| {
@@ -326,7 +332,7 @@ mod tests {
         assert!(!defaults.bundled);
         if defaults.supported {
             let exts: Vec<_> = defaults.handlers.iter().map(|(ext, _)| *ext).collect();
-            assert_eq!(exts, [".glb", ".gltf"]);
+            assert_eq!(exts, [".glb", ".gltf", ".fbx", ".usd", ".usdz"]);
             for (ext, handler) in &defaults.handlers {
                 assert_ne!(*handler, Handler::ThisApp);
                 println!("{ext}: {handler:?}");

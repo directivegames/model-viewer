@@ -1,7 +1,7 @@
 //! Model Viewer: a desktop viewer for glTF models.
 //!
 //! ```text
-//! ModelViewer [model.glb]
+//! ModelViewer [model.glb|.gltf|.fbx|.usd|.usda|.usdc|.usdz]
 //! ModelViewer --screenshot out.png [--size 1280x800] [--no-ui] [--shading normals] model.glb
 //! ModelViewer --register [--all-users] | --unregister [--all-users]
 //! ModelViewer --update
@@ -36,10 +36,12 @@ use screenshot::ShotOptions;
 
 const USAGE: &str = "\
 Usage:
-  ModelViewer [model.glb|model.gltf]
+  ModelViewer [model]
+      Open a glTF (.glb, .gltf), FBX (.fbx) or USD (.usd, .usda, .usdc,
+      .usdz) model
   ModelViewer --screenshot <out.png> [options] <model>
   ModelViewer --register [--all-users]
-      Open .glb/.gltf files with this program (Windows). With --all-users
+      Open model files with this program (Windows). With --all-users
       (run as administrator) also show their thumbnails in Explorer.
   ModelViewer --unregister [--all-users]
       Undo --register

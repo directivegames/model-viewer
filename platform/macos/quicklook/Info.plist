@@ -38,6 +38,8 @@
 			<array>
 				<string>org.khronos.glb</string>
 				<string>org.khronos.gltf</string>
+				<!-- Not the USD types: macOS makes their thumbnails itself. -->
+				<string>com.autodesk.fbx</string>
 			</array>
 			<key>QLThumbnailMinimumDimension</key>
 			<integer>16</integer>

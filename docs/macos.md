@@ -32,9 +32,17 @@
   (`platform/macos/quicklook/ThumbnailProvider.swift`) calls the Rust CPU
   renderer through `libmv_quicklook.a` (`crates/mv-quicklook`). It is the same
   renderer as the Windows thumbnails and `mv-thumb`.
-- **Type declarations**: macOS declares no glTF types of its own (the files
-  get `dyn.…` identifiers). `Info.plist` imports `org.khronos.glb` and
-  `org.khronos.gltf`, the identifiers other glTF tools use.
+- **Type declarations**: macOS declares no glTF or FBX types of its own (the
+  files get `dyn.…` identifiers). `Info.plist` imports `org.khronos.glb`,
+  `org.khronos.gltf` and `com.autodesk.fbx`, the identifiers other tools use,
+  and re-declares macOS's own USD types
+  (`com.pixar.universal-scene-description` for `.usd`/`.usda`/`.usdc`,
+  `com.pixar.universal-scene-description-mobile` for `.usdz`). Model Viewer
+  is an `Alternate` handler for USD, so it never takes over Apple's apps for
+  those files unless the user makes it the default. Quick Look covers glTF
+  and FBX only: macOS draws USD thumbnails itself.
+- **Not checked on a Mac yet**: the FBX and USD types (Finder open, Quick
+  Look for `.fbx`, Make default).
 - **Trackpad**: pinch zooms; Shift or Alt (Option) + drag pans, as does a
   two-finger click-drag (right button). These work on Windows too.
 

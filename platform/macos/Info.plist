@@ -59,6 +59,44 @@
 				<string>org.khronos.gltf</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>FBX Model</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Default</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.autodesk.fbx</string>
+			</array>
+		</dict>
+		<!-- macOS opens USD with its own apps; Model Viewer is offered in
+		     "Open With" without taking the default. -->
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>USD Model</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.pixar.universal-scene-description</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>USDZ Model</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.pixar.universal-scene-description-mobile</string>
+			</array>
+		</dict>
 	</array>
 
 	<!-- macOS has no glTF types of its own (files get dyn.* identifiers), so
@@ -111,6 +149,69 @@
 				<key>public.mime-type</key>
 				<array>
 					<string>model/gltf+json</string>
+				</array>
+			</dict>
+		</dict>
+		<!-- FBX has no system type either; com.autodesk.fbx is the name other
+		     tools use. The USD types are macOS's own: declared here too so
+		     .usda and .usdc map to them on systems that only list .usd. -->
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.autodesk.fbx</string>
+			<key>UTTypeDescription</key>
+			<string>FBX Model</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+				<string>public.3d-content</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>fbx</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.pixar.universal-scene-description</string>
+			<key>UTTypeDescription</key>
+			<string>Universal Scene Description</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+				<string>public.3d-content</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>usd</string>
+					<string>usda</string>
+					<string>usdc</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.pixar.universal-scene-description-mobile</string>
+			<key>UTTypeDescription</key>
+			<string>Universal Scene Description Package</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+				<string>public.3d-content</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>usdz</string>
+				</array>
+				<key>public.mime-type</key>
+				<array>
+					<string>model/vnd.usdz+zip</string>
 				</array>
 			</dict>
 		</dict>

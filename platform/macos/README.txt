@@ -1,13 +1,14 @@
 Model Viewer @VERSION@ for macOS
 
-A viewer for glTF 2.0 models (.glb, .gltf) with thumbnails in Finder.
+A viewer for 3D models with thumbnails in Finder: glTF (.glb, .gltf),
+FBX (.fbx) and USD (.usd, .usda, .usdc, .usdz).
 Needs macOS 11 or later.
 
 Getting started
 ---------------
 1. Drag ModelViewer.app to Applications.
-2. Open it once. This registers it for .glb and .gltf files and turns on
-   its Quick Look thumbnails.
+2. Open it once. This registers it for model files and turns on its
+   Quick Look thumbnails (glTF and FBX; macOS draws USD thumbnails itself).
 3. Double-click a model in Finder, or use Open With > Model Viewer. To make
    it the default, click "Make Model Viewer the default" under Finder in
    the viewer's Details panel (macOS 12 or later), or: Get Info on a

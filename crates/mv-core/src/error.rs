@@ -10,6 +10,11 @@ pub enum Error {
     /// The data is not valid glTF (bad JSON, bad GLB container or failed
     /// validation).
     Gltf(gltf::Error),
+    /// The data is not a valid file of another format ("FBX", "USD").
+    Parse {
+        format: &'static str,
+        message: String,
+    },
     /// The model loaded but contains no triangles to show.
     Empty,
     /// The file holds animations but no meshes (an animation clip meant to
@@ -22,6 +27,9 @@ impl fmt::Display for Error {
         match self {
             Error::Io(e) => write!(f, "cannot read file: {e}"),
             Error::Gltf(e) => write!(f, "invalid or unsupported glTF: {e}"),
+            Error::Parse { format, message } => {
+                write!(f, "invalid or unsupported {format}: {message}")
+            }
             Error::Empty => f.write_str("the model contains no triangle meshes"),
             Error::AnimationOnly => {
                 f.write_str("the file contains animations but no meshes to show")
@@ -35,7 +43,7 @@ impl std::error::Error for Error {
         match self {
             Error::Io(e) => Some(e),
             Error::Gltf(e) => Some(e),
-            Error::Empty | Error::AnimationOnly => None,
+            Error::Parse { .. } | Error::Empty | Error::AnimationOnly => None,
         }
     }
 }

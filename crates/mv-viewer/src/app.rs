@@ -536,7 +536,10 @@ impl App {
     fn pick_file(&mut self) {
         let picked = rfd::FileDialog::new()
             .set_title("Open model")
-            .add_filter("glTF model", &["glb", "gltf"])
+            .add_filter("3D model", mv_core::FILE_EXTENSIONS)
+            .add_filter("glTF", &["glb", "gltf"])
+            .add_filter("FBX", &["fbx"])
+            .add_filter("USD", &["usd", "usda", "usdc", "usdz"])
             .add_filter("All files", &["*"])
             .pick_file();
         if let Some(path) = picked {

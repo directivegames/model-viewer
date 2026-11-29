@@ -206,8 +206,8 @@ fn explorer_buttons(ui: &mut Ui, i: &Integration, actions: &mut Vec<UiAction>) {
     if ui
         .button(label)
         .on_hover_text(
-            "Open .glb and .gltf files with Model Viewer and show their \
-             thumbnails in Explorer (current user only)",
+            "Open model files (glTF, FBX, USD) with Model Viewer, for the \
+             current user. Thumbnails need Turn on thumbnails.",
         )
         .clicked()
     {
