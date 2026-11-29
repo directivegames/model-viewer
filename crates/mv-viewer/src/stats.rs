@@ -3,8 +3,8 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-/// A gap longer than this means the viewer was idle (it only redraws on
-/// input or animation), so no frame rate is shown.
+/// A gap longer than this means drawing paused (the window was minimized
+/// or hidden), so the measurement starts again.
 const IDLE: Duration = Duration::from_millis(500);
 const WINDOW: Duration = Duration::from_secs(1);
 
@@ -26,7 +26,7 @@ impl FrameTimer {
     }
 
     /// Frames per second and average frame time in milliseconds over the
-    /// last second, or `None` while idle.
+    /// last second, or `None` until a few frames have been measured.
     pub fn rate(&self, now: Instant) -> Option<(f32, f32)> {
         let (first, last) = (*self.frames.front()?, *self.frames.back()?);
         if self.frames.len() < 3 || now - last > IDLE {

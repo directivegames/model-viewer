@@ -63,6 +63,7 @@ load shows its error in the window.
 | `W`, `G`, `L` | Toggle wireframe, grid, lighting |
 | `S` | Toggle the stats overlay |
 | `A` | Toggle the axis gizmo |
+| `V` | Toggle vsync |
 | Click an axis end on the gizmo | Look along that axis (front, top, …) |
 | Space | Play / pause the animation |
 | Ctrl+O (Cmd+O on macOS) | Open a file |
@@ -73,13 +74,15 @@ Release notes, About). The file name is in the window title, and the
 **Details** panel is always shown on the right.
 
 The **view bar** (top left of the 3D view) shows Lighting, Wireframe, Grid,
-Gizmo and Stats with their hotkeys; a lit entry is on, and clicking one
+Gizmo, Stats and Vsync with their hotkeys; a lit entry is on, and clicking one
 toggles it like its key. The swatch at its end sets the background colour.
 
 The **stats overlay** (under the view bar, on by default) shows the frame rate and frame
 time, and the triangles, vertices and draw calls of the last frame. The viewer
-only draws when something changes, so the frame rate reads `idle` when
-nothing moves; it measures while you orbit or zoom.
+draws continuously; with vsync on (the default) the frame rate matches the
+display's refresh rate unless rendering is slower, and with it off it shows
+how fast the GPU can draw the model. Drawing pauses while the window is
+minimized.
 
 The **axis gizmo** (bottom right) shows the world X (red), Y (green, up) and Z
 (blue, front) axes as the camera sees them; clicking an axis end looks along

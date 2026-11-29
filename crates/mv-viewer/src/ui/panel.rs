@@ -272,7 +272,7 @@ fn controls_card(ui: &mut Ui) {
             (&["R"][..], "Reset view"),
             (&["1", "2", "3"][..], "Shading"),
             (&["W", "G", "L"][..], "Wireframe, grid, lighting"),
-            (&["A", "S"][..], "Axis gizmo, stats"),
+            (&["A", "S", "V"][..], "Axis gizmo, stats, vsync"),
             (&["Space"][..], "Play / pause"),
             (&[open_key][..], "Open file"),
         ] {

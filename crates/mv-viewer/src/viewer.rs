@@ -3,7 +3,7 @@
 
 use crate::camera::OrbitCamera;
 use crate::prepare::Prepared;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use mv_core::anim::Pose;
 
@@ -72,10 +72,6 @@ pub struct Viewer {
 pub struct FrameOutput {
     pub actions: Vec<UiAction>,
     pub platform_output: egui::PlatformOutput,
-    /// When egui wants the next frame (zero = immediately).
-    pub repaint_delay: std::time::Duration,
-    /// An animation is playing: draw the next frame right away.
-    pub animating: bool,
 }
 
 impl Viewer {
@@ -235,10 +231,6 @@ impl Viewer {
             },
             frame: self.frame_stats,
         });
-        // While frames are coming, ask for one more after activity stops, so
-        // the overlay then says the viewer is idle instead of a stale rate.
-        // (Requested inside the pass: egui drops requests made between passes.)
-        let idle_check = stats.as_ref().is_some_and(|s| s.rate.is_some());
         let (right, up) = self.camera.basis();
         let view = GizmoView {
             right,
@@ -246,9 +238,6 @@ impl Viewer {
             back: self.camera.back_dir(),
         };
         let mut full = ctx.run_ui(raw_input, |ui| {
-            if idle_check {
-                ui.ctx().request_repaint_after(Duration::from_millis(600));
-            }
             if !ui_visible {
                 central = ui.available_rect_before_wrap();
                 return;
@@ -349,15 +338,9 @@ impl Viewer {
             self.timer.tick(Instant::now());
         }
 
-        let repaint_delay = full
-            .viewport_output
-            .get(&egui::ViewportId::ROOT)
-            .map_or(std::time::Duration::MAX, |v| v.repaint_delay);
         FrameOutput {
             actions,
             platform_output: full.platform_output,
-            repaint_delay,
-            animating: self.model.is_some() && self.anim.playing && self.anim.current.is_some(),
         }
     }
 }

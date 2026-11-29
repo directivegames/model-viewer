@@ -1,6 +1,6 @@
 //! The view settings bar at the top left of the 3D view: lighting, wireframe,
-//! grid, axis gizmo and stats, each with its hotkey, and the background
-//! colour.
+//! grid, axis gizmo, stats and vsync, each with its hotkey, and the
+//! background colour.
 
 use egui::{CornerRadius, Pos2, Rect};
 
@@ -41,6 +41,8 @@ pub fn show(
                         key_toggle(ui, "Gizmo", "A", &mut s.gizmo).on_hover_text("Axis gizmo");
                         key_toggle(ui, "Stats", "S", &mut s.stats)
                             .on_hover_text("Frame rate, triangles, vertices, draw calls");
+                        key_toggle(ui, "Vsync", "V", &mut s.vsync)
+                            .on_hover_text("Limit the frame rate to the display's refresh rate");
                         ui.add_space(4.0);
                         ui.spacing_mut().interact_size = egui::vec2(26.0, 22.0);
                         // The swatch's border is the widget fill; make it

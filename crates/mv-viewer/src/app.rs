@@ -30,8 +30,6 @@ pub enum UserEvent {
     /// message: the Windows administrator step (thumbnails on/off) or the
     /// macOS default-app change.
     IntegrationDone(String),
-    /// A delayed repaint is due.
-    Repaint,
     /// The updater's status changed.
     UpdateChanged,
     /// A menu bar item was chosen (its [`Command`] ID).
@@ -105,8 +103,8 @@ struct State {
     drag: Option<Drag>,
     last_click: Option<(Instant, Vec2)>,
     modifiers: ModifiersState,
-    /// Deadlines for delayed repaints; see [`repaint_timer`].
-    repaint_timer: std::sync::mpsc::Sender<Instant>,
+    /// The window is fully hidden (macOS); drawing pauses until it shows.
+    occluded: bool,
 }
 
 impl ApplicationHandler<UserEvent> for App {
@@ -114,7 +112,7 @@ impl ApplicationHandler<UserEvent> for App {
         if self.state.is_some() {
             return;
         }
-        match State::new(event_loop, self.proxy.clone()) {
+        match State::new(event_loop) {
             Ok(state) => {
                 #[cfg(any(windows, target_os = "macos"))]
                 match crate::menu::MenuBar::new() {
@@ -184,7 +182,6 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 state.window.request_redraw();
             }
-            UserEvent::Repaint => state.window.request_redraw(),
             UserEvent::UpdateChanged => self.refresh_updates(),
             UserEvent::IntegrationDone(message) => {
                 state.viewer.integration = integration::with_message(Some(message));
@@ -196,9 +193,8 @@ impl ApplicationHandler<UserEvent> for App {
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         let Some(state) = &mut self.state else { return };
         let response = state.egui_state.on_window_event(&state.window, &event);
-        // egui-winit asks for a repaint on RedrawRequested itself; honouring
-        // that would redraw forever. egui's own repaint requests come back
-        // through `FrameOutput::repaint_delay` instead.
+        // The window redraws every frame anyway (see `State::redraw`); this
+        // restarts drawing after it was paused (minimized or hidden).
         if response.repaint && !matches!(event, WindowEvent::RedrawRequested) {
             state.window.request_redraw();
         }
@@ -245,6 +241,12 @@ impl ApplicationHandler<UserEvent> for App {
                         UiAction::RestartForUpdate => self.restart_for_update(event_loop),
                         _ => {}
                     }
+                }
+            }
+            WindowEvent::Occluded(hidden) => {
+                state.occluded = hidden;
+                if !hidden {
+                    state.window.request_redraw();
                 }
             }
             WindowEvent::DroppedFile(path) => self.open(path),
@@ -371,6 +373,7 @@ impl App {
             Command::Grid => v.settings.grid ^= true,
             Command::Gizmo => v.settings.gizmo ^= true,
             Command::Stats => v.settings.stats ^= true,
+            Command::Vsync => v.settings.vsync ^= true,
             _ => {}
         }
         state.window.request_redraw();
@@ -465,10 +468,7 @@ impl App {
 }
 
 impl State {
-    fn new(
-        event_loop: &ActiveEventLoop,
-        proxy: EventLoopProxy<UserEvent>,
-    ) -> Result<State, String> {
+    fn new(event_loop: &ActiveEventLoop) -> Result<State, String> {
         let attrs = Window::default_attributes()
             .with_title(APP_NAME)
             .with_window_icon(app_icon())
@@ -500,7 +500,7 @@ impl State {
             format,
             width: size.width.max(1),
             height: size.height.max(1),
-            present_mode: wgpu::PresentMode::AutoVsync,
+            present_mode: present_mode(true),
             desired_maximum_frame_latency: 2,
             alpha_mode: caps.alpha_modes[0],
             view_formats: vec![],
@@ -531,7 +531,7 @@ impl State {
             drag: None,
             last_click: None,
             modifiers: ModifiersState::empty(),
-            repaint_timer: repaint_timer(proxy),
+            occluded: false,
         })
     }
 
@@ -559,6 +559,10 @@ impl State {
                 self.window.request_redraw();
                 return Vec::new();
             }
+            wgpu::CurrentSurfaceTexture::Timeout => {
+                self.request_next_frame();
+                return Vec::new();
+            }
             _ => return Vec::new(),
         };
         let view = frame.texture.create_view(&Default::default());
@@ -574,43 +578,37 @@ impl State {
         self.gpu.queue.present(frame);
         self.egui_state
             .handle_platform_output(&self.window, out.platform_output);
-        // egui asks for a repaint now or after a delay (e.g. the stats
-        // overlay switching to idle). A delayed one goes through a timer
-        // thread that posts `UserEvent::Repaint`.
-        if out.repaint_delay.is_zero() || out.animating {
-            self.window.request_redraw();
-        } else if out.repaint_delay < Duration::from_secs(60) {
-            let _ = self.repaint_timer.send(Instant::now() + out.repaint_delay);
+        // The Vsync toggle (key, menu or view bar) takes effect from the
+        // next frame.
+        let mode = present_mode(self.viewer.settings.vsync);
+        if mode != self.config.present_mode {
+            self.config.present_mode = mode;
+            self.surface.configure(&self.gpu.device, &self.config);
         }
+        self.request_next_frame();
         out.actions
+    }
+
+    /// Draws continuously (paced by vsync when it is on), except while the window is
+    /// minimized or hidden: presenting may not wait for vsync then, which
+    /// would spin a CPU core. Restoring the window (a resize or an
+    /// `Occluded(false)` event) starts drawing again.
+    fn request_next_frame(&self) {
+        if !self.occluded && self.window.is_minimized() != Some(true) {
+            self.window.request_redraw();
+        }
     }
 }
 
-/// A thread that sends `UserEvent::Repaint` at the latest requested
-/// deadline. Each new deadline replaces the pending one.
-fn repaint_timer(proxy: EventLoopProxy<UserEvent>) -> std::sync::mpsc::Sender<Instant> {
-    use std::sync::mpsc::RecvTimeoutError;
-    let (tx, rx) = std::sync::mpsc::channel::<Instant>();
-    std::thread::spawn(move || {
-        let mut due: Option<Instant> = None;
-        loop {
-            let received = match due {
-                None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
-                Some(t) => rx.recv_timeout(t.saturating_duration_since(Instant::now())),
-            };
-            match received {
-                Ok(t) => due = Some(t),
-                Err(RecvTimeoutError::Timeout) => {
-                    due = None;
-                    if proxy.send_event(UserEvent::Repaint).is_err() {
-                        return;
-                    }
-                }
-                Err(RecvTimeoutError::Disconnected) => return,
-            }
-        }
-    });
-    tx
+/// With vsync, presenting waits for the display's refresh (FifoRelaxed or
+/// Fifo); without it, frames are shown as soon as they are drawn
+/// (Immediate, else Mailbox, else Fifo where nothing else is supported).
+fn present_mode(vsync: bool) -> wgpu::PresentMode {
+    if vsync {
+        wgpu::PresentMode::AutoVsync
+    } else {
+        wgpu::PresentMode::AutoNoVsync
+    }
 }
 
 /// The window icon (the exe's own icon resource is used for its file and

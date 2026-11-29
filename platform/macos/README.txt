@@ -27,6 +27,8 @@ Controls
   1 / 2 / 3                      shaded / base colour / normals
   W, G, L                        wireframe, grid, lighting
   S                              stats overlay
+  A                              axis gizmo
+  V                              vsync (limit to the display's refresh rate)
   Space                          play / pause the animation
   Cmd+O                          open a file
 

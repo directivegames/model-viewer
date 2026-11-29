@@ -51,8 +51,11 @@ Design and roadmap: `docs/PLAN.md`. Build and usage: `README.md`.
   draw icons with shapes or use plain text, and check new text in a
   `--screenshot`. Overlay areas use `fade_in(false)` so screenshots match
   the window.
-- The window only redraws on input, egui requests or loading; keep it that
-  way (the stats overlay shows `idle` when nothing is drawn).
+- The window redraws every frame, paced by vsync unless the user turns it
+  off (`V`, `Settings::vsync`, applied in `State::redraw`), and pauses
+  while minimized or hidden so it does not spin (`State::request_next_frame`
+  in `app.rs`). Something that changes the view does not need its own
+  repaint request.
 - macOS (`platform/macos/`, `crates/mv-viewer/src/macos.rs`,
   `crates/mv-quicklook`) is built and smoke-tested by the release workflow
   on a GitHub macOS runner (run it by hand to check a change), and was also

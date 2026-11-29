@@ -50,7 +50,8 @@ pub struct UiModel<'a> {
 
 /// What the stats overlay shows.
 pub struct StatsView {
-    /// Frames per second and frame time in ms; `None` while idle.
+    /// Frames per second and frame time in ms; `None` before it is measured
+    /// (and always in screenshot mode).
     pub rate: Option<(f32, f32)>,
     pub frame: FrameStats,
 }
@@ -218,7 +219,7 @@ fn stats_overlay(ctx: &egui::Context, corner: egui::Pos2, s: &StatsView) {
                     // make egui re-layout and repaint the overlay forever.
                     let rate = match s.rate {
                         Some((fps, ms)) => format!("{fps:>4.0} fps {ms:>5.1} ms"),
-                        None => format!("{:<17}", "idle"),
+                        None => format!("{:<17}", "-"),
                     };
                     let rows = [
                         ("FPS", rate),

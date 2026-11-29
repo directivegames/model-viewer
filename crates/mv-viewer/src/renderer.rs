@@ -45,6 +45,9 @@ pub struct Settings {
     pub stats: bool,
     /// Show the axis gizmo (drawn by the UI, not the renderer).
     pub gizmo: bool,
+    /// Wait for the display's refresh when presenting (the window only;
+    /// the renderer itself ignores it).
+    pub vsync: bool,
     /// Linear RGB.
     pub background: [f32; 3],
 }
@@ -58,6 +61,7 @@ impl Default for Settings {
             grid: true,
             stats: true,
             gizmo: true,
+            vsync: true,
             background: [0.045, 0.05, 0.06],
         }
     }

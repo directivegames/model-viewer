@@ -15,11 +15,12 @@ pub enum Command {
     Grid,
     Gizmo,
     Stats,
+    Vsync,
     CheckForUpdates,
     ReleaseNotes,
 }
 
-pub const ALL: [Command; 14] = [
+pub const ALL: [Command; 15] = [
     Command::Open,
     Command::Quit,
     Command::Frame,
@@ -32,6 +33,7 @@ pub const ALL: [Command; 14] = [
     Command::Grid,
     Command::Gizmo,
     Command::Stats,
+    Command::Vsync,
     Command::CheckForUpdates,
     Command::ReleaseNotes,
 ];
@@ -52,6 +54,7 @@ impl Command {
             Command::Grid => "grid",
             Command::Gizmo => "gizmo",
             Command::Stats => "stats",
+            Command::Vsync => "vsync",
             Command::CheckForUpdates => "check-for-updates",
             Command::ReleaseNotes => "release-notes",
         }
@@ -72,6 +75,7 @@ impl Command {
             "l" => Command::Lighting,
             "s" => Command::Stats,
             "a" => Command::Gizmo,
+            "v" => Command::Vsync,
             "1" => Command::Shading(Shading::Shaded),
             "2" => Command::Shading(Shading::BaseColor),
             "3" => Command::Shading(Shading::Normals),
