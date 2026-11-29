@@ -198,7 +198,7 @@ fn body(ui: &mut Ui, u: &UpdateView, actions: &mut Vec<UiAction>) {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let mut on = u.auto_check;
             if switch(ui, &mut on)
-                .on_hover_text("Look for a new release at start, at most once a day")
+                .on_hover_text("Look for a new release every time the app starts")
                 .changed()
             {
                 actions.push(UiAction::SetAutoCheck(on));

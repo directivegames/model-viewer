@@ -16,10 +16,8 @@ use crate::renderer::{Settings, Shading};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Prefs {
-    /// Look for a new release at start (at most once a day).
+    /// Look for a new release at every start.
     pub check_for_updates: bool,
-    /// When the last check ran, in seconds since 1970.
-    pub last_update_check: Option<u64>,
     /// A release the user chose to skip; automatic checks do not offer it.
     pub skipped_version: Option<String>,
 }
@@ -28,7 +26,6 @@ impl Default for Prefs {
     fn default() -> Self {
         Self {
             check_for_updates: true,
-            last_update_check: None,
             skipped_version: None,
         }
     }
@@ -49,14 +46,14 @@ impl Prefs {
             check_for_updates: v["check_for_updates"]
                 .as_bool()
                 .unwrap_or(d.check_for_updates),
-            last_update_check: v["last_update_check"].as_u64(),
             skipped_version: v["skipped_version"].as_str().map(str::to_string),
         }
     }
 
     fn write_into(&self, m: &mut Map<String, Value>) {
         m.insert("check_for_updates".into(), json!(self.check_for_updates));
-        m.insert("last_update_check".into(), json!(self.last_update_check));
+        // Written by 0.2.0 and earlier, which checked at most once a day.
+        m.remove("last_update_check");
         m.insert("skipped_version".into(), json!(self.skipped_version));
     }
 }
@@ -219,7 +216,6 @@ mod tests {
     fn round_trip() {
         let p = Prefs {
             check_for_updates: false,
-            last_update_check: Some(1_800_000_000),
             skipped_version: Some("0.2.0".into()),
         };
         let mut m = Map::new();

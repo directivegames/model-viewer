@@ -1,6 +1,6 @@
 //! Updates from the project's GitHub releases.
 //!
-//! At start (at most once a day, if enabled) and on request, a worker thread
+//! At every start (if enabled) and on request, a worker thread
 //! asks GitHub for the latest release. If it is newer, the window offers it;
 //! installing downloads the zip for this platform, checks it against the
 //! release's `SHA256SUMS.txt`, and swaps the files in place (see
@@ -14,7 +14,7 @@ pub mod install;
 
 use std::io::Read;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use semver::Version;
 
@@ -22,8 +22,6 @@ use crate::prefs::Prefs;
 use github::Release;
 use install::Install;
 
-/// Automatic checks run at most this often.
-const CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 /// Largest download accepted (the zips are about 8 and 20 MB).
 const MAX_DOWNLOAD: u64 = 200 * 1024 * 1024;
 
@@ -100,17 +98,9 @@ impl Updater {
         self.lock().prefs.check_for_updates
     }
 
-    /// The automatic check at start: release builds only, when enabled and
-    /// the last check is more than a day old.
+    /// The automatic check at start: release builds only, when enabled.
     pub fn start(&self) {
-        let due = {
-            let s = self.lock();
-            let now = now_secs();
-            s.prefs.check_for_updates
-                && s.prefs
-                    .last_update_check
-                    .is_none_or(|t| now.saturating_sub(t) >= CHECK_INTERVAL.as_secs())
-        };
+        let due = self.lock().prefs.check_for_updates;
         if due && !cfg!(debug_assertions) {
             self.spawn_check(true);
         }
@@ -151,8 +141,6 @@ impl Updater {
                 Err(_) if automatic => Status::Idle,
                 Err(e) => Status::Failed(e),
             };
-            s.prefs.last_update_check = Some(now_secs());
-            s.prefs.save();
             drop(s);
             notify();
         });
@@ -210,12 +198,6 @@ impl Updater {
         s.prefs.check_for_updates = on;
         s.prefs.save();
     }
-}
-
-fn now_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
 }
 
 fn agent() -> ureq::Agent {
