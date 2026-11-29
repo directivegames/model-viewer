@@ -17,7 +17,7 @@ egui-wgpu = { version = "0.37", default-features = false, features = ["winit"] }
 egui-winit = { version = "0.37", default-features = false }
 glam = "0.34"
 image = { version = "0.25", default-features = false, features = ["png"] }
-mv-core = { version = "0.1.0", path = "../mv-core" }
+mv-core = { version = "0.2.0", path = "../mv-core" }
 pollster = "1.0.3"
 rfd = { version = "0.18.0", default-features = false }
 # Updates from GitHub releases: HTTPS with the system's certificate store,
@@ -35,7 +35,7 @@ winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 muda = { version = "0.22", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
-shell = { package = "mv-shell-win", version = "0.1.0", path = "../mv-shell-win" }
+shell = { package = "mv-shell-win", version = "0.2.0", path = "../mv-shell-win" }
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Console", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

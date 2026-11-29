@@ -13,4 +13,4 @@ gltf = { version = "1.4.1", default-features = false, features = ["utils", "name
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
 draco-core = { version = "2.5.1", default-features = false, features = ["decoder", "edgebreaker_valence_decode", "legacy_bitstream_decode"] }
 meshopt = "0.7.0"
-mv-basisu = { version = "0.1.0", path = "../mv-basisu" }
+mv-basisu = { version = "0.2.0", path = "../mv-basisu" }
