@@ -15,6 +15,7 @@ use crate::command::Command;
 use crate::gpu::{self, Gpu};
 use crate::integration;
 use crate::prepare::{self, Prepared};
+use crate::renderer::Settings;
 use crate::ui::UiAction;
 use crate::viewer::Viewer;
 
@@ -105,7 +106,15 @@ struct State {
     modifiers: ModifiersState,
     /// The window is fully hidden (macOS); drawing pauses until it shows.
     occluded: bool,
+    /// The view settings as last saved, and since when they have differed
+    /// (with the value then); see [`State::save_view`].
+    saved_view: Settings,
+    view_pending: Option<(Instant, Settings)>,
 }
+
+/// How long the view settings must stay unchanged before they are saved, so
+/// dragging the background colour does not write the file every frame.
+const SAVE_VIEW_AFTER: Duration = Duration::from_millis(500);
 
 impl ApplicationHandler<UserEvent> for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
@@ -133,6 +142,12 @@ impl ApplicationHandler<UserEvent> for App {
                 self.fatal = Some(e);
                 event_loop.exit();
             }
+        }
+    }
+
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        if let Some(state) = &mut self.state {
+            state.save_view(Duration::ZERO);
         }
     }
 
@@ -396,6 +411,10 @@ impl App {
         let Ok(target) = &self.updater.target else {
             return;
         };
+        // Before the new copy starts and reads them.
+        if let Some(state) = &mut self.state {
+            state.save_view(Duration::ZERO);
+        }
         match crate::update::install::relaunch(target, self.current.as_deref()) {
             Ok(()) => event_loop.exit(),
             Err(e) => {
@@ -494,13 +513,14 @@ impl State {
             .copied()
             .find(|f| f.is_srgb())
             .unwrap_or(caps.formats[0]);
+        let settings = crate::prefs::load_view();
         let size = window.inner_size();
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,
             width: size.width.max(1),
             height: size.height.max(1),
-            present_mode: present_mode(true),
+            present_mode: present_mode(settings.vsync),
             desired_maximum_frame_latency: 2,
             alpha_mode: caps.alpha_modes[0],
             view_formats: vec![],
@@ -510,6 +530,7 @@ impl State {
 
         let mut viewer = Viewer::new(&gpu.device, &gpu.queue, format);
         viewer.measure_fps = true;
+        viewer.settings = settings;
         viewer.integration = integration::summary();
         let egui_state = egui_winit::State::new(
             viewer.egui_ctx.clone(),
@@ -532,6 +553,8 @@ impl State {
             last_click: None,
             modifiers: ModifiersState::empty(),
             occluded: false,
+            saved_view: settings,
+            view_pending: None,
         })
     }
 
@@ -585,8 +608,30 @@ impl State {
             self.config.present_mode = mode;
             self.surface.configure(&self.gpu.device, &self.config);
         }
+        self.save_view(SAVE_VIEW_AFTER);
         self.request_next_frame();
         out.actions
+    }
+
+    /// Saves the view settings once they have stayed the same for `wait`
+    /// since they last changed (`Duration::ZERO`: now, if they changed).
+    fn save_view(&mut self, wait: Duration) {
+        let s = self.viewer.settings;
+        if s == self.saved_view {
+            self.view_pending = None;
+            return;
+        }
+        let since = match self.view_pending {
+            Some((t, pending)) if pending == s => t,
+            _ => Instant::now(),
+        };
+        if since.elapsed() >= wait {
+            crate::prefs::save_view(&s);
+            self.saved_view = s;
+            self.view_pending = None;
+        } else {
+            self.view_pending = Some((since, s));
+        }
     }
 
     /// Draws continuously (paced by vsync when it is on), except while the window is

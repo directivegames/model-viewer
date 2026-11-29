@@ -34,8 +34,9 @@ pub struct FrameStats {
     pub vertices: u64,
 }
 
-/// User-visible render settings.
-#[derive(Debug, Clone, Copy)]
+/// User-visible render settings. The window saves them between runs
+/// (`prefs::save_view`); screenshot mode uses the defaults and its flags.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Settings {
     pub shading: Shading,
     pub lighting: bool,

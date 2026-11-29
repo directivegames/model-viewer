@@ -76,6 +76,8 @@ Release notes, About). The file name is in the window title, and the
 The **view bar** (top left of the 3D view) shows Lighting, Wireframe, Grid,
 Gizmo, Stats and Vsync with their hotkeys; a lit entry is on, and clicking one
 toggles it like its key. The swatch at its end sets the background colour.
+These toggles, the background colour and the shading mode are remembered
+between runs (in `settings.json`, see [Updates](#updates)).
 
 The **stats overlay** (under the view bar, on by default) shows the frame rate and frame
 time, and the triangles, vertices and draw calls of the last frame. The viewer
@@ -136,7 +138,9 @@ loading; it is reported as a warning. The list lives in
 ### Screenshot mode
 
 Renders one frame (scene and UI) to a PNG without opening a window. Useful
-for checking rendering changes and for documentation.
+for checking rendering changes and for documentation. It starts from the
+default view settings, not the saved ones, so its output does not depend on
+how the window was last left.
 
 ```sh
 ModelViewer --screenshot out.png [--size 1280x800] [--no-ui] \
