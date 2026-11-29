@@ -50,6 +50,7 @@ the window.
 | `1` / `2` / `3` | Shaded / base colour / normals |
 | `L`, `S`, `W`, `G` | Toggle lighting, shadows, wireframe, grid |
 | `A`, `V` | Toggle the axis gizmo, vsync |
+| `B` | Toggle the skeleton of skinned models |
 | Space | Play / pause the animation |
 | Left, Right | Step the paused animation one frame back / forward |
 | Ctrl+C (Cmd+C on macOS) | Copy an image of the 3D view to the clipboard |
@@ -61,8 +62,11 @@ The window has:
   its overlays, at its size in pixels, as an image on the clipboard) and
   **Help** (Check for updates, Release notes, About);
 - the **view bar** at the top left of the 3D view: Lighting, Shadows,
-  Wireframe, Grid, Gizmo and Vsync with their hotkeys (a lit entry is on;
-  clicking one toggles it), and a swatch for the background colour;
+  Wireframe, Grid, Gizmo, Bones and Vsync with their hotkeys (a lit entry is
+  on; clicking one toggles it), and a swatch for the background colour;
+- the **skeleton** (Bones, `B`), for models with a skin: each joint as a
+  dot (roots larger) and each bone as a tapered shape from the joint it
+  hangs from, posed with the animation and drawn over the model;
 - the **stats overlay** under it: frame rate and frame time, and the
   triangles, vertices and draw calls of the last frame;
 - the **axis gizmo** at the bottom right: world X (red), Y (green, up) and Z
@@ -260,8 +264,8 @@ settings, not the saved ones.
 
 ```sh
 ModelViewer --screenshot out.png [--size 1280x800] [--no-ui] \
-    [--shading shaded|base|normals] [--wireframe] [--yaw 35] [--pitch 20] \
-    [--animation <n|none>] [--time <s>] model.glb
+    [--shading shaded|base|normals] [--wireframe] [--skeleton] \
+    [--yaw 35] [--pitch 20] [--animation <n|none>] [--time <s>] model.glb
 ```
 
 ### Thumbnail CLI

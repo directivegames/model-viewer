@@ -4,6 +4,7 @@
 
 mod gizmo;
 mod panel;
+pub mod skeleton;
 pub mod style;
 mod timeline;
 mod updates;
@@ -175,7 +176,14 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
     // The view bar at the top left, the stats box under it.
     let mut corner = view_rect.min + egui::vec2(12.0, 12.0);
     if model.is_some() {
-        let bar = viewbar::show(ui.ctx(), corner, settings, wireframe_supported);
+        let has_skeleton = model.is_some_and(|m| m.info.skins > 0);
+        let bar = viewbar::show(
+            ui.ctx(),
+            corner,
+            settings,
+            wireframe_supported,
+            has_skeleton,
+        );
         corner.y = bar.bottom() + 8.0;
     }
     if let Some(stats) = stats {

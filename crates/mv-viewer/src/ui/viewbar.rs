@@ -1,6 +1,6 @@
 //! The view settings bar at the top left of the 3D view: lighting, shadows,
-//! wireframe, grid, axis gizmo and vsync, each with its hotkey, and the
-//! background colour.
+//! wireframe, grid, axis gizmo, skeleton and vsync, each with its hotkey,
+//! and the background colour.
 
 use egui::{CornerRadius, Pos2, Rect};
 
@@ -14,6 +14,7 @@ pub fn show(
     corner: Pos2,
     s: &mut Settings,
     wireframe_supported: bool,
+    has_skeleton: bool,
 ) -> Rect {
     egui::Area::new(egui::Id::unique("view_bar"))
         .fade_in(false)
@@ -44,6 +45,12 @@ pub fn show(
                         .on_disabled_hover_text("This GPU does not support line rendering");
                         key_toggle(ui, "Grid", "G", &mut s.grid);
                         key_toggle(ui, "Gizmo", "A", &mut s.gizmo).on_hover_text("Axis gizmo");
+                        ui.add_enabled_ui(has_skeleton, |ui| {
+                            key_toggle(ui, "Bones", "B", &mut s.skeleton)
+                                .on_hover_text("Skeleton: joints and bones, over the model")
+                        })
+                        .response
+                        .on_disabled_hover_text("This model has no skeleton (no skin)");
                         key_toggle(ui, "Vsync", "V", &mut s.vsync)
                             .on_hover_text("Limit the frame rate to the display's refresh rate");
                         ui.add_space(4.0);

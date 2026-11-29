@@ -137,6 +137,7 @@ fn view_from_json(v: &Value) -> Settings {
         wireframe: flag("wireframe", d.wireframe),
         grid: flag("grid", d.grid),
         gizmo: flag("gizmo", d.gizmo),
+        skeleton: flag("skeleton", d.skeleton),
         vsync: flag("vsync", d.vsync),
         background,
     }
@@ -158,6 +159,7 @@ fn view_to_json(s: &Settings) -> Value {
         "wireframe": s.wireframe,
         "grid": s.grid,
         "gizmo": s.gizmo,
+        "skeleton": s.skeleton,
         "vsync": s.vsync,
         "background": s.background.map(short),
     })
@@ -241,6 +243,7 @@ mod tests {
             wireframe: true,
             grid: false,
             gizmo: false,
+            skeleton: true,
             vsync: false,
             background: [0.25, 0.5, 0.05],
         };

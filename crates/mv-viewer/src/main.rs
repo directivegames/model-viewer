@@ -24,6 +24,7 @@ mod prefs;
 mod prepare;
 mod renderer;
 mod screenshot;
+mod skeleton;
 mod stats;
 mod ui;
 mod update;
@@ -55,6 +56,7 @@ Screenshot options:
   --no-ui               Leave out the toolbar and panel
   --shading <mode>      shaded, base or normals
   --wireframe           Draw the wireframe overlay
+  --skeleton            Draw the skeleton (joints and bones) of skinned models
   --yaw <deg>           Camera angle around the model
   --pitch <deg>         Camera angle above the horizon
   --animation <n|none>  Pose of animation n (from 0), or the rest pose
@@ -205,6 +207,7 @@ fn parse_args() -> Result<Command, String> {
             }
             "--no-ui" => opts.ui = false,
             "--wireframe" => opts.wireframe = true,
+            "--skeleton" => opts.skeleton = true,
             "--shading" => {
                 opts.shading = match value(&flag)?.as_str() {
                     "shaded" => Shading::Shaded,

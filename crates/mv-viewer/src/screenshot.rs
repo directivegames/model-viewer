@@ -14,6 +14,7 @@ pub struct ShotOptions {
     pub ui: bool,
     pub shading: Shading,
     pub wireframe: bool,
+    pub skeleton: bool,
     /// Camera angles in degrees; `None` keeps the home view.
     pub yaw: Option<f32>,
     pub pitch: Option<f32>,
@@ -32,6 +33,7 @@ impl Default for ShotOptions {
             ui: true,
             shading: Shading::Shaded,
             wireframe: false,
+            skeleton: false,
             yaw: None,
             pitch: None,
             animation: None,
@@ -67,6 +69,7 @@ pub fn run(model: &Path, out: &Path, opts: &ShotOptions) -> Result<(), String> {
     viewer.ui_visible = opts.ui;
     viewer.settings.shading = opts.shading;
     viewer.settings.wireframe = opts.wireframe;
+    viewer.settings.skeleton = opts.skeleton;
 
     let input = || egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(

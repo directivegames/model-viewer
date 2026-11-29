@@ -51,6 +51,8 @@ pub struct Settings {
     pub grid: bool,
     /// Show the axis gizmo (drawn by the UI, not the renderer).
     pub gizmo: bool,
+    /// Show the skeleton of skinned models (drawn by the UI over the view).
+    pub skeleton: bool,
     /// Wait for the display's refresh when presenting (the window only;
     /// the renderer itself ignores it).
     pub vsync: bool,
@@ -67,6 +69,7 @@ impl Default for Settings {
             wireframe: false,
             grid: true,
             gizmo: true,
+            skeleton: false,
             vsync: true,
             background: [0.045, 0.05, 0.06],
         }

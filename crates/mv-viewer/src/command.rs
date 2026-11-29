@@ -17,6 +17,8 @@ pub enum Command {
     Wireframe,
     Grid,
     Gizmo,
+    /// The skeleton overlay of skinned models (B).
+    Skeleton,
     Vsync,
     /// Step a paused animation back / forward one frame (Left / Right).
     PrevFrame,
@@ -25,7 +27,7 @@ pub enum Command {
     ReleaseNotes,
 }
 
-pub const ALL: [Command; 18] = [
+pub const ALL: [Command; 19] = [
     Command::Open,
     Command::Quit,
     Command::CopyView,
@@ -39,6 +41,7 @@ pub const ALL: [Command; 18] = [
     Command::Wireframe,
     Command::Grid,
     Command::Gizmo,
+    Command::Skeleton,
     Command::Vsync,
     Command::PrevFrame,
     Command::NextFrame,
@@ -63,6 +66,7 @@ impl Command {
             Command::Wireframe => "wireframe",
             Command::Grid => "grid",
             Command::Gizmo => "gizmo",
+            Command::Skeleton => "skeleton",
             Command::Vsync => "vsync",
             Command::PrevFrame => "previous-frame",
             Command::NextFrame => "next-frame",
@@ -86,6 +90,7 @@ impl Command {
             "l" => Command::Lighting,
             "s" => Command::Shadows,
             "a" => Command::Gizmo,
+            "b" => Command::Skeleton,
             "v" => Command::Vsync,
             "1" => Command::Shading(Shading::Shaded),
             "2" => Command::Shading(Shading::BaseColor),

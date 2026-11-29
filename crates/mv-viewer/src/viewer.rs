@@ -8,6 +8,7 @@ use std::time::Instant;
 use mv_core::anim::Pose;
 
 use crate::renderer::{FrameStats, GpuScene, Renderer, Settings};
+use crate::skeleton::Skeleton;
 use crate::stats::FrameTimer;
 use crate::ui::{self, Clip, GizmoView, Integration, ModelSummary, StatsView, UiAction, UiModel};
 
@@ -57,6 +58,10 @@ pub struct Viewer {
     /// The loaded model's CPU data (without images), for animation.
     pub model: Option<mv_core::Scene>,
     pub anim: AnimState,
+    /// The model's skeleton, if it has skins, and its joints' world
+    /// positions in the current pose (for the overlay).
+    skeleton: Option<Skeleton>,
+    joint_positions: Vec<glam::Vec3>,
     last_frame: Option<Instant>,
     pub scene: Option<GpuScene>,
     pub summary: Option<ModelSummary>,
@@ -104,6 +109,8 @@ impl Viewer {
             renderer: Renderer::new(device, queue, format),
             model: None,
             anim: AnimState::default(),
+            skeleton: None,
+            joint_positions: Vec::new(),
             last_frame: None,
             scene: None,
             summary: None,
@@ -183,6 +190,8 @@ impl Viewer {
         };
         let mut model = prepared.scene;
         model.images = Vec::new();
+        self.skeleton = Skeleton::new(&model);
+        self.joint_positions.clear();
         self.model = Some(model);
         self.loading = None;
         self.error = None;
@@ -218,6 +227,9 @@ impl Viewer {
                 None => Pose::rest(model),
             };
             gpu.update(queue, model, &pose);
+            if let Some(s) = &self.skeleton {
+                self.joint_positions = s.positions(&pose);
+            }
         }
     }
 
@@ -380,9 +392,24 @@ impl Viewer {
             up,
             back: self.camera.back_dir(),
         };
+        // The skeleton overlay, drawn in both modes (also --no-ui shots).
+        let skeleton = self
+            .skeleton
+            .as_ref()
+            .filter(|_| self.settings.skeleton && self.scene.is_some())
+            .map(|s| (&s.parents, &self.joint_positions));
+        let camera = self.camera;
+        let draw_skeleton = |ui: &egui::Ui, rect: egui::Rect| {
+            if let Some((parents, positions)) = skeleton {
+                let aspect = rect.width().max(1.0) / rect.height().max(1.0);
+                let view_proj = camera.proj(aspect) * camera.view();
+                ui::skeleton::show(ui.ctx(), rect, view_proj, positions, parents);
+            }
+        };
         let mut full = ctx.run_ui(raw_input, |ui| {
             if !ui_visible {
                 central = ui.available_rect_before_wrap();
+                draw_skeleton(ui, central);
                 return;
             }
             actions = ui::draw(
@@ -404,6 +431,7 @@ impl Viewer {
                 },
             );
             central = ui.available_rect_before_wrap();
+            draw_skeleton(ui, central);
         });
         let ppp = full.pixels_per_point;
         let old_aspect = self.aspect();
