@@ -45,6 +45,13 @@ Design and roadmap: `docs/PLAN.md`. Build and usage: `README.md`.
   `CXX_aarch64_apple_darwin`, `AR_aarch64_apple_darwin` at it, set `SDKROOT`
   to any directory, then
   `cargo clippy --workspace --all-targets --target aarch64-apple-darwin`.
+- Release zips: `cargo xtask dist` (see `docs/packaging.md`). It builds into
+  `target/dist/build/`, not `target/release/`. It regenerates
+  `THIRD-PARTY-NOTICES.txt` from `Cargo.lock`; after adding a dependency,
+  check that its licence appears (`cargo xtask notices`). User-facing
+  instructions in the zip are `platform/windows/README.txt` and
+  `platform/macos/README.txt`; keep them in step with the UI and controls.
+  The project has no licence yet; do not pick one without the user.
 - Keep the dependency list small; every new crate is compiled into shipped
   binaries. Prefer `default-features = false` and enable only what is used.
 - Test models in `tests/models/` keep their upstream licence files. Add new

@@ -1,0 +1,48 @@
+Model Viewer @VERSION@ for Windows
+
+A viewer for glTF 2.0 models (.glb, .gltf) with thumbnails in Explorer.
+Needs Windows 10 or 11 (64-bit) and a graphics card with Direct3D 12 or
+Vulkan. Nothing to install.
+
+Getting started
+---------------
+1. Move this folder to where it will stay, for example
+   C:\Users\<you>\Apps\ModelViewer. Windows remembers where the program is,
+   so moving it later breaks double-click and thumbnails until you repeat
+   step 3.
+2. Start ModelViewer.exe. Open a model with Open... (Ctrl+O), by dropping a
+   file on the window, or with: ModelViewer.exe model.glb
+3. Optional, in the Details panel under Explorer:
+   - "Register": double-click opens .glb and .gltf files here, for your
+     account. If another program was already chosen for these files, pick
+     Model Viewer once in Default apps (the "Default apps..." button).
+   - "Turn on thumbnails...": shows model thumbnails in Explorer, for all
+     users. Windows asks for administrator rights.
+   ModelViewerShell.dll draws the thumbnails; keep it next to the exe.
+
+Controls
+--------
+  Left drag                      orbit
+  Right/middle drag, Shift+drag  pan
+  Wheel                          zoom towards the cursor
+  Double-click, F                frame the model
+  R, Home                        reset the view
+  1 / 2 / 3                      shaded / base colour / normals
+  W, G, L                        wireframe, grid, lighting
+  S                              stats overlay
+  Space                          play / pause the animation
+
+Removing it
+-----------
+In the Details panel under Explorer, "Turn off thumbnails..." (if you
+turned them on) and "Unregister", then delete the folder. From a terminal:
+  ModelViewer.exe --unregister --all-users   (as administrator)
+  ModelViewer.exe --unregister
+
+"Windows protected your PC"
+---------------------------
+Builds that are not code-signed show this SmartScreen warning the first
+time. Choose "More info", then "Run anyway", if you trust where the zip
+came from.
+
+Third-party software and its licences: THIRD-PARTY-NOTICES.txt.

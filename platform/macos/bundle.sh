@@ -89,10 +89,17 @@ cp "$root/assets/icon/ModelViewer.icns" "$app/Contents/Resources/ModelViewer.icn
 printf 'APPL????' > "$app/Contents/PkgInfo"
 
 echo "== Sign ($SIGN_IDENTITY)"
+# Ad hoc: no timestamp. A real identity (Developer ID, for notarization)
+# also gets the hardened runtime and a secure timestamp.
+if [[ $SIGN_IDENTITY == - ]]; then
+    sign_opts=(--timestamp=none)
+else
+    sign_opts=(--timestamp --options runtime)
+fi
 # Inside out: the extension (sandboxed, as extensions must be), then the app.
-codesign --force --sign "$SIGN_IDENTITY" --timestamp=none \
+codesign --force --sign "$SIGN_IDENTITY" "${sign_opts[@]}" \
     --entitlements "$here/quicklook/ModelViewerThumbnail.entitlements" "$appex"
-codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$app"
+codesign --force --sign "$SIGN_IDENTITY" "${sign_opts[@]}" "$app"
 codesign --verify --strict --deep "$app"
 
 rm -rf "$work"

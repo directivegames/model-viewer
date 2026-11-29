@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/mv-core", "crates/mv-thumb", "crates/mv-cli", "crates/mv-viewer", "crates/mv-shell-win", "crates/mv-basisu", "crates/mv-quicklook"]
+members = ["crates/mv-core", "crates/mv-thumb", "crates/mv-cli", "crates/mv-viewer", "crates/mv-shell-win", "crates/mv-basisu", "crates/mv-quicklook", "xtask"]
+# `cargo build` without -p builds the shipped crates, not the packaging tool.
+default-members = ["crates/mv-core", "crates/mv-thumb", "crates/mv-cli", "crates/mv-viewer", "crates/mv-shell-win", "crates/mv-basisu", "crates/mv-quicklook"]
 
 [workspace.package]
 version = "0.1.0"

@@ -15,7 +15,7 @@ for the design and roadmap.
 | 3. Viewer | done on Windows; type-checks for macOS but not yet run there |
 | 4. Explorer integration | file association done; thumbnail DLL done and tested through the Windows shell, not yet seen in Explorer (needs the administrator step) |
 | 5. macOS | written, not yet built or run on a Mac: `.app` bundle, Finder open events, Quick Look thumbnails; see [docs/macos.md](docs/macos.md) |
-| 6. Packaging | not started |
+| 6. Packaging | `cargo xtask dist`: release zip with README and third-party notices; Windows zip built and checked; macOS path and signing untested; see [docs/packaging.md](docs/packaging.md) |
 
 ## Build
 
@@ -36,6 +36,10 @@ window (command-line modes print to the terminal that started them).
 
 On macOS, `platform/macos/bundle.sh` builds `target/macos/ModelViewer.app`
 with the Quick Look thumbnail extension; see [docs/macos.md](docs/macos.md).
+
+To make a release zip (binaries, user README, third-party notices; optional
+signing and notarization), run `cargo xtask dist`; see
+[docs/packaging.md](docs/packaging.md).
 
 ## Viewer
 
@@ -185,6 +189,7 @@ Options:
 | `mv-viewer` | `ModelViewer` app: winit window, wgpu renderer, egui overlay, orbit camera, screenshot mode, `--register`. |
 | `mv-basisu` | KTX2 / Basis Universal decoding: the official transcoder (vendored C++, see `crates/mv-basisu/vendor/NOTICE.md`) behind a small C shim. |
 | `mv-shell-win` | `ModelViewerShell.dll`: Explorer thumbnail handler (COM `IThumbnailProvider`), plus the registry code the viewer uses for `--register`. |
+| `xtask` | Packaging commands (`cargo xtask dist`, `cargo xtask notices`); not shipped. |
 | `mv-quicklook` | `libmv_quicklook.a`: C interface to the thumbnail renderer for the macOS Quick Look extension (`platform/macos/quicklook/`). |
 
 ## Test models

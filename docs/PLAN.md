@@ -43,7 +43,7 @@ crates/mv-cli/        mv-thumb CLI: model → PNG, for testing and scripts
 crates/mv-viewer/     viewer app: window, renderer, UI, screenshot mode
 crates/mv-shell-win/  Explorer thumbnail DLL + registration (phase 4)
 platform/macos/       Info.plist, Quick Look extension (Swift), bundle.sh (phase 5)
-xtask/                packaging commands (phase 6)
+xtask/                packaging: cargo xtask dist | notices (phase 6)
 tests/models/         Khronos sample models with their licences
 ```
 
@@ -72,7 +72,9 @@ tests/models/         Khronos sample models with their licences
    the thumbnail handler, then notifies Explorer.
 5. **macOS** — Metal build, `.app` bundle with `.glb`/`.gltf` document types,
    Finder open-file event, Quick Look thumbnail extension, ad-hoc signing.
-6. **Packaging** — Windows zip (exe + dll), macOS `.app` zip; signing notes.
+6. **Packaging** — `cargo xtask dist`: Windows zip (exe + dll), macOS `.app`
+   zip, each with a user README and generated third-party notices; optional
+   Authenticode signing and macOS notarization; notes in `docs/packaging.md`.
 
 Later: AVIF textures; image-based lighting; clearcoat and sheen; more formats
 (OBJ, …); in-app gallery.

@@ -410,14 +410,22 @@ fn controls_section(ui: &mut egui::Ui) {
             for (k, v) in [
                 ("Left drag", "Orbit"),
                 ("Right / middle drag", "Pan"),
-                ("Wheel", "Zoom to cursor"),
+                ("Shift / Alt + drag", "Pan"),
+                ("Wheel, pinch", "Zoom to cursor"),
                 ("Double-click, F", "Frame model"),
                 ("R", "Reset view"),
                 ("1 / 2 / 3", "Shaded / base colour / normals"),
                 ("W, G, L", "Wireframe, grid, lighting"),
                 ("S", "Stats overlay"),
                 ("Space", "Play / pause animation"),
-                ("Ctrl+O", "Open file"),
+                (
+                    if cfg!(target_os = "macos") {
+                        "Cmd+O"
+                    } else {
+                        "Ctrl+O"
+                    },
+                    "Open file",
+                ),
             ] {
                 ui.label(k);
                 ui.label(v);
