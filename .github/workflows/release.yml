@@ -4,6 +4,7 @@
 #   git tag v0.1.0 && git push origin v0.1.0   -> build + release v0.1.0
 #   Actions > Release > Run workflow           -> build only (zips as
 #                                                 workflow artifacts)
+#   pull request touching packaging (paths below) -> build only
 #
 # The tag must match `version` in Cargo.toml ([workspace.package]). A tag
 # with a hyphen (v0.2.0-beta.1) makes a pre-release. Builds are not
@@ -19,13 +20,32 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+  # Build and smoke-test (no release) pull requests that change packaging
+  # or platform integration.
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .github/scripts/**
+      - platform/**
+      - xtask/**
+      - assets/icon/**
+      - crates/mv-quicklook/**
+      - crates/mv-shell-win/**
+      - crates/mv-viewer/build.rs
+      - crates/mv-viewer/src/macos.rs
+      - crates/mv-viewer/src/main.rs
+      - crates/mv-viewer/src/app.rs
+      - crates/mv-basisu/**
+      - Cargo.toml
+      - Cargo.lock
 
 permissions:
   contents: read
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: false
+  # Cancel superseded pull request runs, never a release.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always

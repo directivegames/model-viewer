@@ -90,6 +90,11 @@ git push origin v0.2.0
   `SHA256SUMS.txt`, short download notes and GitHub's generated change
   list. A tag with a hyphen (`v0.2.0-beta.1`) makes a pre-release.
 
+Pull requests that change packaging or platform code (the `paths` list in
+the workflow) run the two build jobs and their smoke tests too, without a
+release. Formatting, clippy and the tests run for every pull request in
+`.github/workflows/ci.yml`.
+
 The tag must match `version` in `Cargo.toml`, or the build fails. Running the
 workflow by hand (Actions → Release → Run workflow) builds the zips as
 workflow artifacts without making a release, for checking a build. The

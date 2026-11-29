@@ -5,7 +5,11 @@ Design and roadmap: `docs/PLAN.md`. Build and usage: `README.md`.
 
 - Default branch: `main`.
 - Run `cargo fmt --all`, `cargo clippy --workspace --all-targets` and
-  `cargo test --workspace` before committing.
+  `cargo test --workspace` before committing. CI (`.github/workflows/ci.yml`)
+  runs the same on Windows and macOS for every pull request and push to
+  main, with clippy warnings as errors; pull requests that touch packaging
+  or platform code also run the release build and smoke tests
+  (`release.yml`, no release).
 - `mv-core` and `mv-thumb` must stay platform-independent: no windowing, GPU or
   OS APIs. Platform code goes in `mv-viewer`, `mv-shell-win` and
   `platform/macos/`.
