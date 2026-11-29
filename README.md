@@ -66,6 +66,7 @@ load shows its error in the window.
 | `V` | Toggle vsync |
 | Click an axis end on the gizmo | Look along that axis (front, top, …) |
 | Space | Play / pause the animation |
+| Left, Right | Step the paused animation one frame back / forward |
 | Ctrl+O (Cmd+O on macOS) | Open a file |
 
 The **menu bar** (under the title bar on Windows, at the top of the screen
@@ -111,7 +112,9 @@ animations with linear, step and cubic-spline keys; skinning on the GPU (linear
 blend, four joints per vertex); morph targets blended on the CPU. The first
 animation plays when a model opens; the **timeline** at the bottom of the 3D
 view plays and pauses (Space), picks another clip or the rest pose, scrubs
-and sets the speed. Thumbnails
+and sets the speed. It shows the time and the current and last frame, at
+60 fps (glTF has no frame rate of its own); while paused, Left and Right
+step one frame, wrapping at the ends. Thumbnails
 show skinned and morphed models in their rest pose. A file with animations but
 no meshes (a clip for another model) is reported as such.
 

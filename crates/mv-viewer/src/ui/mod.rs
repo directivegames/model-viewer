@@ -26,8 +26,39 @@ pub struct ModelSummary {
     pub size: glam::Vec3,
     pub warnings: Vec<String>,
     pub load_ms: f64,
-    /// Animation names and durations in seconds.
-    pub animations: Vec<(String, f32)>,
+    pub animations: Vec<Clip>,
+}
+
+/// One animation, as the timeline shows it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Clip {
+    pub name: String,
+    /// Seconds.
+    pub duration: f32,
+}
+
+impl Clip {
+    /// Frames per second for the frame counter and frame stepping. glTF
+    /// stores keyframe times in seconds and has no frame rate of its own.
+    pub const FPS: f32 = 60.0;
+
+    /// The last frame; frames run from 0 to this.
+    pub fn frames(&self) -> u32 {
+        (self.duration.max(0.0) * Self::FPS).round() as u32
+    }
+
+    /// The frame nearest to `time`.
+    pub fn frame_at(&self, time: f32) -> u32 {
+        ((time.max(0.0) * Self::FPS).round() as u32).min(self.frames())
+    }
+
+    /// The time `delta` frames from the frame nearest to `time`, wrapping
+    /// from the last frame to the first and back.
+    pub fn step(&self, time: f32, delta: i32) -> f32 {
+        let count = i64::from(self.frames()) + 1;
+        let frame = (i64::from(self.frame_at(time)) + i64::from(delta)).rem_euclid(count);
+        (frame as f32 / Self::FPS).min(self.duration.max(0.0))
+    }
 }
 
 pub struct UiModel<'a> {
@@ -275,5 +306,38 @@ mod tests {
         assert_eq!(thousands(999), "999");
         assert_eq!(thousands(1000), "1,000");
         assert_eq!(thousands(1234567), "1,234,567");
+    }
+
+    #[test]
+    fn clip_frames() {
+        let clip = Clip {
+            name: String::new(),
+            duration: 2.0,
+        };
+        assert_eq!(clip.frames(), 120);
+        assert_eq!(clip.frame_at(0.0), 0);
+        assert_eq!(clip.frame_at(1.0), 60);
+        assert_eq!(clip.frame_at(5.0), 120);
+        // Stepping lands exactly on frames and wraps at both ends.
+        assert_eq!(clip.frame_at(clip.step(1.0, 1)), 61);
+        assert_eq!(clip.frame_at(clip.step(1.004, -1)), 59);
+        assert_eq!(clip.step(0.0, -1), 2.0);
+        assert_eq!(clip.step(2.0, 1), 0.0);
+        // A duration just short of the last frame still reaches it and
+        // wraps from it.
+        let short = Clip {
+            duration: 1.995,
+            ..clip.clone()
+        };
+        assert_eq!(short.frames(), 120);
+        let last = short.step(0.0, -1);
+        assert_eq!(short.frame_at(last), 120);
+        assert_eq!(short.step(last, 1), 0.0);
+        // A clip with no length stays on frame 0.
+        let empty = Clip {
+            duration: 0.0,
+            ..clip
+        };
+        assert_eq!(empty.step(0.0, 1), 0.0);
     }
 }

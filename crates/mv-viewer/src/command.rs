@@ -16,11 +16,14 @@ pub enum Command {
     Gizmo,
     Stats,
     Vsync,
+    /// Step a paused animation back / forward one frame (Left / Right).
+    PrevFrame,
+    NextFrame,
     CheckForUpdates,
     ReleaseNotes,
 }
 
-pub const ALL: [Command; 15] = [
+pub const ALL: [Command; 17] = [
     Command::Open,
     Command::Quit,
     Command::Frame,
@@ -34,6 +37,8 @@ pub const ALL: [Command; 15] = [
     Command::Gizmo,
     Command::Stats,
     Command::Vsync,
+    Command::PrevFrame,
+    Command::NextFrame,
     Command::CheckForUpdates,
     Command::ReleaseNotes,
 ];
@@ -55,6 +60,8 @@ impl Command {
             Command::Gizmo => "gizmo",
             Command::Stats => "stats",
             Command::Vsync => "vsync",
+            Command::PrevFrame => "previous-frame",
+            Command::NextFrame => "next-frame",
             Command::CheckForUpdates => "check-for-updates",
             Command::ReleaseNotes => "release-notes",
         }

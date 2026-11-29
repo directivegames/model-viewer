@@ -9,7 +9,7 @@ use mv_core::anim::Pose;
 
 use crate::renderer::{FrameStats, GpuScene, Renderer, Settings};
 use crate::stats::FrameTimer;
-use crate::ui::{self, GizmoView, Integration, ModelSummary, StatsView, UiAction, UiModel};
+use crate::ui::{self, Clip, GizmoView, Integration, ModelSummary, StatsView, UiAction, UiModel};
 
 /// Animation playback.
 #[derive(Debug, Clone)]
@@ -142,10 +142,10 @@ impl Viewer {
                 .enumerate()
                 .map(|(i, a)| {
                     let name = a.name.clone().filter(|n| !n.is_empty());
-                    (
-                        name.unwrap_or_else(|| format!("Animation {}", i + 1)),
-                        a.duration,
-                    )
+                    Clip {
+                        name: name.unwrap_or_else(|| format!("Animation {}", i + 1)),
+                        duration: a.duration,
+                    }
                 })
                 .collect(),
         });
@@ -193,6 +193,21 @@ impl Viewer {
                 None => Pose::rest(model),
             };
             gpu.update(queue, model, &pose);
+        }
+    }
+
+    /// Moves a paused animation `delta` frames (wrapping at the ends).
+    pub fn step_frame(&mut self, delta: i32) {
+        let a = &mut self.anim;
+        let Some(clip) = a
+            .current
+            .and_then(|i| self.summary.as_ref()?.animations.get(i))
+        else {
+            return;
+        };
+        if !a.playing {
+            a.time = clip.step(a.time, delta);
+            a.dirty = true;
         }
     }
 

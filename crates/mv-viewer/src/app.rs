@@ -368,6 +368,21 @@ impl ApplicationHandler<UserEvent> for App {
                 state.viewer.camera.zoom(steps, ndc, aspect);
                 state.window.request_redraw();
             }
+            // Frame stepping repeats while the key is held.
+            WindowEvent::KeyboardInput { event, .. }
+                if event.state == ElementState::Pressed
+                    && !egui_keys
+                    && matches!(
+                        event.logical_key,
+                        Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowRight)
+                    ) =>
+            {
+                let command = match event.logical_key {
+                    Key::Named(NamedKey::ArrowLeft) => Command::PrevFrame,
+                    _ => Command::NextFrame,
+                };
+                self.run_command(command, event_loop);
+            }
             WindowEvent::KeyboardInput { event, .. }
                 if event.state == ElementState::Pressed && !egui_keys && !event.repeat =>
             {
@@ -431,6 +446,8 @@ impl App {
             Command::Gizmo => v.settings.gizmo ^= true,
             Command::Stats => v.settings.stats ^= true,
             Command::Vsync => v.settings.vsync ^= true,
+            Command::PrevFrame => v.step_frame(-1),
+            Command::NextFrame => v.step_frame(1),
             _ => {}
         }
         state.window.request_redraw();

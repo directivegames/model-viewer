@@ -274,6 +274,7 @@ fn controls_card(ui: &mut Ui) {
             (&["W", "G", "L"][..], "Wireframe, grid, lighting"),
             (&["A", "S", "V"][..], "Axis gizmo, stats, vsync"),
             (&["Space"][..], "Play / pause"),
+            (&["Left", "Right"][..], "Step a frame (paused)"),
             (&[open_key][..], "Open file"),
         ] {
             ui.horizontal(|ui| {

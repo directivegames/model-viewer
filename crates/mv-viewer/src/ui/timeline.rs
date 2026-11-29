@@ -3,7 +3,7 @@
 
 use egui::{Align2, CornerRadius, Rect, RichText};
 
-use super::{ModelSummary, style};
+use super::{Clip, ModelSummary, style};
 use crate::viewer::AnimState;
 
 /// Gap between the bar and the bottom of the view, in points.
@@ -41,10 +41,11 @@ pub fn show(
 
 fn bar(ui: &mut egui::Ui, model: &ModelSummary, a: &mut AnimState) {
     let label = |i: Option<usize>| match i {
-        Some(i) => model.animations[i].0.clone(),
+        Some(i) => model.animations[i].name.clone(),
         None => "Rest pose".to_string(),
     };
-    let duration = a.current.map_or(0.0, |i| model.animations[i].1.max(0.0));
+    let clip = a.current.map(|i| &model.animations[i]);
+    let duration = clip.map_or(0.0, |c| c.duration.max(0.0));
 
     // Play / pause.
     if ui
@@ -67,9 +68,23 @@ fn bar(ui: &mut egui::Ui, model: &ModelSummary, a: &mut AnimState) {
         .width(150.0)
         .truncate()
         .show_ui(ui, |ui| {
-            ui.selectable_value(&mut a.current, None, label(None));
-            for i in 0..model.animations.len() {
-                ui.selectable_value(&mut a.current, Some(i), label(Some(i)));
+            let options = std::iter::once(None).chain((0..model.animations.len()).map(Some));
+            let items: Vec<(Option<usize>, egui::Response)> = options
+                .map(|o| (o, ui.selectable_value(&mut a.current, o, label(o))))
+                .collect();
+            // Arrow keys move focus from the focused item. Focus the clip
+            // shown when the list opens, so they move from there and not
+            // from the top of the list.
+            let focused = ui.memory(|m| m.focused());
+            let in_list = items.iter().any(|(_, r)| Some(r.id) == focused);
+            if !in_list && let Some((_, r)) = items.iter().find(|(o, _)| *o == before) {
+                r.request_focus();
+                r.scroll_to_me(None);
+            }
+            // A mouse click closes the list by itself; Enter on the focused
+            // item only selects it.
+            if items.iter().any(|(_, r)| r.changed()) {
+                ui.close();
             }
         });
     if a.current != before {
@@ -78,11 +93,12 @@ fn bar(ui: &mut egui::Ui, model: &ModelSummary, a: &mut AnimState) {
         a.playing = a.current.is_some();
     }
 
-    // Scrubber, then time and speed on the right.
+    // Scrubber, then time, frame and speed on the right.
     let time_w = 96.0;
+    let frame_w = 76.0;
     let speed_w = 52.0;
-    let gaps = 2.0 * ui.spacing().item_spacing.x;
-    let slider_w = (ui.available_width() - time_w - speed_w - gaps).max(40.0);
+    let gaps = 3.0 * ui.spacing().item_spacing.x;
+    let slider_w = (ui.available_width() - time_w - frame_w - speed_w - gaps).max(40.0);
     ui.spacing_mut().slider_width = slider_w;
     let scrub = ui.add_enabled(
         a.current.is_some(),
@@ -99,6 +115,21 @@ fn bar(ui: &mut egui::Ui, model: &ModelSummary, a: &mut AnimState) {
                 .color(style::TEXT),
         ),
     );
+    // Fixed width so the bar does not shift as the digits change.
+    let frames = match clip {
+        Some(c) => format!("{:>4} / {:<4}", c.frame_at(a.time), c.frames()),
+        None => format!("{:^11}", "-"),
+    };
+    let frame_label = ui.add_sized(
+        [frame_w, 20.0],
+        egui::Label::new(RichText::new(frames).monospace().color(style::TEXT)),
+    );
+    if clip.is_some() {
+        frame_label.on_hover_text(format!(
+            "Frame / last frame at {} fps. Left / Right step a frame while paused.",
+            Clip::FPS
+        ));
+    }
     ui.add_sized(
         [speed_w, 22.0],
         egui::DragValue::new(&mut a.speed)

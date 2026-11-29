@@ -30,6 +30,7 @@ Controls
   A                              axis gizmo
   V                              vsync (limit to the display's refresh rate)
   Space                          play / pause the animation
+  Left, Right                    step the paused animation one frame
   Cmd+O                          open a file
 
 "ModelViewer.app cannot be opened"
