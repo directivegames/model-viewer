@@ -62,6 +62,8 @@ load shows its error in the window.
 | `1` / `2` / `3` | Shaded / base colour / normals |
 | `W`, `G`, `L` | Toggle wireframe, grid, lighting |
 | `S` | Toggle the stats overlay |
+| `A` | Toggle the axis gizmo |
+| Click an axis end on the gizmo | Look along that axis (front, top, …) |
 | Space | Play / pause the animation |
 | Ctrl+O | Open a file |
 
@@ -70,9 +72,16 @@ time, and the triangles, vertices and draw calls of the last frame. The viewer
 only draws when something changes, so the frame rate reads `idle` when
 nothing moves; it measures while you orbit or zoom.
 
-The **Details** panel shows triangle, vertex, mesh, node, material and texture
-counts, the model's size, load time, generator, glTF extensions and any
-loading warnings, plus the view settings (including the background colour).
+The **axis gizmo** (top right) shows the world X (red), Y (green, up) and Z
+(blue, front) axes as the camera sees them; clicking an axis end looks along
+it, from that side.
+
+The **Details** panel has cards for the view settings (shading, lighting,
+wireframe, grid, gizmo, stats, background colour); the model (triangle and
+vertex counts, meshes, nodes, materials, textures, size, load time,
+generator, its glTF extensions as chips coloured by how well they are
+supported, with a tooltip each, and loading warnings); Explorer or Finder
+integration; and the controls.
 On macOS its **Finder** section shows which app opens `.glb` and `.gltf`
 files and can make Model Viewer the default.
 
@@ -85,8 +94,9 @@ macOS.
 **Animation**: node (translation, rotation, scale) and morph target weight
 animations with linear, step and cubic-spline keys; skinning on the GPU (linear
 blend, four joints per vertex); morph targets blended on the CPU. The first
-animation plays when a model opens; the **Animation** section picks another
-clip or the rest pose, pauses (Space), scrubs and sets the speed. Thumbnails
+animation plays when a model opens; the **timeline** at the bottom of the 3D
+view plays and pauses (Space), picks another clip or the rest pose, scrubs
+and sets the speed. Thumbnails
 show skinned and morphed models in their rest pose. A file with animations but
 no meshes (a clip for another model) is reported as such.
 

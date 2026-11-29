@@ -38,6 +38,12 @@ Design and roadmap: `docs/PLAN.md`. Build and usage: `README.md`.
   `icon.png`, `icon-256.png`, `ModelViewer.ico` and `ModelViewer.icns` (macOS
   bundle) are committed. The exe embeds
   the `.ico` through `crates/mv-viewer/build.rs` (winresource, rc.exe).
+- UI code is in `crates/mv-viewer/src/ui/` (`style.rs` colours and spacing,
+  `widgets.rs` cards/switches/chips, `panel.rs`, `timeline.rs`, `gizmo.rs`).
+  egui's default fonts lack many symbols (→, ▶, ⏸, ⚠, ⌘ render as boxes):
+  draw icons with shapes or use plain text, and check new text in a
+  `--screenshot`. Overlay areas use `fade_in(false)` so screenshots match
+  the window.
 - The window only redraws on input, egui requests or loading; keep it that
   way (the stats overlay shows `idle` when nothing is drawn).
 - macOS (`platform/macos/`, `crates/mv-viewer/src/macos.rs`,
