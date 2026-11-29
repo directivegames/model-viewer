@@ -17,6 +17,8 @@ Getting started
 2. Start Model Viewer from the Start menu. Open a model with Open...
    (Ctrl+O), by dropping a file on the window, or with:
    ModelViewer.exe model.glb
+   To open a model from the web, use Open URL... (Ctrl+L) and paste a
+   link to a .glb, .gltf, .fbx or .usdz file.
 3. If another program was already chosen for these files, pick Model
    Viewer once in Default apps (the "Default apps..." button in the
    Details panel under Explorer). The same section turns thumbnails on or
@@ -45,6 +47,7 @@ Controls
   Space                          play / pause the animation
   Left, Right                    step the paused animation one frame
   Ctrl+C                         copy the 3D view to the clipboard (as an image)
+  Ctrl+L                         open a model from a link
 
 Removing it
 -----------

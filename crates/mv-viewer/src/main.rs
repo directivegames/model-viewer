@@ -1,7 +1,7 @@
 //! Model Viewer: a desktop viewer for glTF models.
 //!
 //! ```text
-//! ModelViewer [model.glb|.gltf|.fbx|.usd|.usda|.usdc|.usdz]
+//! ModelViewer [model.glb|.gltf|.fbx|.usd|.usda|.usdc|.usdz|https://…]
 //! ModelViewer --screenshot out.png [--size 1280x800] [--no-ui] [--shading normals] model.glb
 //! ModelViewer --register [--all-users] | --unregister [--all-users]
 //! ModelViewer --update
@@ -22,6 +22,7 @@ mod macos;
 mod menu;
 mod prefs;
 mod prepare;
+mod remote;
 mod renderer;
 mod screenshot;
 mod skeleton;
@@ -40,7 +41,7 @@ const USAGE: &str = "\
 Usage:
   ModelViewer [model]
       Open a glTF (.glb, .gltf), FBX (.fbx) or USD (.usd, .usda, .usdc,
-      .usdz) model
+      .usdz) model: a file, or an https:// link to one
   ModelViewer --screenshot <out.png> [options] <model>
   ModelViewer --register [--all-users]
       Open model files with this program (Windows). With --all-users

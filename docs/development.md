@@ -35,7 +35,7 @@ Before committing, run `cargo fmt --all`, `cargo clippy --workspace
 ## Command line
 
 ```sh
-ModelViewer [model]                     # open the viewer
+ModelViewer [model | https://…]         # open the viewer, with a file or link
 ModelViewer --register [--all-users]    # file types (and, for all users, thumbnails)
 ModelViewer --unregister [--all-users]
 ModelViewer --update                    # install the latest release
@@ -49,7 +49,9 @@ user, run as administrator); see [Explorer integration](#explorer-integration).
 
 Renders one frame (scene and UI) to a PNG without opening a window, for
 checking rendering changes and for documentation (the README's images are
-made this way). It uses the default view settings, not the saved ones.
+made this way). It uses the default view settings, not the saved ones. The model can be a link (see
+[formats.md](formats.md#models-on-the-web)); in Git Bash, set
+`MSYS_ARG_CONV_EXCL="*"` if arguments get mangled.
 
 ```sh
 ModelViewer --screenshot out.png [--size 1280x800] [--no-ui] \

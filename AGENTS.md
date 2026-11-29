@@ -109,6 +109,11 @@ screenshots (`docs/images/`, made with `--screenshot`, commands in
   and `update/install.rs`. Test against the real latest release with an
   installed copy and `MODELVIEWER_FAKE_VERSION=0.0.1` (and `APPDATA`/`HOME`
   pointed at a scratch folder); never run `--update` on a copy you need.
+- Links (`http(s)://`) open like files: `remote.rs` downloads the model
+  (and a `.gltf`'s buffers and images, with their URIs rewritten to the
+  local copies) into a temporary folder that is deleted after loading; a
+  URL travels through the app as a `Path` (`remote::as_url`). `mv-core`
+  stays offline.
 - Keep the dependency list small; every new crate is compiled into shipped
   binaries. Prefer `default-features = false` and enable only what is used.
 - Test models in `tests/models/` keep their upstream licence files. Add new

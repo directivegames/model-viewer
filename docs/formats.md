@@ -39,6 +39,21 @@ example `Maya 2014 (FBX 7.4 binary)` or `USD (Z up, 0.01 m per unit)`.
 | Textures | embedded, or next to the file (also in `textures/`); PNG, JPEG, TGA, BMP, WebP | inside the `.usdz`, or resolved as USD does |
 | Animation | node animation; skinning; blend shapes, without their animated weights | not yet: meshes show their authored points |
 
+## Models on the web
+
+**File → Open URL** (or a link on the command line) downloads the model
+into a temporary folder, opens it, and deletes the download.
+
+- The link must point at the file itself; a web page about a model is
+  reported as such. GitHub file pages (`github.com/…/blob/…`) are turned
+  into links to the raw file.
+- A `.gltf` also brings the buffers and textures it refers to, from next
+  to it on the same server. FBX and USD files load from the one file:
+  textures in separate files are not downloaded (`.usdz` and FBX with
+  embedded textures are complete).
+- Links that need a sign-in are not supported. Files up to 1 GB, 2 GB with
+  a `.gltf`'s other files.
+
 ## Rendering
 
 - Metallic-roughness PBR: base colour, metallic-roughness, normal, occlusion

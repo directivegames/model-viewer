@@ -76,6 +76,10 @@ pub struct Viewer {
     pub ui_visible: bool,
     /// File name being loaded, if any.
     pub loading: Option<String>,
+    /// While a model is downloaded: bytes so far, and the total if known.
+    pub download: Option<(u64, Option<u64>)>,
+    /// The Open URL dialog.
+    pub url_prompt: ui::UrlPrompt,
     pub error: Option<String>,
     /// The panel's Explorer section (window mode on Windows).
     pub integration: Option<Integration>,
@@ -124,6 +128,8 @@ impl Viewer {
             material_pick: MaterialPick::default(),
             ui_visible: true,
             loading: None,
+            download: None,
+            url_prompt: ui::UrlPrompt::default(),
             error: None,
             integration: None,
             updates: None,
@@ -159,11 +165,7 @@ impl Viewer {
         self.camera = OrbitCamera::home(&scene.bounds, self.aspect());
         self.camera_move = None;
         self.summary = Some(ModelSummary {
-            file_name: prepared
-                .path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default(),
+            file_name: crate::remote::model_name(&prepared.path),
             info: prepared.scene.info.clone(),
             size: prepared.scene.bounds.size(),
             warnings: prepared
@@ -205,6 +207,7 @@ impl Viewer {
         self.joint_positions.clear();
         self.model = Some(model);
         self.loading = None;
+        self.download = None;
         self.error = None;
     }
 
@@ -456,6 +459,8 @@ impl Viewer {
                     model: self.summary.as_ref(),
                     settings: &mut self.settings,
                     loading: self.loading.as_deref(),
+                    download: self.download,
+                    url_prompt: &mut self.url_prompt,
                     error: self.error.as_deref(),
                     wireframe_supported: self.renderer.wireframe_supported,
                     integration: self.integration.as_ref(),

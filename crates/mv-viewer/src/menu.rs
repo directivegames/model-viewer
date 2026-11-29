@@ -2,10 +2,10 @@
 //! a dark bar), the menu bar at the top of the screen on macOS. Each item's
 //! ID is its [`Command`]'s; clicks arrive as `UserEvent::Menu`.
 //!
-//! Shortcuts: on Windows Ctrl+O and Ctrl+C are shown, but the menu does not act on them
+//! Shortcuts: on Windows Ctrl+O, Ctrl+L and Ctrl+C are shown, but the menu does not act on them
 //! (that would need `TranslateAcceleratorW` in winit's message loop); the
 //! app's own key handling does. macOS menus act on their key equivalents
-//! themselves, so the app leaves Cmd+O and Cmd+C to the menu there.
+//! themselves, so the app leaves Cmd+O, Cmd+L and Cmd+C to the menu there.
 
 use muda::accelerator::{Accelerator, Code, Modifiers};
 use muda::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
@@ -34,6 +34,11 @@ impl MenuBar {
             Command::Open,
             "&Open…",
             Some(Accelerator::new(PRIMARY, Code::KeyO)),
+        );
+        let open_url = item(
+            Command::OpenUrl,
+            "Open &URL…",
+            Some(Accelerator::new(PRIMARY, Code::KeyL)),
         );
         let sep = PredefinedMenuItem::separator;
 
@@ -68,13 +73,14 @@ impl MenuBar {
         )?)?;
 
         #[cfg(target_os = "macos")]
-        menu.append(&Submenu::with_items("&File", true, &[&open])?)?;
+        menu.append(&Submenu::with_items("&File", true, &[&open, &open_url])?)?;
         #[cfg(not(target_os = "macos"))]
         menu.append(&Submenu::with_items(
             "&File",
             true,
             &[
                 &open,
+                &open_url,
                 &sep(),
                 &item(
                     Command::Quit,

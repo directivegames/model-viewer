@@ -6,6 +6,8 @@ use crate::renderer::Shading;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
     Open,
+    /// Open a model from a link (Ctrl/Cmd+L).
+    OpenUrl,
     Quit,
     /// Put an image of the 3D view on the clipboard (Ctrl/Cmd+C).
     CopyView,
@@ -34,8 +36,9 @@ pub enum Command {
     ReleaseNotes,
 }
 
-pub const ALL: [Command; 23] = [
+pub const ALL: [Command; 24] = [
     Command::Open,
+    Command::OpenUrl,
     Command::Quit,
     Command::CopyView,
     Command::Frame,
@@ -65,6 +68,7 @@ impl Command {
     pub fn id(self) -> &'static str {
         match self {
             Command::Open => "open",
+            Command::OpenUrl => "open-url",
             Command::CopyView => "copy-view",
             Command::Quit => "quit",
             Command::Frame => "frame",

@@ -25,6 +25,11 @@ Run anyway**; on macOS, right-click the app and choose **Open**.
 Drop a file on the window, use **File → Open** (Ctrl+O, or Cmd+O on a Mac), or
 double-click a model in Explorer or Finder.
 
+To open a model from the web, choose **File → Open URL** (Ctrl+L, or Cmd+L)
+and paste a link to a `.glb`, `.gltf`, `.fbx` or `.usdz` file. A link
+already on the clipboard is filled in for you, and links to a file page
+on GitHub work too.
+
 Drag to orbit, right-drag to pan, scroll to zoom. Press **F** to frame the
 model and **R** to reset the view.
 
@@ -86,6 +91,8 @@ be on at a time.
 | `V` | Vsync |
 | Space | Play or pause the animation |
 | Left, Right | Step one frame (while paused) |
+| Ctrl+O (Cmd+O) | Open a file |
+| Ctrl+L (Cmd+L) | Open a link |
 | Ctrl+C (Cmd+C) | Copy the view as an image |
 
 Click an end of the axis gizmo (bottom right) to look along that axis.

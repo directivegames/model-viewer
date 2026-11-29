@@ -89,7 +89,8 @@ pub fn run(model: &Path, out: &Path, opts: &ShotOptions) -> Result<(), String> {
     };
     // One frame lays out the UI and fixes the 3D viewport before framing.
     viewer.frame(device, queue, &view, size, input());
-    let prepared = prepare::prepare(model).map_err(|e| format!("{}: {e}", model.display()))?;
+    let prepared =
+        prepare::load(model, &mut |_| {}).map_err(|e| format!("{}: {e}", model.display()))?;
     for w in &prepared.scene.warnings {
         eprintln!("warning: {w}");
     }

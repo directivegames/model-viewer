@@ -4,6 +4,7 @@
 
 mod gizmo;
 pub mod materials;
+mod open_url;
 mod panel;
 pub mod skeleton;
 pub mod style;
@@ -16,6 +17,7 @@ use egui::{CornerRadius, RichText};
 
 pub use gizmo::GizmoView;
 pub use materials::{MaterialEntry, MaterialPick};
+pub use open_url::UrlPrompt;
 pub use updates::UpdateView;
 
 use crate::camera::Axis;
@@ -70,6 +72,10 @@ pub struct UiModel<'a> {
     pub model: Option<&'a ModelSummary>,
     pub settings: &'a mut Settings,
     pub loading: Option<&'a str>,
+    /// While the model is downloaded: bytes so far, and the total if known.
+    pub download: Option<(u64, Option<u64>)>,
+    /// The Open URL dialog.
+    pub url_prompt: &'a mut UrlPrompt,
     pub error: Option<&'a str>,
     pub wireframe_supported: bool,
     pub integration: Option<&'a Integration>,
@@ -123,6 +129,8 @@ pub enum UiAction {
     OpenReleasePage,
     RestartForUpdate,
     SetAutoCheck(bool),
+    /// Open the link typed in the Open URL dialog.
+    OpenUrl,
 }
 
 /// The panel's Explorer section (Windows: file association and thumbnail
@@ -149,6 +157,8 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
         model,
         settings,
         loading,
+        download,
+        url_prompt,
         error,
         wireframe_supported,
         integration,
@@ -167,6 +177,7 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
     if let Some(u) = updates {
         updates::dialog(ui.ctx(), u, show_updates, &mut actions);
     }
+    open_url::dialog(ui.ctx(), url_prompt, &mut actions);
 
     egui::Panel::right("details")
         .resizable(true)
@@ -251,18 +262,27 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
     }
 
     // Status in the middle of the view: loading, error or empty state.
-    let open_key = if cfg!(target_os = "macos") {
-        "Cmd+O"
+    let (open_key, url_key) = if cfg!(target_os = "macos") {
+        ("Cmd+O", "Cmd+L")
     } else {
-        "Ctrl+O"
+        ("Ctrl+O", "Ctrl+L")
     };
     let message = if let Some(name) = loading {
-        Some((format!("Loading {name}…"), style::TEXT))
+        let text = match download {
+            Some((done, total)) => {
+                format!("Downloading {name}… {}", download_progress(done, total))
+            }
+            None => format!("Loading {name}…"),
+        };
+        Some((text, style::TEXT))
     } else if let Some(err) = error {
         Some((err.to_string(), style::ERROR))
     } else if model.is_none() {
         Some((
-            format!("Drop a glTF, FBX or USD file here, or press {open_key}"),
+            format!(
+                "Drop a glTF, FBX or USD file here, press {open_key}, \
+                 or {url_key} to open a link"
+            ),
             style::MUTED,
         ))
     } else {
@@ -355,6 +375,14 @@ fn stats_overlay(ctx: &egui::Context, corner: egui::Pos2, s: &StatsView) -> egui
         .rect
 }
 
+/// "45%" when the size is known, else "3.2 MB".
+fn download_progress(done: u64, total: Option<u64>) -> String {
+    match total.filter(|&t| t > 0) {
+        Some(t) => format!("{}%", (done.min(t) * 100 / t)),
+        None => format!("{:.1} MB", done as f64 / (1024.0 * 1024.0)),
+    }
+}
+
 fn thousands(n: usize) -> String {
     let s = n.to_string();
     let mut out = String::new();
@@ -382,6 +410,14 @@ fn short(v: f32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn formats_download_progress() {
+        assert_eq!(download_progress(50, Some(200)), "25%");
+        assert_eq!(download_progress(300, Some(200)), "100%");
+        assert_eq!(download_progress(3 << 20, None), "3.0 MB");
+        assert_eq!(download_progress(0, Some(0)), "0.0 MB");
+    }
 
     #[test]
     fn formats_thousands() {

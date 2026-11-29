@@ -16,6 +16,7 @@ use crate::gpu::{self, Gpu};
 use crate::integration;
 use crate::prefs::Placement;
 use crate::prepare::{self, Prepared};
+use crate::remote::model_name;
 use crate::renderer::Settings;
 use crate::ui::UiAction;
 use crate::viewer::Viewer;
@@ -28,6 +29,9 @@ pub enum UserEvent {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Open(PathBuf),
     Loaded(PathBuf, Result<Box<Prepared>, String>),
+    /// How a model's download is going: bytes so far and the total if
+    /// known; `None` once it is downloaded and loading.
+    Downloading(PathBuf, Option<(u64, Option<u64>)>),
     /// An integration step that ran off the UI thread finished with this
     /// message: the Windows administrator step (thumbnails on/off) or the
     /// macOS default-app change.
@@ -213,7 +217,7 @@ impl ApplicationHandler<UserEvent> for App {
             UserEvent::Open(_) | UserEvent::Menu(_) => unreachable!("handled above"),
             UserEvent::Loaded(path, result) => {
                 // Ignore results for a file the user has since replaced.
-                let current = state.viewer.loading.as_deref() == Some(&display_name(&path));
+                let current = state.viewer.loading.as_deref() == Some(&model_name(&path));
                 if !current {
                     return;
                 }
@@ -230,14 +234,21 @@ impl ApplicationHandler<UserEvent> for App {
                         state.viewer.set_model(device, queue, *prepared);
                         state
                             .window
-                            .set_title(&format!("{} — {APP_NAME}", display_name(&path)));
+                            .set_title(&format!("{} — {APP_NAME}", model_name(&path)));
                     }
                     Err(e) => {
                         state.viewer.loading = None;
-                        state.viewer.error = Some(format!("{}: {e}", display_name(&path)));
+                        state.viewer.download = None;
+                        state.viewer.error = Some(format!("{}: {e}", model_name(&path)));
                     }
                 }
                 state.window.request_redraw();
+            }
+            UserEvent::Downloading(path, progress) => {
+                if state.viewer.loading.as_deref() == Some(&model_name(&path)) {
+                    state.viewer.download = progress;
+                    state.window.request_redraw();
+                }
             }
             UserEvent::UpdateChanged => self.refresh_updates(),
             UserEvent::IntegrationDone(message) => {
@@ -296,6 +307,12 @@ impl ApplicationHandler<UserEvent> for App {
                             }
                         }
                         UiAction::RestartForUpdate => self.restart_for_update(event_loop),
+                        UiAction::OpenUrl => {
+                            if let Some(state) = &self.state {
+                                let url = state.viewer.url_prompt.text.trim().to_string();
+                                self.open(PathBuf::from(url));
+                            }
+                        }
                         _ => {}
                     }
                 }
@@ -409,6 +426,11 @@ impl ApplicationHandler<UserEvent> for App {
                     {
                         Command::CopyView
                     }
+                    Key::Character("l") | Key::Character("L")
+                        if ctrl && !cfg!(target_os = "macos") =>
+                    {
+                        Command::OpenUrl
+                    }
                     Key::Character(c) if !ctrl => {
                         match Command::from_key(&c.to_ascii_lowercase()) {
                             Some(command) => command,
@@ -435,6 +457,13 @@ impl App {
     fn run_command(&mut self, command: Command, event_loop: &ActiveEventLoop) {
         match command {
             Command::Open => return self.pick_file(),
+            Command::OpenUrl => {
+                if let Some(state) = &mut self.state {
+                    state.viewer.url_prompt.show(crate::clipboard::text());
+                    state.window.request_redraw();
+                }
+                return;
+            }
             Command::CopyView => return self.copy_view(),
             Command::Quit => return event_loop.exit(),
             Command::ReleaseNotes => {
@@ -546,14 +575,16 @@ impl App {
 
     fn open(&mut self, path: PathBuf) {
         let Some(state) = &mut self.state else { return };
-        state.viewer.loading = Some(display_name(&path));
+        state.viewer.loading = Some(model_name(&path));
+        state.viewer.download = None;
         state.viewer.error = None;
         state.window.request_redraw();
         let proxy = self.proxy.clone();
         std::thread::spawn(move || {
-            let result = prepare::prepare(&path)
-                .map(Box::new)
-                .map_err(|e| e.to_string());
+            let result = prepare::load(&path, &mut |progress| {
+                let _ = proxy.send_event(UserEvent::Downloading(path.clone(), progress));
+            })
+            .map(Box::new);
             let _ = proxy.send_event(UserEvent::Loaded(path, result));
         });
     }
@@ -883,10 +914,4 @@ fn app_icon() -> Option<winit::window::Icon> {
         .into_rgba8();
     let (w, h) = img.dimensions();
     winit::window::Icon::from_rgba(img.into_raw(), w, h).ok()
-}
-
-fn display_name(path: &std::path::Path) -> String {
-    path.file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.display().to_string())
 }

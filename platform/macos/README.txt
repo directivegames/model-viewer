@@ -39,6 +39,8 @@ Controls
   Left, Right                    step the paused animation one frame
   Cmd+C                          copy the 3D view to the clipboard (as an image)
   Cmd+O                          open a file
+  Cmd+L                          open a model from a link (.glb, .gltf,
+                                 .fbx or .usdz)
 
 "ModelViewer.app cannot be opened"
 ----------------------------------

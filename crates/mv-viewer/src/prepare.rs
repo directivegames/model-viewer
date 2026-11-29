@@ -21,6 +21,26 @@ pub struct MipChain {
     pub levels: Vec<Vec<u8>>,
 }
 
+/// Loads a model file, or downloads and loads the model at a URL (see
+/// [`remote`](crate::remote)), and prepares its textures. `downloading`
+/// reports the download: bytes so far and the total if known, then `None`
+/// once it is done and loading starts.
+pub fn load(
+    path: &Path,
+    downloading: &mut dyn FnMut(Option<(u64, Option<u64>)>),
+) -> Result<Prepared, String> {
+    let Some(url) = crate::remote::as_url(path) else {
+        return prepare(path).map_err(|e| e.to_string());
+    };
+    let download = crate::remote::fetch(url, &mut |done, total| {
+        downloading(Some((done, total)));
+    })?;
+    downloading(None);
+    let mut prepared = prepare(&download.file).map_err(|e| e.to_string())?;
+    prepared.path = path.to_path_buf();
+    Ok(prepared)
+}
+
 /// Loads a model file and prepares its textures.
 pub fn prepare(path: &Path) -> mv_core::Result<Prepared> {
     let start = std::time::Instant::now();
