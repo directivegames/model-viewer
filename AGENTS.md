@@ -45,7 +45,8 @@ Design and roadmap: `docs/PLAN.md`. Build and usage: `README.md`.
   keyboard shortcuts and menu items both go through `command.rs` and
   `App::run_command`, so add a new command there, not in one of them. On
   Windows the menu only displays shortcuts (the app handles keys); on macOS
-  menu shortcuts act by themselves, so the app must not also handle them.
+  menu shortcuts act by themselves, so the app must not also handle them
+  (it leaves Cmd+O to the menu).
   egui's default fonts lack many symbols (→, ▶, ⏸, ⚠, ⌘ render as boxes):
   draw icons with shapes or use plain text, and check new text in a
   `--screenshot`. Overlay areas use `fade_in(false)` so screenshots match

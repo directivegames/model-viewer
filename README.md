@@ -68,12 +68,10 @@ load shows its error in the window.
 | Ctrl+O (Cmd+O on macOS) | Open a file |
 
 The **menu bar** (under the title bar on Windows, at the top of the screen
-on macOS) has the same commands: **File** (Open, Exit), **View** (shading
-mode, lighting, wireframe, grid, axis gizmo, stats and the Details panel,
-checked when on; Frame model, Reset view) and **Help** (Check for updates,
-Release notes, About). On Windows the items show their keys; on macOS only
-Cmd+O and Cmd+Q are menu shortcuts (the single-letter keys still work in
-the window).
+on macOS) has **File** (Open, Exit) and **Help** (Check for updates,
+Release notes, About). The file name is in the window title. The bar
+above the view holds the **Details** toggle, and the update button while an
+update needs you.
 
 The **view bar** (top left of the 3D view) shows Lighting, Wireframe, Grid,
 Gizmo and Stats with their hotkeys; a lit entry is on, and clicking one
@@ -149,14 +147,16 @@ ModelViewer --screenshot out.png [--size 1280x800] [--no-ui] \
 Model Viewer updates itself from the
 [GitHub releases](https://github.com/directivegames/model-viewer/releases):
 
-- The update button at the right of the toolbar shows the version (or
-  what is pending) and opens the update popup.
+- **Help > Check for updates** checks and opens the **Updates** dialog
+  (version, status, actions, settings).
 - At start it asks GitHub for the latest release, at most once a day (turn
-  this off with **Check automatically** in the popup; **Check now** checks
+  this off with **Check automatically** in the dialog; **Check now** checks
   on demand). Development builds only check on demand.
-- When a newer release exists, the button reads **Update to <version>**
-  and the popup offers **Install**, **Release notes** and **Skip** (a
-  skipped version is not offered automatically again).
+- When a newer release exists, an **Update to <version>** button appears
+  above the view (also while downloading, after installing, or when an
+  update failed); it opens the dialog, which offers **Install**, **Release
+  notes** and **Skip** (a skipped version is not offered automatically
+  again).
 - **Install** downloads the zip for this platform, checks it against the
   release's `SHA256SUMS.txt` and replaces the installed files: on Windows
   the exe, the thumbnail DLL and the text files in its folder (the old ones

@@ -45,8 +45,8 @@ pub struct UiModel<'a> {
     pub view: GizmoView,
     /// Updates (window mode only).
     pub updates: Option<&'a UpdateView>,
-    /// Open the update popup now.
-    pub open_updates: bool,
+    /// The updates dialog is open (closing it clears this).
+    pub show_updates: &'a mut bool,
 }
 
 /// What the stats overlay shows.
@@ -58,9 +58,6 @@ pub struct StatsView {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UiAction {
-    Open,
-    Frame,
-    Reset,
     /// Look along an axis, from its positive (`true`) or negative end.
     LookFrom(Axis, bool),
     /// Explorer section buttons (Windows).
@@ -113,10 +110,13 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
         anim,
         view,
         updates,
-        open_updates,
+        show_updates,
     } = m;
 
-    toolbar(ui, model, show_panel, updates, open_updates, &mut actions);
+    toolbar(ui, show_panel, updates, show_updates);
+    if let Some(u) = updates {
+        updates::dialog(ui.ctx(), u, show_updates, &mut actions);
+    }
 
     if *show_panel {
         egui::Panel::right("details")
@@ -199,13 +199,14 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
     actions
 }
 
+/// The bar above the view: the update button while an update needs the
+/// user, and the Details toggle. Open, Frame and Reset are in the menu bar
+/// and on keys; the file name is in the window title.
 fn toolbar(
     ui: &mut egui::Ui,
-    model: Option<&ModelSummary>,
     show_panel: &mut bool,
     updates: Option<&UpdateView>,
-    open_updates: bool,
-    actions: &mut Vec<UiAction>,
+    show_updates: &mut bool,
 ) {
     egui::Panel::top("toolbar")
         .frame(
@@ -215,46 +216,13 @@ fn toolbar(
                 .stroke(egui::Stroke::new(1.0, Color32::from_rgb(40, 44, 52))),
         )
         .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let open_hint = if cfg!(target_os = "macos") {
-                    "Cmd+O"
-                } else {
-                    "Ctrl+O"
-                };
-                let open = egui::Button::new(RichText::new("Open…").color(style::STRONG))
-                    .fill(style::ACCENT.gamma_multiply(0.8));
-                if ui.add(open).on_hover_text(open_hint).clicked() {
-                    actions.push(UiAction::Open);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.toggle_value(show_panel, "Details")
+                    .on_hover_text("Show or hide the details panel");
+                if let Some(u) = updates {
+                    ui.add_space(6.0);
+                    updates::toolbar(ui, u, show_updates);
                 }
-                ui.add_space(4.0);
-                ui.add_enabled_ui(model.is_some(), |ui| {
-                    if ui
-                        .button("Frame")
-                        .on_hover_text("F or double-click")
-                        .clicked()
-                    {
-                        actions.push(UiAction::Frame);
-                    }
-                    if ui.button("Reset view").on_hover_text("R").clicked() {
-                        actions.push(UiAction::Reset);
-                    }
-                });
-                if let Some(model) = model {
-                    ui.add_space(8.0);
-                    ui.label(
-                        RichText::new(&model.file_name)
-                            .strong()
-                            .color(style::STRONG),
-                    );
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.toggle_value(show_panel, "Details")
-                        .on_hover_text("Show or hide the details panel");
-                    if let Some(u) = updates {
-                        ui.add_space(6.0);
-                        updates::toolbar(ui, u, open_updates, actions);
-                    }
-                });
             });
         });
 }

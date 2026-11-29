@@ -15,12 +15,11 @@ pub enum Command {
     Grid,
     Gizmo,
     Stats,
-    Details,
     CheckForUpdates,
     ReleaseNotes,
 }
 
-pub const ALL: [Command; 15] = [
+pub const ALL: [Command; 14] = [
     Command::Open,
     Command::Quit,
     Command::Frame,
@@ -33,7 +32,6 @@ pub const ALL: [Command; 15] = [
     Command::Grid,
     Command::Gizmo,
     Command::Stats,
-    Command::Details,
     Command::CheckForUpdates,
     Command::ReleaseNotes,
 ];
@@ -54,7 +52,6 @@ impl Command {
             Command::Grid => "grid",
             Command::Gizmo => "gizmo",
             Command::Stats => "stats",
-            Command::Details => "details",
             Command::CheckForUpdates => "check-for-updates",
             Command::ReleaseNotes => "release-notes",
         }

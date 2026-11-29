@@ -1,5 +1,6 @@
-//! Updates: the toolbar button and its popup with the version, status,
-//! actions and settings.
+//! Updates: the toolbar button (only while an update needs the user) and the
+//! updates dialog with the version, status, actions and settings. Help >
+//! Check for updates opens the dialog too.
 
 use egui::{RichText, Ui};
 
@@ -16,11 +17,10 @@ pub struct UpdateView {
     pub cannot_install: Option<String>,
 }
 
-/// The toolbar's update button: the version when there is nothing to do,
-/// otherwise what is pending (accent-filled when it needs the user). It
-/// opens a popup with the status, the actions and the settings.
-/// `open` opens the popup (after Help > Check for updates).
-pub fn toolbar(ui: &mut Ui, u: &UpdateView, open: bool, actions: &mut Vec<UiAction>) {
+/// The toolbar's update button, shown while an update needs the user:
+/// available, downloading, installed (restart) or failed. It opens the
+/// dialog.
+pub fn toolbar(ui: &mut Ui, u: &UpdateView, show: &mut bool) {
     let (text, accent) = match &u.status {
         Status::Available(r) if u.cannot_install.is_none() => {
             (format!("Update to {}", r.version), true)
@@ -32,8 +32,7 @@ pub fn toolbar(ui: &mut Ui, u: &UpdateView, open: bool, actions: &mut Vec<UiActi
         Status::Installing(_) => ("Installing update…".to_string(), false),
         Status::Installed(r) => (format!("Restart for {}", r.version), true),
         Status::Failed(_) => ("Update failed".to_string(), false),
-        Status::Checking => ("Checking…".to_string(), false),
-        Status::Idle | Status::UpToDate => (format!("v{}", u.current), false),
+        Status::Idle | Status::Checking | Status::UpToDate => return,
     };
     let colour = match (&u.status, accent) {
         (_, true) => style::STRONG,
@@ -44,18 +43,36 @@ pub fn toolbar(ui: &mut Ui, u: &UpdateView, open: bool, actions: &mut Vec<UiActi
     if accent {
         button = button.fill(style::ACCENT.gamma_multiply(0.8));
     }
-    let response = ui.add(button).on_hover_text("Updates");
-    if open {
-        egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&response));
+    if ui.add(button).on_hover_text("Updates").clicked() {
+        *show = true;
     }
-    egui::Popup::from_toggle_button_response(&response)
-        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .align(egui::RectAlign::BOTTOM_END)
-        .width(270.0)
-        .show(|ui| {
-            ui.spacing_mut().item_spacing.y = 8.0;
-            body(ui, u, actions);
-        });
+}
+
+/// The updates dialog, while `show` is set; Close, Escape or a click
+/// outside clears it.
+pub fn dialog(ctx: &egui::Context, u: &UpdateView, show: &mut bool, actions: &mut Vec<UiAction>) {
+    if !*show {
+        return;
+    }
+    let response = egui::Modal::new(egui::Id::unique("updates_dialog")).show(ctx, |ui| {
+        ui.set_width(300.0);
+        ui.spacing_mut().item_spacing.y = 8.0;
+        ui.label(
+            RichText::new("Updates")
+                .size(16.0)
+                .strong()
+                .color(style::STRONG),
+        );
+        body(ui, u, actions);
+        ui.separator();
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.button("Close").clicked()
+        })
+        .inner
+    });
+    if response.inner || response.should_close() {
+        *show = false;
+    }
 }
 
 fn body(ui: &mut Ui, u: &UpdateView, actions: &mut Vec<UiAction>) {

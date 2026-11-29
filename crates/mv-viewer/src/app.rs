@@ -125,7 +125,6 @@ impl ApplicationHandler<UserEvent> for App {
                     Err(e) => eprintln!("ModelViewer: cannot build the menu bar: {e}"),
                 }
                 self.state = Some(state);
-                self.sync_menu();
                 self.refresh_updates();
                 self.updater.start();
                 if let Some(path) = self.initial.take() {
@@ -144,7 +143,6 @@ impl ApplicationHandler<UserEvent> for App {
             if let Some(command) = Command::from_id(id) {
                 self.run_command(command, event_loop);
             }
-            self.sync_menu();
             return;
         }
         if let UserEvent::Open(path) = event {
@@ -219,7 +217,6 @@ impl ApplicationHandler<UserEvent> for App {
                 let actions = state.redraw();
                 for a in actions {
                     match a {
-                        UiAction::Open => self.pick_file(),
                         UiAction::Register | UiAction::Unregister | UiAction::DefaultApps => {
                             if let Some(state) = &mut self.state {
                                 state.viewer.integration = integration::handle(a);
@@ -249,7 +246,6 @@ impl ApplicationHandler<UserEvent> for App {
                         _ => {}
                     }
                 }
-                self.sync_menu();
             }
             WindowEvent::DroppedFile(path) => self.open(path),
             WindowEvent::ModifiersChanged(m) => state.modifiers = m.state(),
@@ -355,11 +351,11 @@ impl App {
                 let url = format!("https://github.com/{}/releases", crate::update::repo());
                 return crate::update::open_url(&url);
             }
-            // Check, and show the result in the update popup.
+            // Check, and show the result in the updates dialog.
             Command::CheckForUpdates => {
                 self.updater.check();
                 if let Some(state) = &mut self.state {
-                    state.viewer.open_updates = true;
+                    state.viewer.show_updates = true;
                 }
             }
             _ => {}
@@ -375,24 +371,9 @@ impl App {
             Command::Grid => v.settings.grid ^= true,
             Command::Gizmo => v.settings.gizmo ^= true,
             Command::Stats => v.settings.stats ^= true,
-            Command::Details => v.show_panel ^= true,
             _ => {}
         }
         state.window.request_redraw();
-    }
-
-    /// Brings the menu bar's check marks and enabled states up to date.
-    fn sync_menu(&self) {
-        #[cfg(any(windows, target_os = "macos"))]
-        if let (Some(menu), Some(state)) = (&self.menu, &self.state) {
-            let v = &state.viewer;
-            menu.sync(&crate::menu::MenuState {
-                settings: &v.settings,
-                show_panel: v.show_panel,
-                wireframe_supported: v.renderer.wireframe_supported,
-                has_model: v.summary.is_some(),
-            });
-        }
     }
 
     /// Copies the updater's status into the viewer and redraws.
