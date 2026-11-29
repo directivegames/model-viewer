@@ -1,10 +1,16 @@
 # Packaging
 
 ```sh
-cargo xtask dist               # zip for this platform, in target/dist/
+cargo xtask dist               # zip and installer for this platform, in target/dist/
 cargo xtask dist --universal   # macOS: Apple silicon + Intel in one app
+cargo xtask dist --zip-only    # no installer
 cargo xtask notices            # only THIRD-PARTY-NOTICES.txt
 ```
+
+The Windows installer needs [Inno Setup 6](https://jrsoftware.org/isinfo.php)
+(`winget install JRSoftware.InnoSetup`; `dist` finds `ISCC.exe` in its
+usual folders, on `PATH`, or at `$ISCC`). The macOS disk image needs only
+`hdiutil`.
 
 `xtask/` is a small workspace crate that holds the packaging commands. It is
 not shipped. `.cargo/config.toml` adds the `cargo xtask` alias, and plain
@@ -16,6 +22,13 @@ not shipped. `.cargo/config.toml` adds the `cargo xtask` alias, and plain
 |---|---|---|
 | Windows | `ModelViewer-<version>-windows-x64.zip` | `ModelViewer.exe`, `ModelViewerShell.dll`, `README.txt`, `THIRD-PARTY-NOTICES.txt`, `LICENSE-MIT.txt`, `LICENSE-APACHE.txt` |
 | macOS | `ModelViewer-<version>-macos-<arm64\|x86_64\|universal>.zip` | `ModelViewer.app` (with the Quick Look extension), `README.txt`, `THIRD-PARTY-NOTICES.txt`, `LICENSE-MIT.txt`, `LICENSE-APACHE.txt` |
+
+And the installers, from the same staged files:
+
+| Platform | File | What it does |
+|---|---|---|
+| Windows | `ModelViewer-<version>-windows-x64-setup.exe` | Inno Setup installer (`platform/windows/installer.iss`), see below |
+| macOS | `ModelViewer-<version>-macos-<arch>.dmg` | Disk image with the zip's files and an `Applications` link to drag the app onto |
 
 The version comes from `[workspace.package]` in `Cargo.toml`. Each step:
 
@@ -39,6 +52,35 @@ The version comes from `[workspace.package]` in `Cargo.toml`. Each step:
    executable.
 5. **Verify.** The zip is reopened and checked for the expected files, and
    its contents and sizes are printed.
+6. **Installer** (unless `--zip-only`): Windows compiles
+   `platform/windows/installer.iss` with `ISCC` and signs the setup exe
+   with `$MV_SIGN`; macOS makes the disk image with `hdiutil` (signed with
+   `$SIGN_IDENTITY` and notarized with `$MV_NOTARY_PROFILE` when set) and
+   verifies it.
+
+### Windows installer
+
+- **Per user, no administrator rights:** it installs into
+  `%LOCALAPPDATA%\Programs\Model Viewer`, adds a Start menu entry (and,
+  optionally, a desktop shortcut) and an uninstaller in Settings → Apps.
+  An install in `Program Files` could not update itself, so there is no
+  all-users mode.
+- **Tasks:** "Open model files" runs `ModelViewer.exe --register`;
+  "Show model thumbnails in Explorer" runs `--register --all-users`
+  elevated (a UAC prompt; refusing it only skips thumbnails, which the
+  Details panel offers again). Silent installs take
+  `/VERYSILENT /TASKS=associate,thumbnails`.
+- **Upgrades** (running a newer setup over an installed copy): it closes a
+  running Model Viewer, and renames a thumbnail DLL that Explorer has
+  loaded instead of failing (`*.old`, deleted by the app on its next
+  start).
+- **Uninstall:** `--unregister --all-users` elevated when the machine-wide
+  thumbnail handler is this copy's DLL, then `--unregister`, then the
+  files (a DLL still loaded by Explorer moves to `%TEMP%`).
+- **Self-updates** of an installed copy use the zip like any other copy;
+  the app then updates the version shown in Settings → Apps (the uninstall
+  entry `{AppId}_is1`, `register::INSTALLER_KEY`). Keep the installer's
+  `AppId`.
 
 ### Third-party notices
 
@@ -61,8 +103,8 @@ dependencies, check the `Components` list.
 
 ## GitHub releases
 
-`.github/workflows/release.yml` builds both zips on GitHub's runners and
-publishes them:
+`.github/workflows/release.yml` builds the zips and installers on
+GitHub's runners and publishes them:
 
 ```sh
 # Version in Cargo.toml must be 0.2.0.
@@ -70,24 +112,30 @@ git tag v0.2.0
 git push origin v0.2.0
 ```
 
-- **windows** (`windows-latest`): `cargo xtask dist`.
+- **windows** (`windows-latest`): installs Inno Setup (Chocolatey) if the
+  image lacks it, then `cargo xtask dist`.
 - **macos** (`macos-latest`, Apple silicon): `cargo xtask dist --universal`,
   then checks the bundle (architectures, `codesign --verify`, the extension's
   Rust symbols, `ModelViewer --help`).
 - **Smoke tests**, in both build jobs before the upload (a failure stops
   the release):
-  - Windows: a `--screenshot` render of the Duck, and its thumbnail through
-    the real shell (`--register --all-users` on the runner, then the
-    `shell_thumbnail` example: thumbnail cache and isolated `dllhost`).
-  - macOS: a Metal render; a Finder-style open (`open -a`, checked through
-    the viewer's `opened <path>` log line, plus a screen capture); and the
-    Quick Look thumbnail (`qlmanage -t -x` with the app in /Applications).
+  - Windows: a silent install with both tasks (checks the machine-wide
+    thumbnail handler points at the installed DLL); a `--screenshot`
+    render of the Duck from the installed exe; its thumbnail through the
+    real shell (the `shell_thumbnail` example: thumbnail cache and isolated
+    `dllhost`); then a silent uninstall (the folder and the handler must
+    be gone).
+  - macOS: a Metal render; the app copied to /Applications from the
+    mounted disk image (checks its `Applications` link and README); a
+    Finder-style open (`open -a`, checked through the viewer's
+    `opened <path>` log line, plus a screen capture); and the Quick Look
+    thumbnail (`qlmanage -t -x`).
   - `cargo xtask check-image --colour 230,190,40` checks that each image
     shows the yellow Duck on a uniform background, so a blank frame or a
     generic file icon fails. The images are kept as `smoke-windows` /
     `smoke-macos` artifacts.
-- **release** (tags only): creates the GitHub release with both zips and
-  `SHA256SUMS.txt`, short download notes and GitHub's generated change
+- **release** (tags only): creates the GitHub release with the zips, the
+  setup exe, the disk image and `SHA256SUMS.txt` (listing all of them), short download notes and GitHub's generated change
   list. A tag with a hyphen (`v0.2.0-beta.1`) makes a pre-release.
 
 Pull requests that change packaging or platform code (the `paths` list in
@@ -112,6 +160,8 @@ Installed copies update themselves from the latest GitHub release
   `cargo xtask dist` lays them out,
 - `SHA256SUMS.txt` listing both zips (`sha256sum` format).
 
+The installers are extra assets; the updater ignores them.
+
 To try an update against the latest release without publishing one, run a
 packaged copy with `MODELVIEWER_FAKE_VERSION=0.0.1` (it then believes it is
 older); set `APPDATA` (Windows) or `HOME` (macOS) to a scratch folder to keep
@@ -124,10 +174,12 @@ the settings file out of your profile.
       `cargo test --workspace`.
 - [ ] Run the Release workflow by hand and download its zips (or
       `cargo xtask dist` locally on each platform).
-- [ ] Unzip on a clean machine or account:
-  - start the viewer, open a model;
-  - Windows: Register and Turn on thumbnails from the unzipped folder;
-  - macOS: copy to /Applications, open once, check thumbnails.
+- [ ] On a clean machine or account:
+  - Windows: run the setup exe (both tasks), start from the Start menu,
+    open a model, check thumbnails, uninstall from Settings → Apps; and
+    from the zip, Register and Turn on thumbnails;
+  - macOS: open the disk image, drag the app to Applications, open it
+    once, check thumbnails.
 - [ ] Tag and push (`git tag v<version>`, `git push origin v<version>`).
 - [ ] Sign (below), or keep the release notes' unsigned-build warning.
 - [ ] Ship no test models. `tests/models/DamagedHelmet` is non-commercial.
@@ -202,10 +254,9 @@ no Apple certificate was available.
 
 ## Later
 
-- **Windows installer:** MSIX or MSI. An MSIX package could also register
-  the thumbnail handler without the administrator step.
-- **macOS disk image:** a `.dmg` with an Applications link instead of the
-  zip.
+- **MSIX:** a packaged app could register the thumbnail handler without
+  the administrator step, but needs a trusted signature to install.
+- **Disk image layout:** a background picture and icon positions.
 - **Signing in CI:** pass certificates to the release workflow as secrets
   (Windows `MV_SIGN` with Trusted Signing, macOS `SIGN_IDENTITY` +
   `MV_NOTARY_PROFILE` with an imported keychain).

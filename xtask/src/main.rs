@@ -2,7 +2,8 @@
 //! `.cargo/config.toml`).
 //!
 //! ```text
-//! cargo xtask dist [--universal]   release zip for this platform in target/dist/
+//! cargo xtask dist [--universal] [--zip-only]
+//!                                  release zip and installer in target/dist/
 //! cargo xtask notices [-o <file>] [--target <triple>]...
 //! ```
 
@@ -21,11 +22,13 @@ const PRODUCT: &str = "Model Viewer";
 
 const USAGE: &str = "\
 Usage:
-  cargo xtask dist [--universal]
+  cargo xtask dist [--universal] [--zip-only]
       Build the release zip for this platform in target/dist/:
       Windows: ModelViewer.exe + ModelViewerShell.dll; macOS: ModelViewer.app
       (via platform/macos/bundle.sh; --universal for Apple silicon + Intel).
       Both with README.txt, THIRD-PARTY-NOTICES.txt and the licence texts.
+      Then the installer, unless --zip-only: Windows <name>-setup.exe (Inno
+      Setup 6, platform/windows/installer.iss), macOS <name>.dmg (hdiutil).
   cargo xtask notices [-o <file>] [--target <triple>]...
       Write the third-party notices (default: target/dist/THIRD-PARTY-NOTICES.txt
       for this platform's targets).
@@ -36,8 +39,11 @@ Usage:
       them near that colour, e.g. the Duck's yellow); for CI smoke tests.
 
 Environment (dist):
+  ISCC                 Windows: path of Inno Setup's ISCC.exe (default: found
+                       in the usual install folders or on PATH)
   MV_SIGN              Windows: command that signs one file, run on the exe
-                       and the DLL before zipping, with the file appended, e.g.
+                       and the DLL before zipping and on the installer, with
+                       the file appended, e.g.
                        signtool sign /fd SHA256 /sha1 <thumbprint> /tr <url> /td SHA256
   SIGN_IDENTITY        macOS: codesign identity (default ad hoc), see bundle.sh
   MV_NOTARY_PROFILE    macOS: notarytool keychain profile; notarizes and
@@ -206,9 +212,11 @@ fn write_notices(root: &Path, targets: &[String], out: &Path) -> Result<String, 
 
 fn dist(args: &[String]) -> Result<(), String> {
     let mut universal = false;
+    let mut zip_only = false;
     for a in args {
         match a.as_str() {
             "--universal" => universal = true,
+            "--zip-only" => zip_only = true,
             other => return Err(format!("unknown option {other}\n\n{USAGE}")),
         }
     }
@@ -258,7 +266,9 @@ fn dist(args: &[String]) -> Result<(), String> {
     }
 
     if cfg!(windows) {
-        sign_windows(&stage)?;
+        for f in ["ModelViewer.exe", "ModelViewerShell.dll"] {
+            sign_windows(&stage.join(f))?;
+        }
     }
 
     let zip_path = dist.join(format!("{}.zip", build.name));
@@ -268,7 +278,121 @@ fn dist(args: &[String]) -> Result<(), String> {
     {
         notarize(&stage, &zip_path, &profile)?;
     }
-    verify_zip(&zip_path, &build.name)
+    verify_zip(&zip_path, &build.name)?;
+
+    if zip_only {
+        return Ok(());
+    }
+    let installer = if cfg!(windows) {
+        windows_installer(&root, &version, &stage, &dist)?
+    } else {
+        macos_dmg(&version, &stage, &dist)?
+    };
+    let size = std::fs::metadata(&installer).map(|m| m.len()).unwrap_or(0);
+    println!(
+        "
+{}: {:.1} MB",
+        installer.display(),
+        size as f64 / 1e6
+    );
+    Ok(())
+}
+
+/// Compiles the Inno Setup installer from the staged (and signed) files:
+/// `target/dist/<name>-setup.exe`.
+fn windows_installer(
+    root: &Path,
+    version: &str,
+    stage: &Path,
+    dist: &Path,
+) -> Result<PathBuf, String> {
+    let iscc = find_iscc().ok_or(
+        "Inno Setup 6 (ISCC.exe) not found: install it (winget install JRSoftware.InnoSetup),          set ISCC to its path, or pass --zip-only",
+    )?;
+    let name = format!("{}-setup", file_name(stage)?);
+    // Windows file versions are numbers only: 0.3.0-beta.1 -> 0.3.0.
+    let file_version = version.split(['-', '+']).next().unwrap_or(version);
+    run(Command::new(&iscc)
+        .arg("/Q")
+        .arg(format!("/DVersion={version}"))
+        .arg(format!("/DFileVersion={file_version}"))
+        .arg(format!("/DSource={}", stage.display()))
+        .arg(format!("/DOutputDir={}", dist.display()))
+        .arg(format!("/DOutputName={name}"))
+        .arg(root.join("platform/windows/installer.iss")))?;
+    let setup = dist.join(format!("{name}.exe"));
+    sign_windows(&setup)?;
+    Ok(setup)
+}
+
+/// `ISCC.exe` from `$ISCC`, the usual install folders or `PATH`.
+fn find_iscc() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("ISCC") {
+        return Some(p.into());
+    }
+    let installed = ["ProgramFiles(x86)", "ProgramFiles"]
+        .into_iter()
+        .filter_map(|v| std::env::var_os(v).map(PathBuf::from))
+        .chain(std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Programs")))
+        .map(|d| d.join("Inno Setup 6"));
+    let on_path = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
+        .unwrap_or_default();
+    installed
+        .chain(on_path)
+        .map(|d| d.join("ISCC.exe"))
+        .find(|p| p.is_file())
+}
+
+/// Makes `target/dist/<name>.dmg`: the staged files plus a link to
+/// /Applications to drag the app onto. Signed with `$SIGN_IDENTITY` and
+/// notarized with `$MV_NOTARY_PROFILE` when they are set.
+#[cfg(unix)]
+fn macos_dmg(version: &str, stage: &Path, dist: &Path) -> Result<PathBuf, String> {
+    let name = file_name(stage)?;
+    let folder = dist.join(format!("{name}-dmg"));
+    if folder.exists() {
+        std::fs::remove_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    }
+    copy_tree(stage, &folder)?;
+    std::os::unix::fs::symlink("/Applications", folder.join("Applications"))
+        .map_err(|e| format!("Applications link: {e}"))?;
+    let dmg = dist.join(format!("{name}.dmg"));
+    run(Command::new("hdiutil")
+        .args(["create", "-volname"])
+        .arg(format!("{PRODUCT} {version}"))
+        .arg("-srcfolder")
+        .arg(&folder)
+        .args(["-fs", "HFS+", "-format", "UDZO", "-ov"])
+        .arg(&dmg))?;
+    if let Ok(identity) = std::env::var("SIGN_IDENTITY")
+        && !identity.is_empty()
+        && identity != "-"
+    {
+        run(Command::new("codesign")
+            .args(["--sign", &identity, "--timestamp"])
+            .arg(&dmg))?;
+    }
+    if let Ok(profile) = std::env::var("MV_NOTARY_PROFILE") {
+        run(Command::new("xcrun")
+            .args(["notarytool", "submit"])
+            .arg(&dmg)
+            .args(["--keychain-profile", &profile, "--wait"]))?;
+        run(Command::new("xcrun").args(["stapler", "staple"]).arg(&dmg))?;
+    }
+    run(Command::new("hdiutil").arg("verify").arg(&dmg))?;
+    Ok(dmg)
+}
+
+#[cfg(not(unix))]
+fn macos_dmg(_: &str, _: &Path, _: &Path) -> Result<PathBuf, String> {
+    Err("a disk image needs macOS".into())
+}
+
+fn file_name(path: &Path) -> Result<&str, String> {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| format!("{}: bad file name", path.display()))
 }
 
 /// Builds the Windows exe and DLL.
@@ -331,19 +455,16 @@ fn build_macos(root: &Path, version: &str, universal: bool) -> Result<Build, Str
     })
 }
 
-/// Runs `$MV_SIGN <file>` on the staged exe and DLL, if set.
-fn sign_windows(stage: &Path) -> Result<(), String> {
+/// Runs `$MV_SIGN <file>`, if set.
+fn sign_windows(file: &Path) -> Result<(), String> {
     let Ok(sign) = std::env::var("MV_SIGN") else {
-        eprintln!("xtask: MV_SIGN not set; the exe and DLL are not signed");
+        eprintln!("xtask: MV_SIGN not set; {} is not signed", file.display());
         return Ok(());
     };
     let mut parts = sign.split_whitespace();
     let program = parts.next().ok_or("MV_SIGN is empty")?;
     let args: Vec<&str> = parts.collect();
-    for f in ["ModelViewer.exe", "ModelViewerShell.dll"] {
-        run(Command::new(program).args(&args).arg(stage.join(f)))?;
-    }
-    Ok(())
+    run(Command::new(program).args(&args).arg(file))
 }
 
 /// Submits the zip for notarization, staples the ticket to the staged app

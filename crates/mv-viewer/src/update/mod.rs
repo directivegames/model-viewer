@@ -295,7 +295,16 @@ pub fn download_and_install(
 
     install::verify(&bytes, &expected)?;
     installing();
-    install::install(target, &bytes)
+    install::install(target, &bytes)?;
+    // A copy from the Windows installer: keep its version in Settings → Apps
+    // current. Not worth failing the update over.
+    #[cfg(windows)]
+    if let install::Install::Folder(dir) = target
+        && let Err(e) = shell::register::note_installed_version(dir, &release.version.to_string())
+    {
+        eprintln!("ModelViewer: {e}");
+    }
+    Ok(())
 }
 
 /// Opens a web page in the default browser.

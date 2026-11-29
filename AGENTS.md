@@ -77,8 +77,11 @@ Design and roadmap: `docs/PLAN.md`. Build and usage: `README.md`.
   to any directory, then
   `cargo clippy --workspace --all-targets --target aarch64-apple-darwin`.
 - Releases: pushing a `v<version>` tag runs `.github/workflows/release.yml`
-  (Windows and macOS zips, GitHub release); the tag must match the Cargo.toml
-  version. Release zips: `cargo xtask dist` (see `docs/packaging.md`). It builds into
+  (Windows and macOS zips, the Windows installer, the macOS disk image,
+  GitHub release); the tag must match the Cargo.toml version. Release
+  files: `cargo xtask dist` (see `docs/packaging.md`; the Windows installer
+  needs Inno Setup 6, script `platform/windows/installer.iss`, or pass
+  `--zip-only`). It builds into
   `target/dist/build/`, not `target/release/`. It regenerates
   `THIRD-PARTY-NOTICES.txt` from `Cargo.lock`; after adding a dependency,
   check that its licence appears (`cargo xtask notices`). User-facing

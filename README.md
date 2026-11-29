@@ -9,11 +9,18 @@ releases.
 
 ## Download
 
-Get the zip for your platform from the
-[releases page](https://github.com/directivegames/model-viewer/releases).
-Nothing to install: on Windows, unzip it to a folder that will stay where it
-is and run `ModelViewer.exe`; on macOS, drag `ModelViewer.app` to
-Applications. The `README.txt` in each zip covers first steps, and the
+Get it from the
+[releases page](https://github.com/directivegames/model-viewer/releases):
+
+- **Windows:** `ModelViewer-<version>-windows-x64-setup.exe` installs for
+  your account (no administrator rights, except for the optional Explorer
+  thumbnails), with a Start menu entry and an uninstaller in Settings →
+  Apps. Or take the zip, unzip it to a folder that will stay where it is
+  and run `ModelViewer.exe`.
+- **macOS:** open `ModelViewer-<version>-macos-universal.dmg` and drag
+  `ModelViewer.app` to Applications (the zip holds the same app).
+
+The `README.txt` that comes with it covers first steps, and the
 [Explorer](#explorer-integration-windows) and [Finder](#finder-integration-macos)
 sections below cover double-click and thumbnails.
 
@@ -160,8 +167,9 @@ Model Viewer updates itself from the
   are kept as `*.old` and deleted at the next start); on macOS the whole
   `ModelViewer.app`. **Restart for <version>** then starts the new version
   with the same model.
-- Only a copy unpacked from a release zip replaces itself, and its folder
-  must be writable (not `Program Files`). Development builds check only on
+- Only a copy from a release (the Windows installer, a zip, the disk
+  image) replaces itself, and its folder must be writable (not
+  `Program Files`; the installer installs per user). Development builds check only on
   demand and link to the release page.
 - From a terminal: `ModelViewer --update` checks and installs;
   `ModelViewer --version` prints the version.
@@ -237,8 +245,8 @@ to the terminal that started them.
 
 - macOS: `platform/macos/bundle.sh` builds `target/macos/ModelViewer.app`
   with the Quick Look extension; see [docs/macos.md](docs/macos.md).
-- Release zips (binaries, user README, third-party notices, optional signing
-  and notarization): `cargo xtask dist`; see
+- Release zips and installers (binaries, user README, third-party notices,
+  optional signing and notarization): `cargo xtask dist`; see
   [docs/packaging.md](docs/packaging.md). Pushing a `v<version>` tag builds
   them on GitHub and publishes the release.
 
@@ -304,9 +312,10 @@ repository, each with its licence file, and FBX and USD cubes written by
 ### Status
 
 CI runs formatting, clippy and the tests on Windows and macOS for every pull
-request and push to `main`; the release workflow also builds both zips and
-smoke-tests them (renders, the Explorer thumbnail through the shell, Finder
-open and Quick Look). Not yet seen in normal use: Explorer thumbnails in
+request and push to `main`; the release workflow also builds the zips and
+installers and smoke-tests them as installed (renders, the Explorer
+thumbnail through the shell, the uninstaller, Finder open and Quick
+Look). Not yet seen in normal use: Explorer thumbnails in
 Explorer itself, interactive use on a Mac, the FBX and USD types on macOS,
 and code signing.
 

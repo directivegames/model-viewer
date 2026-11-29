@@ -1,8 +1,9 @@
-# Builds the Windows and macOS release zips with `cargo xtask dist` and,
-# for a version tag, publishes them as a GitHub release.
+# Builds the Windows and macOS release zips and installers (Windows setup
+# exe, macOS disk image) with `cargo xtask dist` and, for a version tag,
+# publishes them as a GitHub release.
 #
 #   git tag v0.1.0 && git push origin v0.1.0   -> build + release v0.1.0
-#   Actions > Release > Run workflow           -> build only (zips as
+#   Actions > Release > Run workflow           -> build only (files as
 #                                                 workflow artifacts)
 #   pull request touching packaging (paths below) -> build only
 #
@@ -10,9 +11,11 @@
 # with a hyphen (v0.2.0-beta.1) makes a pre-release. Builds are not
 # code-signed (macOS: ad hoc); see docs/packaging.md.
 #
-# Before uploading, each job smoke-tests the build: a rendered frame, the
-# file-browser thumbnail through the OS (Explorer / Quick Look) and, on
-# macOS, a Finder-style open. The images are kept as smoke-* artifacts.
+# Before uploading, each job smoke-tests the build as a user installs it
+# (the setup exe silently, the app from the disk image): a rendered frame,
+# the file-browser thumbnail through the OS (Explorer / Quick Look), on
+# macOS a Finder-style open, on Windows the uninstaller. The images are
+# kept as smoke-* artifacts.
 
 name: Release
 
@@ -65,24 +68,54 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: bash .github/scripts/check-version.sh "${GITHUB_REF_NAME#v}"
-      - name: Build the zip
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --yes --no-progress
+          }
+      - name: Build the zip and the installer
         run: cargo xtask dist
-      - name: Smoke test (render, Explorer thumbnail)
+      - name: Smoke test (install, render, Explorer thumbnail, uninstall)
         shell: bash
+        env:
+          # Pass /VERYSILENT etc. to Windows programs as they are, not as
+          # MSYS paths.
+          MSYS2_ARG_CONV_EXCL: "*"
         run: |
           set -x
-          dir=$(ls -d target/dist/ModelViewer-*-windows-*/ | head -n 1)
           model=tests/models/Duck/glTF-Binary/Duck.glb
+          clsid='HKLM\Software\Classes\CLSID\{6ACE45E0-837A-43A9-AA4B-58BF7BF3E323}'
           mkdir -p smoke
+          # Install as a user would: silently, with both tasks. The runner
+          # is an administrator, so the elevated thumbnail step needs no
+          # prompt.
+          setup=$(ls target/dist/ModelViewer-*-windows-*-setup.exe | head -n 1)
+          "$setup" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART \
+            /TASKS=associate,thumbnails "/LOG=$(cygpath -w "$PWD/smoke/windows-setup.log")"
+          dir="$(cygpath "$LOCALAPPDATA")/Programs/Model Viewer"
+          ls -l "$dir"
+          reg query "$clsid\\InprocServer32" /ve | tee smoke/windows-clsid.txt
+          grep -q 'Programs\\Model Viewer\\ModelViewerShell.dll' smoke/windows-clsid.txt
           # A frame through the GPU backend (the runner has no GPU, so this
           # is whatever adapter wgpu finds, e.g. WARP).
-          "$dir/ModelViewer.exe" --screenshot smoke/windows-render.png             --size 800x500 --no-ui "$model"
-          # Thumbnail handler of the packaged DLL through the real shell
-          # (thumbnail cache + isolated dllhost). The runner is an
-          # administrator, so --all-users needs no prompt.
-          "$dir/ModelViewer.exe" --register --all-users
-          cargo run --release --locked --target-dir target/dist/build             -p mv-shell-win --example shell_thumbnail --             "$model" smoke/windows-explorer-thumbnail.png 256
-          cargo xtask check-image --colour 230,190,40             smoke/windows-render.png smoke/windows-explorer-thumbnail.png
+          "$dir/ModelViewer.exe" --screenshot smoke/windows-render.png \
+            --size 800x500 --no-ui "$model"
+          # The installed thumbnail DLL through the real shell (thumbnail
+          # cache + isolated dllhost).
+          cargo run --release --locked --target-dir target/dist/build \
+            -p mv-shell-win --example shell_thumbnail -- \
+            "$model" smoke/windows-explorer-thumbnail.png 256
+          cargo xtask check-image --colour 230,190,40 \
+            smoke/windows-render.png smoke/windows-explorer-thumbnail.png
+          # Uninstall. unins000.exe hands over to a copy of itself in %TEMP%
+          # and returns at once, so wait for the folder to go.
+          "$dir/unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+          for _ in $(seq 90); do [ -e "$dir" ] || break; sleep 1; done
+          if [ -e "$dir" ]; then ls -la "$dir"; echo "the uninstaller left $dir"; exit 1; fi
+          if reg query "$clsid" > /dev/null 2>&1; then
+            echo "the uninstaller left the thumbnail handler registered"; exit 1
+          fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -92,7 +125,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: windows
-          path: target/dist/*.zip
+          path: |
+            target/dist/*.zip
+            target/dist/*-setup.exe
           if-no-files-found: error
 
   macos:
@@ -110,7 +145,7 @@ jobs:
       - name: Check the tag matches the version
         if: startsWith(github.ref, 'refs/tags/v')
         run: bash .github/scripts/check-version.sh "${GITHUB_REF_NAME#v}"
-      - name: Build the zip
+      - name: Build the zip and the disk image
         run: cargo xtask dist --universal
       - name: Check the bundle
         run: |
@@ -126,11 +161,20 @@ jobs:
           model="$PWD/tests/models/Duck/glTF-Binary/Duck.glb"
           mkdir -p smoke
           # A frame through Metal.
-          target/macos/ModelViewer.app/Contents/MacOS/ModelViewer             --screenshot smoke/macos-render.png --size 800x500 --no-ui "$model"
+          target/macos/ModelViewer.app/Contents/MacOS/ModelViewer \
+            --screenshot smoke/macos-render.png --size 800x500 --no-ui "$model"
 
-          # Install as a user would and register with LaunchServices.
-          cp -R target/macos/ModelViewer.app /Applications/
+          # Install as a user would, from the disk image, and register with
+          # LaunchServices.
+          dmg=$(ls target/dist/ModelViewer-*-macos-*.dmg | head -n 1)
+          hdiutil attach -nobrowse -readonly -mountpoint /tmp/mv-dmg "$dmg"
+          ls -la /tmp/mv-dmg
+          test "$(readlink /tmp/mv-dmg/Applications)" = /Applications
+          test -f /tmp/mv-dmg/README.txt
+          cp -R /tmp/mv-dmg/ModelViewer.app /Applications/
+          hdiutil detach /tmp/mv-dmg
           app=/Applications/ModelViewer.app
+          codesign --verify --strict --deep "$app"
           /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
           mdls -name kMDItemContentType -name kMDItemContentTypeTree "$model" || true
 
@@ -155,7 +199,8 @@ jobs:
           qlmanage -r cache
           qlmanage -t -x -s 512 -o smoke "$model"
           mv smoke/Duck.glb.png smoke/macos-quicklook-thumbnail.png
-          cargo xtask check-image --colour 230,190,40             smoke/macos-render.png smoke/macos-quicklook-thumbnail.png
+          cargo xtask check-image --colour 230,190,40 \
+            smoke/macos-render.png smoke/macos-quicklook-thumbnail.png
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -165,7 +210,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: macos
-          path: target/dist/*.zip
+          path: |
+            target/dist/*.zip
+            target/dist/*.dmg
           if-no-files-found: error
 
   release:
@@ -184,7 +231,7 @@ jobs:
       - name: Checksums
         working-directory: dist
         run: |
-          sha256sum *.zip > SHA256SUMS.txt
+          sha256sum *.zip *.exe *.dmg > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Create the release
         env:
@@ -195,15 +242,15 @@ jobs:
           [[ $TAG == *-* ]] && prerelease=(--prerelease)
           cat > notes.md <<'EOF'
           Downloads:
-          - **Windows** (x64): `ModelViewer-@VERSION@-windows-x64.zip`: unzip and run `ModelViewer.exe`.
-          - **macOS** (Apple silicon and Intel, macOS 11+): `ModelViewer-@VERSION@-macos-universal.zip`: move `ModelViewer.app` to Applications.
+          - **Windows** (x64, Windows 10/11): `ModelViewer-@VERSION@-windows-x64-setup.exe`: installs for your account (no administrator rights needed, except for Explorer thumbnails), with a Start menu entry and an uninstaller. Or `ModelViewer-@VERSION@-windows-x64.zip`: unzip and run `ModelViewer.exe`.
+          - **macOS** (Apple silicon and Intel, macOS 11+): `ModelViewer-@VERSION@-macos-universal.dmg`: open it and drag `ModelViewer.app` to Applications. The same app is in `ModelViewer-@VERSION@-macos-universal.zip`.
 
-          The builds are not code-signed: Windows SmartScreen and macOS Gatekeeper warn on first start. `README.txt` in each zip explains how to open them anyway. `SHA256SUMS.txt` lists the checksums.
+          The builds are not code-signed: Windows SmartScreen and macOS Gatekeeper warn on first start. `README.txt` (in each zip, on the disk image, and in the install folder) explains how to open them anyway. `SHA256SUMS.txt` lists the checksums.
           EOF
           # The heredoc is quoted (the Markdown has backticks); fill in the
           # version afterwards.
           sed -i "s/@VERSION@/${TAG#v}/g" notes.md
-          gh release create "$TAG" dist/*.zip dist/SHA256SUMS.txt \
+          gh release create "$TAG" dist/*.zip dist/*.exe dist/*.dmg dist/SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" \
             --title "Model Viewer ${TAG#v}" \
             --notes-file notes.md \

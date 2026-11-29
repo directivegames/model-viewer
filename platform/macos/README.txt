@@ -6,7 +6,8 @@ Needs macOS 11 or later.
 
 Getting started
 ---------------
-1. Drag ModelViewer.app to Applications.
+1. Drag ModelViewer.app to Applications (on the disk image, onto the
+   Applications folder next to it).
 2. Open it once. This registers it for model files and turns on its
    Quick Look thumbnails (glTF and FBX; macOS draws USD thumbnails itself).
 3. Double-click a model in Finder, or use Open With > Model Viewer. To make
@@ -40,7 +41,7 @@ Controls
 Copies that are not signed with a Developer ID and notarized are blocked
 by Gatekeeper when downloaded. Right-click the app and choose Open, or in
 System Settings > Privacy & Security choose "Open Anyway", if you trust
-where the zip came from.
+where the download came from.
 
 Model Viewer is licensed under the MIT licence or the Apache License 2.0,
 at your option (LICENSE-MIT.txt, LICENSE-APACHE.txt). Third-party
