@@ -190,9 +190,18 @@ begin
   end;
 end;
 
+{ Deletes Path, or, when Explorer still has it loaded, moves it to the temp
+  folder (same drive), so the install folder can go away. }
+procedure DeleteOrMoveToTemp(const Path: String);
+begin
+  if FileExists(Path) and not DeleteFile(Path) then
+    if not RenameFile(Path, ExpandConstant('{%TEMP}\ModelViewer-') + Stamp + '-' + ExtractFileName(Path)) then
+      Log('Cannot move aside ' + Path);
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
-  Path: String;
+  FindRec: TFindRec;
 begin
   if CurUninstallStep = usUninstall then
   begin
@@ -205,11 +214,15 @@ begin
         RunApp('--unregister --all-users', True);
       RunApp('--unregister', False);
     end;
-    { A DLL Explorer still has loaded cannot be deleted, but it can move
-      to the temp folder (same drive), so the install folder goes away. }
-    Path := AppFile('{#Dll}');
-    if FileExists(Path) and not DeleteFile(Path) then
-      if not RenameFile(Path, ExpandConstant('{%TEMP}\ModelViewerShell-') + Stamp + '.dll') then
-        Log('Cannot move aside ' + Path);
+    { The thumbnail DLL, and copies an upgrade renamed (MoveAsideInUse). }
+    DeleteOrMoveToTemp(AppFile('{#Dll}'));
+    if FindFirst(AppFile('*.old'), FindRec) then
+      try
+        repeat
+          DeleteOrMoveToTemp(AppFile(FindRec.Name));
+        until not FindNext(FindRec);
+      finally
+        FindClose(FindRec);
+      end;
   end;
 end;

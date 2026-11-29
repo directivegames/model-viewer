@@ -143,6 +143,10 @@ jobs:
             # Let the setup finish (its registration runs after the files).
             for _ in $(seq 120); do tasklist | grep -qi -- '-setup' || break; sleep 1; done
             "$dir/ModelViewer.exe" --version
+            # The uninstaller is now the latest release's; 0.3.0's cannot
+            # remove a renamed DLL that the thumbnail process (dllhost)
+            # still has loaded, so let that go first.
+            taskkill /F /IM dllhost.exe || true
           elif grep -q "rate limit" smoke/windows-update.txt; then
             echo "::warning::update test skipped: $(cat smoke/windows-update.txt)"
           else
