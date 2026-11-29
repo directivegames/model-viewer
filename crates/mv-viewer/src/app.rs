@@ -11,10 +11,10 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy}
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 use winit::window::{Window, WindowId};
 
+use crate::command::Command;
 use crate::gpu::{self, Gpu};
 use crate::integration;
 use crate::prepare::{self, Prepared};
-use crate::renderer::Shading;
 use crate::ui::UiAction;
 use crate::viewer::Viewer;
 
@@ -34,6 +34,9 @@ pub enum UserEvent {
     Repaint,
     /// The updater's status changed.
     UpdateChanged,
+    /// A menu bar item was chosen (its [`Command`] ID).
+    #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+    Menu(String),
 }
 
 pub fn run(initial: Option<PathBuf>) -> Result<(), String> {
@@ -43,6 +46,14 @@ pub fn run(initial: Option<PathBuf>) -> Result<(), String> {
     event_loop.set_control_flow(ControlFlow::Wait);
     #[cfg(target_os = "macos")]
     crate::macos::install_open_handler(event_loop.create_proxy());
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        let proxy = std::sync::Mutex::new(event_loop.create_proxy());
+        muda::MenuEvent::set_event_handler(Some(Arc::new(move |e: muda::MenuEvent| {
+            let proxy = proxy.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = proxy.send_event(UserEvent::Menu(e.id.0));
+        })));
+    }
     let notify = std::sync::Mutex::new(event_loop.create_proxy());
     let updater = crate::update::Updater::new(move || {
         let proxy = notify.lock().unwrap_or_else(|e| e.into_inner());
@@ -55,6 +66,8 @@ pub fn run(initial: Option<PathBuf>) -> Result<(), String> {
         fatal: None,
         updater,
         current: None,
+        #[cfg(any(windows, target_os = "macos"))]
+        menu: None,
     };
     event_loop.run_app(&mut app).map_err(|e| e.to_string())?;
     match app.fatal {
@@ -71,6 +84,8 @@ struct App {
     updater: crate::update::Updater,
     /// The model shown, to reopen after an update restart.
     current: Option<PathBuf>,
+    #[cfg(any(windows, target_os = "macos"))]
+    menu: Option<crate::menu::MenuBar>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -101,7 +116,16 @@ impl ApplicationHandler<UserEvent> for App {
         }
         match State::new(event_loop, self.proxy.clone()) {
             Ok(state) => {
+                #[cfg(any(windows, target_os = "macos"))]
+                match crate::menu::MenuBar::new() {
+                    Ok(menu) => {
+                        menu.attach(&state.window);
+                        self.menu = Some(menu);
+                    }
+                    Err(e) => eprintln!("ModelViewer: cannot build the menu bar: {e}"),
+                }
                 self.state = Some(state);
+                self.sync_menu();
                 self.refresh_updates();
                 self.updater.start();
                 if let Some(path) = self.initial.take() {
@@ -115,7 +139,14 @@ impl ApplicationHandler<UserEvent> for App {
         }
     }
 
-    fn user_event(&mut self, _: &ActiveEventLoop, event: UserEvent) {
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
+        if let UserEvent::Menu(id) = &event {
+            if let Some(command) = Command::from_id(id) {
+                self.run_command(command, event_loop);
+            }
+            self.sync_menu();
+            return;
+        }
         if let UserEvent::Open(path) = event {
             // Finder's documents may arrive before the window exists.
             match self.state {
@@ -126,7 +157,7 @@ impl ApplicationHandler<UserEvent> for App {
         }
         let Some(state) = &mut self.state else { return };
         match event {
-            UserEvent::Open(_) => unreachable!("handled above"),
+            UserEvent::Open(_) | UserEvent::Menu(_) => unreachable!("handled above"),
             UserEvent::Loaded(path, result) => {
                 // Ignore results for a file the user has since replaced.
                 let current = state.viewer.loading.as_deref() == Some(&display_name(&path));
@@ -218,6 +249,7 @@ impl ApplicationHandler<UserEvent> for App {
                         _ => {}
                     }
                 }
+                self.sync_menu();
             }
             WindowEvent::DroppedFile(path) => self.open(path),
             WindowEvent::ModifiersChanged(m) => state.modifiers = m.state(),
@@ -285,32 +317,28 @@ impl ApplicationHandler<UserEvent> for App {
                 if event.state == ElementState::Pressed && !egui_keys && !event.repeat =>
             {
                 let ctrl = state.modifiers.control_key() || state.modifiers.super_key();
-                let v = &mut state.viewer;
-                match event.logical_key.as_ref() {
-                    Key::Character("o") | Key::Character("O") if ctrl => {
-                        self.pick_file();
+                let command = match event.logical_key.as_ref() {
+                    // On macOS the menu's Cmd+O does this.
+                    Key::Character("o") | Key::Character("O")
+                        if ctrl && !cfg!(target_os = "macos") =>
+                    {
+                        Command::Open
+                    }
+                    Key::Character(c) if !ctrl => {
+                        match Command::from_key(&c.to_ascii_lowercase()) {
+                            Some(command) => command,
+                            None => return,
+                        }
+                    }
+                    Key::Named(NamedKey::Home) => Command::Reset,
+                    Key::Named(NamedKey::Space) if state.viewer.anim.current.is_some() => {
+                        state.viewer.anim.playing = !state.viewer.anim.playing;
+                        state.window.request_redraw();
                         return;
                     }
-                    Key::Character(c) if !ctrl => match c.to_ascii_lowercase().as_str() {
-                        "f" => v.frame_model(),
-                        "r" => v.reset_view(),
-                        "w" => v.settings.wireframe = !v.settings.wireframe,
-                        "g" => v.settings.grid = !v.settings.grid,
-                        "l" => v.settings.lighting = !v.settings.lighting,
-                        "s" => v.settings.stats = !v.settings.stats,
-                        "a" => v.settings.gizmo = !v.settings.gizmo,
-                        "1" => v.settings.shading = Shading::Shaded,
-                        "2" => v.settings.shading = Shading::BaseColor,
-                        "3" => v.settings.shading = Shading::Normals,
-                        _ => return,
-                    },
-                    Key::Named(NamedKey::Home) => v.reset_view(),
-                    Key::Named(NamedKey::Space) if v.anim.current.is_some() => {
-                        v.anim.playing = !v.anim.playing;
-                    }
                     _ => return,
-                }
-                state.window.request_redraw();
+                };
+                self.run_command(command, event_loop);
             }
             _ => {}
         }
@@ -318,6 +346,55 @@ impl ApplicationHandler<UserEvent> for App {
 }
 
 impl App {
+    /// Does what a shortcut or menu item asks.
+    fn run_command(&mut self, command: Command, event_loop: &ActiveEventLoop) {
+        match command {
+            Command::Open => return self.pick_file(),
+            Command::Quit => return event_loop.exit(),
+            Command::ReleaseNotes => {
+                let url = format!("https://github.com/{}/releases", crate::update::repo());
+                return crate::update::open_url(&url);
+            }
+            // Check, and show the result in the update popup.
+            Command::CheckForUpdates => {
+                self.updater.check();
+                if let Some(state) = &mut self.state {
+                    state.viewer.open_updates = true;
+                }
+            }
+            _ => {}
+        }
+        let Some(state) = &mut self.state else { return };
+        let v = &mut state.viewer;
+        match command {
+            Command::Frame => v.frame_model(),
+            Command::Reset => v.reset_view(),
+            Command::Shading(mode) => v.settings.shading = mode,
+            Command::Lighting => v.settings.lighting ^= true,
+            Command::Wireframe => v.settings.wireframe ^= true,
+            Command::Grid => v.settings.grid ^= true,
+            Command::Gizmo => v.settings.gizmo ^= true,
+            Command::Stats => v.settings.stats ^= true,
+            Command::Details => v.show_panel ^= true,
+            _ => {}
+        }
+        state.window.request_redraw();
+    }
+
+    /// Brings the menu bar's check marks and enabled states up to date.
+    fn sync_menu(&self) {
+        #[cfg(any(windows, target_os = "macos"))]
+        if let (Some(menu), Some(state)) = (&self.menu, &self.state) {
+            let v = &state.viewer;
+            menu.sync(&crate::menu::MenuState {
+                settings: &v.settings,
+                show_panel: v.show_panel,
+                wireframe_supported: v.renderer.wireframe_supported,
+                has_model: v.summary.is_some(),
+            });
+        }
+    }
+
     /// Copies the updater's status into the viewer and redraws.
     fn refresh_updates(&mut self) {
         let Some(state) = &mut self.state else { return };

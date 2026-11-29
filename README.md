@@ -65,7 +65,15 @@ load shows its error in the window.
 | `A` | Toggle the axis gizmo |
 | Click an axis end on the gizmo | Look along that axis (front, top, …) |
 | Space | Play / pause the animation |
-| Ctrl+O | Open a file |
+| Ctrl+O (Cmd+O on macOS) | Open a file |
+
+The **menu bar** (under the title bar on Windows, at the top of the screen
+on macOS) has the same commands: **File** (Open, Exit), **View** (shading
+mode, lighting, wireframe, grid, axis gizmo, stats and the Details panel,
+checked when on; Frame model, Reset view) and **Help** (Check for updates,
+Release notes, About). On Windows the items show their keys; on macOS only
+Cmd+O and Cmd+Q are menu shortcuts (the single-letter keys still work in
+the window).
 
 The **view bar** (top left of the 3D view) shows Lighting, Wireframe, Grid,
 Gizmo and Stats with their hotkeys; a lit entry is on, and clicking one

@@ -12,10 +12,13 @@
 
 mod app;
 mod camera;
+mod command;
 mod gpu;
 mod integration;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(any(windows, target_os = "macos"))]
+mod menu;
 mod prefs;
 mod prepare;
 mod renderer;

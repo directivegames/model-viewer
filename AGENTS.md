@@ -41,7 +41,11 @@ Design and roadmap: `docs/PLAN.md`. Build and usage: `README.md`.
   the `.ico` through `crates/mv-viewer/build.rs` (winresource, rc.exe).
 - UI code is in `crates/mv-viewer/src/ui/` (`style.rs` colours and spacing,
   `widgets.rs` cards/switches/key toggles/chips, `panel.rs`, `viewbar.rs`,
-  `timeline.rs`, `gizmo.rs`).
+  `timeline.rs`, `gizmo.rs`). The native menu bar is `src/menu.rs` (muda);
+  keyboard shortcuts and menu items both go through `command.rs` and
+  `App::run_command`, so add a new command there, not in one of them. On
+  Windows the menu only displays shortcuts (the app handles keys); on macOS
+  menu shortcuts act by themselves, so the app must not also handle them.
   egui's default fonts lack many symbols (→, ▶, ⏸, ⚠, ⌘ render as boxes):
   draw icons with shapes or use plain text, and check new text in a
   `--screenshot`. Overlay areas use `fade_in(false)` so screenshots match

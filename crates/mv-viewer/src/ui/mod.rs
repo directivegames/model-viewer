@@ -45,6 +45,8 @@ pub struct UiModel<'a> {
     pub view: GizmoView,
     /// Updates (window mode only).
     pub updates: Option<&'a UpdateView>,
+    /// Open the update popup now.
+    pub open_updates: bool,
 }
 
 /// What the stats overlay shows.
@@ -111,9 +113,10 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
         anim,
         view,
         updates,
+        open_updates,
     } = m;
 
-    toolbar(ui, model, show_panel, updates, &mut actions);
+    toolbar(ui, model, show_panel, updates, open_updates, &mut actions);
 
     if *show_panel {
         egui::Panel::right("details")
@@ -201,6 +204,7 @@ fn toolbar(
     model: Option<&ModelSummary>,
     show_panel: &mut bool,
     updates: Option<&UpdateView>,
+    open_updates: bool,
     actions: &mut Vec<UiAction>,
 ) {
     egui::Panel::top("toolbar")
@@ -248,7 +252,7 @@ fn toolbar(
                         .on_hover_text("Show or hide the details panel");
                     if let Some(u) = updates {
                         ui.add_space(6.0);
-                        updates::toolbar(ui, u, actions);
+                        updates::toolbar(ui, u, open_updates, actions);
                     }
                 });
             });

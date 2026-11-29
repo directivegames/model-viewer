@@ -57,6 +57,9 @@ pub struct Viewer {
     pub integration: Option<Integration>,
     /// The panel's Updates section (window mode).
     pub updates: Option<ui::UpdateView>,
+    /// Open the update popup on the next frame (after Help > Check for
+    /// updates).
+    pub open_updates: bool,
     pub egui_ctx: egui::Context,
     egui_renderer: egui_wgpu::Renderer,
     /// The 3D viewport (the area not covered by panels), in pixels.
@@ -97,6 +100,7 @@ impl Viewer {
             error: None,
             integration: None,
             updates: None,
+            open_updates: false,
             egui_ctx,
             egui_renderer: egui_wgpu::Renderer::new(
                 device,
@@ -266,10 +270,12 @@ impl Viewer {
                     anim: &mut self.anim,
                     view,
                     updates: self.updates.as_ref(),
+                    open_updates: self.open_updates,
                 },
             );
             central = ui.available_rect_before_wrap();
         });
+        self.open_updates = false;
         let ppp = full.pixels_per_point;
         let old_aspect = self.aspect();
         self.viewport = [

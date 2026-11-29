@@ -30,6 +30,10 @@ zip = { version = "9.9", default-features = false, features = ["deflate-flate2-z
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "dx12", "metal", "vulkan", "wgsl"] }
 winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 
+# The native menu bar (Win32 and AppKit backends; no GTK).
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+muda = { version = "0.22", default-features = false }
+
 [target.'cfg(windows)'.dependencies]
 shell = { package = "mv-shell-win", version = "0.1.0", path = "../mv-shell-win" }
 windows = { version = "0.62", features = ["Win32_System_Console"] }

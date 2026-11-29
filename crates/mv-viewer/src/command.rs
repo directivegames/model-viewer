@@ -1,0 +1,108 @@
+//! What the keyboard shortcuts and the menu bar do. Both go through
+//! `App::run_command`, so a shortcut and its menu item cannot drift apart.
+
+use crate::renderer::Shading;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    Open,
+    Quit,
+    Frame,
+    Reset,
+    Shading(Shading),
+    Lighting,
+    Wireframe,
+    Grid,
+    Gizmo,
+    Stats,
+    Details,
+    CheckForUpdates,
+    ReleaseNotes,
+}
+
+pub const ALL: [Command; 15] = [
+    Command::Open,
+    Command::Quit,
+    Command::Frame,
+    Command::Reset,
+    Command::Shading(Shading::Shaded),
+    Command::Shading(Shading::BaseColor),
+    Command::Shading(Shading::Normals),
+    Command::Lighting,
+    Command::Wireframe,
+    Command::Grid,
+    Command::Gizmo,
+    Command::Stats,
+    Command::Details,
+    Command::CheckForUpdates,
+    Command::ReleaseNotes,
+];
+
+impl Command {
+    /// The menu item ID.
+    pub fn id(self) -> &'static str {
+        match self {
+            Command::Open => "open",
+            Command::Quit => "quit",
+            Command::Frame => "frame",
+            Command::Reset => "reset",
+            Command::Shading(Shading::Shaded) => "shading-shaded",
+            Command::Shading(Shading::BaseColor) => "shading-base-colour",
+            Command::Shading(Shading::Normals) => "shading-normals",
+            Command::Lighting => "lighting",
+            Command::Wireframe => "wireframe",
+            Command::Grid => "grid",
+            Command::Gizmo => "gizmo",
+            Command::Stats => "stats",
+            Command::Details => "details",
+            Command::CheckForUpdates => "check-for-updates",
+            Command::ReleaseNotes => "release-notes",
+        }
+    }
+
+    #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+    pub fn from_id(id: &str) -> Option<Command> {
+        ALL.into_iter().find(|c| c.id() == id)
+    }
+
+    /// The command for a key pressed without Ctrl/Cmd (lower case).
+    pub fn from_key(key: &str) -> Option<Command> {
+        Some(match key {
+            "f" => Command::Frame,
+            "r" => Command::Reset,
+            "w" => Command::Wireframe,
+            "g" => Command::Grid,
+            "l" => Command::Lighting,
+            "s" => Command::Stats,
+            "a" => Command::Gizmo,
+            "1" => Command::Shading(Shading::Shaded),
+            "2" => Command::Shading(Shading::BaseColor),
+            "3" => Command::Shading(Shading::Normals),
+            _ => return None,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_are_unique_and_round_trip() {
+        for c in ALL {
+            assert_eq!(Command::from_id(c.id()), Some(c));
+            assert_eq!(ALL.iter().filter(|o| o.id() == c.id()).count(), 1);
+        }
+        assert_eq!(Command::from_id("nope"), None);
+    }
+
+    #[test]
+    fn keys() {
+        assert_eq!(Command::from_key("w"), Some(Command::Wireframe));
+        assert_eq!(
+            Command::from_key("3"),
+            Some(Command::Shading(Shading::Normals))
+        );
+        assert_eq!(Command::from_key("x"), None);
+    }
+}

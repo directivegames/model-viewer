@@ -19,7 +19,8 @@ pub struct UpdateView {
 /// The toolbar's update button: the version when there is nothing to do,
 /// otherwise what is pending (accent-filled when it needs the user). It
 /// opens a popup with the status, the actions and the settings.
-pub fn toolbar(ui: &mut Ui, u: &UpdateView, actions: &mut Vec<UiAction>) {
+/// `open` opens the popup (after Help > Check for updates).
+pub fn toolbar(ui: &mut Ui, u: &UpdateView, open: bool, actions: &mut Vec<UiAction>) {
     let (text, accent) = match &u.status {
         Status::Available(r) if u.cannot_install.is_none() => {
             (format!("Update to {}", r.version), true)
@@ -44,6 +45,9 @@ pub fn toolbar(ui: &mut Ui, u: &UpdateView, actions: &mut Vec<UiAction>) {
         button = button.fill(style::ACCENT.gamma_multiply(0.8));
     }
     let response = ui.add(button).on_hover_text("Updates");
+    if open {
+        egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&response));
+    }
     egui::Popup::from_toggle_button_response(&response)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .align(egui::RectAlign::BOTTOM_END)
