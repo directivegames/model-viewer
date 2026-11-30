@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Model Viewer</title>
+<link rel="icon" href="icon.png">
+<style>
+  html, body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    background: #1a1d22;
+    color: #c8ccd2;
+    font: 15px/1.5 system-ui, sans-serif;
+  }
+  /* winit sizes the drawing buffer from the canvas's CSS size. */
+  canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    outline: none;
+    touch-action: none;
+  }
+  #message {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    text-align: center;
+    pointer-events: none;
+  }
+  #message.error { color: #f28b82; background: #1a1d22; }
+  #message.hidden { display: none; }
+</style>
+</head>
+<body>
+<canvas id="view" tabindex="0"></canvas>
+<div id="message">Starting Model Viewer…</div>
+<script type="module">
+  const message = document.getElementById("message");
+  if (!navigator.gpu) {
+    message.textContent =
+      "Model Viewer needs WebGPU: use a current Chrome, Edge or Safari, " +
+      "or Firefox on Windows.";
+    message.className = "error";
+  } else {
+    // The app starts itself (`main`) once its WebAssembly is loaded.
+    import("./ModelViewer.js")
+      .then((m) => m.default())
+      .catch((e) => {
+        console.error(e);
+        message.textContent = "Model Viewer could not start: " + e;
+        message.className = "error";
+      });
+  }
+</script>
+</body>
+</html>

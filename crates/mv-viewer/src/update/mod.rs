@@ -14,8 +14,10 @@
 pub mod github;
 pub mod install;
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::io::Read;
 use std::sync::{Arc, Mutex};
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::Duration;
 
 use semver::Version;
@@ -203,6 +205,7 @@ impl Updater {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn agent() -> ureq::Agent {
     // The operating system's certificate store, so that company proxies
     // with their own certificate authority work.
@@ -219,6 +222,7 @@ fn agent() -> ureq::Agent {
 }
 
 /// Asks GitHub for the latest release; `Some` if it is newer than `current`.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn check_now(current: &Version) -> Result<Option<Release>, String> {
     let url = format!("https://api.github.com/repos/{}/releases/latest", repo());
     let mut response = agent()
@@ -242,6 +246,7 @@ pub fn check_now(current: &Version) -> Result<Option<Release>, String> {
 /// Downloads `release`'s installer and checksums, verifies, and installs
 /// over `target`. `progress(done, total)` reports the download;
 /// `installing()` is called before the files are swapped.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn download_and_install(
     release: &Release,
     target: &Install,
@@ -301,7 +306,32 @@ pub fn download_and_install(
     install::install(target, &release.version.to_string(), &bytes)
 }
 
+/// The web version does not update itself (the page is the latest).
+#[cfg(target_arch = "wasm32")]
+pub fn check_now(_: &Version) -> Result<Option<Release>, String> {
+    Err("not available in the web version".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn download_and_install(
+    _: &Release,
+    _: &Install,
+    _: impl FnMut(u64, u64),
+    _: impl FnOnce(),
+) -> Result<(), String> {
+    Err("not available in the web version".into())
+}
+
+/// Opens a web page in the default browser (a new tab in the web version).
+#[cfg(target_arch = "wasm32")]
+pub fn open_url(url: &str) {
+    if let Some(w) = web_sys::window() {
+        let _ = w.open_with_url_and_target(url, "_blank");
+    }
+}
+
 /// Opens a web page in the default browser.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn open_url(url: &str) {
     let result = if cfg!(windows) {
         std::process::Command::new("rundll32")

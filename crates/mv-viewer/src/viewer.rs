@@ -3,7 +3,7 @@
 
 use crate::camera::OrbitCamera;
 use crate::prepare::Prepared;
-use std::time::Instant;
+use web_time::Instant;
 
 use mv_core::anim::Pose;
 
@@ -611,6 +611,39 @@ impl Viewer {
 
     /// Left / Right: fold or open the selected node while the tree has the
     /// arrow keys and a node is selected; otherwise step a paused animation.
+    /// Runs a command that changes only the view (the window runs the
+    /// others: opening, saving, the clipboard, updates).
+    pub fn run_command(&mut self, command: crate::command::Command) {
+        use crate::command::Command;
+        let v = self;
+        match command {
+            Command::Frame => v.frame_model(),
+            Command::Reset => v.reset_view(),
+            Command::Shading(mode) => v.settings.shading = mode,
+            Command::Lighting => v.settings.lighting ^= true,
+            Command::Shadows => v.settings.shadows ^= true,
+            Command::Wireframe => v.settings.wireframe ^= true,
+            Command::Grid => v.settings.grid ^= true,
+            Command::Gizmo => v.settings.gizmo ^= true,
+            Command::Materials => v.toggle_debug(DebugView::Materials),
+            Command::Textures => v.toggle_debug(DebugView::Textures),
+            Command::PrevMaterial => v.step_list(-1),
+            Command::NextMaterial => v.step_list(1),
+            Command::DrawCalls => v.toggle_debug(DebugView::DrawCalls),
+            // Off, bones, bones and names; never off for an animation-only
+            // file.
+            Command::Skeleton => {
+                let forced = v.bones_forced();
+                v.settings.skeleton = v.settings.skeleton.shown(forced).next(!forced);
+            }
+            Command::NextCamera => v.next_camera(),
+            Command::Vsync => v.settings.vsync ^= true,
+            Command::PrevFrame => v.left_right(-1),
+            Command::NextFrame => v.left_right(1),
+            _ => {}
+        }
+    }
+
     pub fn left_right(&mut self, delta: i32) {
         if self.arrow_focus == ArrowFocus::Nodes && self.selection.is_some() {
             self.tree_keys.fold += delta;
@@ -688,6 +721,7 @@ impl Viewer {
     /// View writes. With `transparent`, the background (and grid) is left
     /// out: the view is drawn on black and on white, and each pixel's
     /// opacity is how much of the background it hides.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn capture_view(
         &mut self,
         device: &wgpu::Device,
@@ -715,6 +749,7 @@ impl Viewer {
     }
 
     /// One frame of the 3D view with `settings`, as RGBA8 (alpha as drawn).
+    #[cfg(not(target_arch = "wasm32"))]
     fn render_view(
         &mut self,
         device: &wgpu::Device,
@@ -1087,6 +1122,7 @@ impl Viewer {
 /// Recovers colour and opacity from the same image drawn over black and
 /// over white (sRGB bytes): opacity is 1 − (white − black), in linear light,
 /// and the colour is the black image divided by it.
+#[cfg(not(target_arch = "wasm32"))]
 fn unblend(black: &[u8], white: &[u8]) -> Vec<u8> {
     use egui::ecolor::{gamma_u8_from_linear_f32, linear_f32_from_gamma_u8};
     let mut out = Vec::with_capacity(black.len());

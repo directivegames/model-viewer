@@ -5,6 +5,7 @@
 //! cargo xtask dist [--universal] [--no-installer]
 //!                                  release installer in target/dist/
 //! cargo xtask notices [-o <file>] [--target <triple>]...
+//! cargo xtask web [--debug]        the web version in target/web/
 //! ```
 
 mod check_image;
@@ -32,6 +33,15 @@ Usage:
   cargo xtask notices [-o <file>] [--target <triple>]...
       Write the third-party notices (default: target/dist/THIRD-PARTY-NOTICES.txt
       for this platform's targets).
+
+  cargo xtask web [--debug]
+      Build the web version into target/web/: the viewer for
+      wasm32-unknown-unknown, wasm-bindgen's ModelViewer.js and
+      ModelViewer_bg.wasm, and platform/web/index.html. Needs the wasm32
+      target (rustup target add wasm32-unknown-unknown) and wasm-bindgen-cli
+      of the version in Cargo.lock. Serve the folder over HTTP, e.g.
+      python -m http.server -d target/web, and open it in a browser with
+      WebGPU.
 
   cargo xtask check-image <png>... [--min-coverage <percent>] [--colour R,G,B]
       Fail unless each image shows a rendered model on a uniform background
@@ -79,6 +89,7 @@ fn main() {
         Some("dist") => dist(&args[1..]),
         Some("notices") => notices_cmd(&args[1..]),
         Some("check-image") => check_image_cmd(&args[1..]),
+        Some("web") => web(&args[1..]),
         Some("-h" | "--help") | None => {
             println!("{USAGE}");
             Ok(())
@@ -136,6 +147,98 @@ fn run(cmd: &mut Command) -> Result<(), String> {
     }
 }
 
+/// `cargo xtask web`: builds the web version into `target/web/`.
+fn web(args: &[String]) -> Result<(), String> {
+    let release = match args {
+        [] => true,
+        [a] if a == "--debug" => false,
+        _ => return Err(format!("web takes only --debug\n\n{USAGE}")),
+    };
+    let root = root();
+    let bindgen_version = locked_version(&root, "wasm-bindgen")?;
+    let have = Command::new("wasm-bindgen").arg("--version").output();
+    match have {
+        Ok(out) if String::from_utf8_lossy(&out.stdout).contains(&bindgen_version) => {}
+        Ok(out) => {
+            return Err(format!(
+                "wasm-bindgen {bindgen_version} is needed (Cargo.lock), found {}: \
+                 cargo install wasm-bindgen-cli --version {bindgen_version} --locked",
+                String::from_utf8_lossy(&out.stdout).trim()
+            ));
+        }
+        Err(_) => {
+            return Err(format!(
+                "wasm-bindgen is not installed: \
+                 cargo install wasm-bindgen-cli --version {bindgen_version} --locked"
+            ));
+        }
+    }
+
+    const TARGET: &str = "wasm32-unknown-unknown";
+    let build_dir = root.join("target").join("web").join("build");
+    let mut cmd = Command::new(cargo());
+    cmd.current_dir(&root).args([
+        "build",
+        "--locked",
+        "-p",
+        "mv-viewer",
+        "--bin",
+        "ModelViewer",
+        "--target",
+        TARGET,
+        "--target-dir",
+    ]);
+    cmd.arg(&build_dir);
+    if release {
+        cmd.arg("--release");
+    }
+    // The release profile keeps unwinding for the thumbnail DLL; the
+    // browser build aborts (its panic hook shows the message first).
+    cmd.env("CARGO_PROFILE_RELEASE_PANIC", "abort");
+    // A full strip removes the section wasm-bindgen reads the enabled
+    // WebAssembly features from.
+    cmd.env("CARGO_PROFILE_RELEASE_STRIP", "debuginfo");
+    run(&mut cmd)?;
+
+    let profile = if release { "release" } else { "debug" };
+    let wasm = build_dir
+        .join(TARGET)
+        .join(profile)
+        .join("ModelViewer.wasm");
+    let out = root.join("target").join("web");
+    run(Command::new("wasm-bindgen")
+        .args(["--target", "web", "--no-typescript", "--out-dir"])
+        .arg(&out)
+        .arg(&wasm))?;
+    for (from, to) in [
+        (root.join("platform/web/index.html"), "index.html"),
+        (root.join("assets/icon/icon-256.png"), "icon.png"),
+    ] {
+        std::fs::copy(&from, out.join(to)).map_err(|e| format!("{}: {e}", from.display()))?;
+    }
+    let size = std::fs::metadata(out.join("ModelViewer_bg.wasm")).map_or(0, |m| m.len());
+    println!(
+        "web version in {} ({:.1} MB of WebAssembly)",
+        out.display(),
+        size as f64 / 1e6
+    );
+    Ok(())
+}
+
+/// The version of package `name` in Cargo.lock.
+fn locked_version(root: &Path, name: &str) -> Result<String, String> {
+    let lock = std::fs::read_to_string(root.join("Cargo.lock")).map_err(|e| e.to_string())?;
+    let mut lines = lock.lines();
+    while let Some(line) = lines.next() {
+        if line == format!("name = \"{name}\"")
+            && let Some(v) = lines.next().and_then(|l| l.strip_prefix("version = "))
+        {
+            return Ok(v.trim_matches('"').to_string());
+        }
+    }
+    Err(format!("{name} is not in Cargo.lock"))
+}
+
 fn check_image_cmd(args: &[String]) -> Result<(), String> {
     let mut min_coverage = 5.0;
     let mut colour = None;
@@ -161,11 +264,7 @@ fn check_image_cmd(args: &[String]) -> Result<(), String> {
         }
     }
     if files.is_empty() {
-        return Err(format!(
-            "check-image needs at least one image
-
-{USAGE}"
-        ));
+        return Err(format!("check-image needs at least one image\n\n{USAGE}"));
     }
     for f in files {
         let r = check_image::check(&f, min_coverage, colour)?;

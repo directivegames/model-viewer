@@ -150,8 +150,22 @@ pub fn studio(key: Vec3) -> Equirect {
 }
 
 /// Reads a Radiance `.hdr` environment, shrunk to at most 1024 wide.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub fn load_hdr(path: &Path) -> Result<Equirect, String> {
-    let img = image::open(path).map_err(|e| e.to_string())?.into_rgb32f();
+    from_image(image::open(path).map_err(|e| e.to_string())?)
+}
+
+/// [`load_hdr`] from the file's bytes (the web version).
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub fn load_hdr_bytes(bytes: &[u8]) -> Result<Equirect, String> {
+    from_image(
+        image::load_from_memory_with_format(bytes, image::ImageFormat::Hdr)
+            .map_err(|e| e.to_string())?,
+    )
+}
+
+fn from_image(img: image::DynamicImage) -> Result<Equirect, String> {
+    let img = img.into_rgb32f();
     let (w, h) = (img.width() as usize, img.height() as usize);
     if w < 4 || h < 2 {
         return Err("the image is too small".into());
@@ -219,12 +233,19 @@ fn blur(chain: &[Equirect], size: (usize, usize), roughness: f32) -> Equirect {
         height: size.1,
         texels: Vec::new(),
     };
+    let mut texels = vec![Vec3::ZERO; size.0 * size.1];
+    // The browser has no threads here: one row after another.
+    if cfg!(target_arch = "wasm32") {
+        for (y, row) in texels.chunks_mut(size.0).enumerate() {
+            blur_row(chain, &out, y, row, a, texel_angle);
+        }
+        return Equirect { texels, ..out };
+    }
     // Rows in parallel, a band per thread.
     let threads = std::thread::available_parallelism()
         .map_or(4, |n| n.get())
         .min(16);
     let band = size.1.div_ceil(threads);
-    let mut texels = vec![Vec3::ZERO; size.0 * size.1];
     std::thread::scope(|s| {
         for (i, rows) in texels.chunks_mut(band * size.0).enumerate() {
             let out = &out;

@@ -1,7 +1,7 @@
 //! Frame-rate measurement for the stats overlay.
 
 use std::collections::VecDeque;
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 /// A gap longer than this means drawing paused (the window was minimized
 /// or hidden), so the measurement starts again.

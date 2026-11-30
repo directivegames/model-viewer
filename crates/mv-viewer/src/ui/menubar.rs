@@ -1,6 +1,8 @@
 //! The menu bar on Linux, drawn with egui at the top of the window (Windows
 //! and macOS have a native one, `menu.rs`, which needs no GTK here). Same
 //! items and shortcuts; the app's own key handling does the shortcuts.
+//! The web version draws it too, without what it cannot do yet (saving or
+//! copying the view, quitting, updates).
 
 use egui::{Button, RichText};
 
@@ -8,6 +10,7 @@ use super::{UiAction, style};
 use crate::command::Command;
 
 pub fn show(ui: &mut egui::Ui, recent: &[String], actions: &mut Vec<UiAction>) {
+    let desktop = !cfg!(target_arch = "wasm32");
     egui::Panel::top("menubar")
         .frame(
             egui::Frame::new()
@@ -43,29 +46,35 @@ pub fn show(ui: &mut egui::Ui, recent: &[String], actions: &mut Vec<UiAction>) {
                     });
                     ui.separator();
                     item(ui, actions, "Reload", "F5", Command::Reload);
-                    ui.separator();
-                    item(ui, actions, "Save View As…", "Ctrl+S", Command::SaveView);
-                    item(
-                        ui,
-                        actions,
-                        "Save View with Transparent Background…",
-                        "Ctrl+Shift+S",
-                        Command::SaveViewTransparent,
-                    );
-                    ui.separator();
-                    item(ui, actions, "Quit", "Ctrl+Q", Command::Quit);
+                    if desktop {
+                        ui.separator();
+                        item(ui, actions, "Save View As…", "Ctrl+S", Command::SaveView);
+                        item(
+                            ui,
+                            actions,
+                            "Save View with Transparent Background…",
+                            "Ctrl+Shift+S",
+                            Command::SaveViewTransparent,
+                        );
+                        ui.separator();
+                        item(ui, actions, "Quit", "Ctrl+Q", Command::Quit);
+                    }
                 });
-                ui.menu_button("Edit", |ui| {
-                    item(ui, actions, "Copy View", "Ctrl+C", Command::CopyView);
-                });
+                if desktop {
+                    ui.menu_button("Edit", |ui| {
+                        item(ui, actions, "Copy View", "Ctrl+C", Command::CopyView);
+                    });
+                }
                 ui.menu_button("Help", |ui| {
-                    item(
-                        ui,
-                        actions,
-                        "Check for updates…",
-                        "",
-                        Command::CheckForUpdates,
-                    );
+                    if desktop {
+                        item(
+                            ui,
+                            actions,
+                            "Check for updates…",
+                            "",
+                            Command::CheckForUpdates,
+                        );
+                    }
                     item(ui, actions, "Release notes", "", Command::ReleaseNotes);
                     ui.separator();
                     ui.label(

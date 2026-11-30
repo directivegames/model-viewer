@@ -1,6 +1,7 @@
 # Checks every pull request (and every push to main): formatting, clippy
 # with warnings as errors, and the tests, on Windows, macOS and Linux (the
-# platforms the app ships for). Packaging and the
+# platforms the app ships for), and clippy on the web version (wasm32).
+# Packaging and the
 # smoke tests live in release.yml, which also runs on pull requests that
 # touch packaging code.
 
@@ -76,3 +77,29 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Tests
         run: cargo test --workspace --locked
+
+  web:
+    name: Clippy (web)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust toolchain
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup component add clippy
+          rustup target add wasm32-unknown-unknown
+      - name: Cache cargo downloads and build output
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ci-web-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ci-web-
+      # The viewer as `cargo xtask web` builds it (mv-core without its C
+      # libraries, WebGPU only).
+      - name: Clippy
+        run: cargo clippy -p mv-viewer --target wasm32-unknown-unknown --locked -- -D warnings

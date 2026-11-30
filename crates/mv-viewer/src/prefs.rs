@@ -1,11 +1,16 @@
 //! Preferences kept between runs, in a small JSON file:
 //! `%APPDATA%\ModelViewer\settings.json` on Windows,
-//! `~/Library/Application Support/ModelViewer/settings.json` on macOS.
-//! A missing or unreadable file gives the defaults.
+//! `~/Library/Application Support/ModelViewer/settings.json` on macOS,
+//! `~/.config/ModelViewer/settings.json` on Linux, and the browser's local
+//! storage in the web version. A missing or unreadable file gives the
+//! defaults.
 //!
 //! Two parts of the app write it: the updater ([`Prefs`]) and the window
 //! (the view settings under `"view"`, its placement under `"window"`). Each save rewrites only its own keys
 //! in the file as it is now, so neither drops the other's.
+
+// The web version keeps no window placement or environment file.
+#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -285,8 +290,7 @@ fn view_to_json(s: &Settings) -> Value {
 
 /// The file's contents, or `Null` if it is missing or unreadable.
 fn read() -> Value {
-    path()
-        .and_then(|p| std::fs::read_to_string(p).ok())
+    load_text()
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or(Value::Null)
 }
@@ -296,21 +300,48 @@ fn read() -> Value {
 fn edit(f: impl FnOnce(&mut Map<String, Value>)) {
     static LOCK: Mutex<()> = Mutex::new(());
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(path) = path() else { return };
     let mut map = match read() {
         Value::Object(m) => m,
         _ => Map::new(),
     };
     f(&mut map);
+    store_text(&serde_json::to_string_pretty(&Value::Object(map)).unwrap_or_default());
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn load_text() -> Option<String> {
+    std::fs::read_to_string(path()?).ok()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn store_text(text: &str) {
+    let Some(path) = path() else { return };
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    let text = serde_json::to_string_pretty(&Value::Object(map)).unwrap_or_default();
     if let Err(e) = std::fs::write(&path, text) {
         eprintln!("ModelViewer: cannot save {}: {e}", path.display());
     }
 }
 
+/// The web version keeps the same JSON in the browser's local storage.
+#[cfg(target_arch = "wasm32")]
+const STORAGE_KEY: &str = "ModelViewer.settings";
+
+#[cfg(target_arch = "wasm32")]
+fn load_text() -> Option<String> {
+    let storage = web_sys::window()?.local_storage().ok()??;
+    storage.get_item(STORAGE_KEY).ok()?
+}
+
+#[cfg(target_arch = "wasm32")]
+fn store_text(text: &str) {
+    if let Some(Ok(Some(storage))) = web_sys::window().map(|w| w.local_storage()) {
+        let _ = storage.set_item(STORAGE_KEY, text);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn path() -> Option<PathBuf> {
     let base = if cfg!(windows) {
         PathBuf::from(std::env::var_os("APPDATA")?)

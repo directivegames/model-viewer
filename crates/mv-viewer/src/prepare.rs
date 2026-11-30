@@ -27,6 +27,7 @@ pub struct MipChain {
 /// [`remote`](crate::remote)), and prepares its textures. `downloading`
 /// reports the download: bytes so far and the total if known, then `None`
 /// once it is done and loading starts.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn load(
     path: &Path,
     downloading: &mut dyn FnMut(Option<(u64, Option<u64>)>),
@@ -53,16 +54,33 @@ pub fn load(
     Ok(prepared)
 }
 
-/// Loads a model file and prepares its textures.
-pub fn prepare(path: &Path) -> mv_core::Result<Prepared> {
-    let start = std::time::Instant::now();
-    // An animation clip without a mesh opens too: the view shows its
-    // skeleton.
-    let options = LoadOptions {
+/// An animation clip without a mesh opens too: the view shows its skeleton.
+fn options() -> LoadOptions {
+    LoadOptions {
         animation_only: true,
         ..Default::default()
-    };
-    let scene = mv_core::load_path(path, &options)?;
+    }
+}
+
+/// Loads a model file and prepares its textures.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub fn prepare(path: &Path) -> mv_core::Result<Prepared> {
+    let start = web_time::Instant::now();
+    let scene = mv_core::load_path(path, &options())?;
+    Ok(finish(path, scene, start))
+}
+
+/// Loads a model from memory (the web version: a dropped or picked file,
+/// or a download) and prepares its textures. `name` is shown as its file
+/// name; files it refers to are missing.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub fn prepare_bytes(name: &str, bytes: &[u8]) -> mv_core::Result<Prepared> {
+    let start = web_time::Instant::now();
+    let scene = mv_core::load_slice(bytes, None, &options())?;
+    Ok(finish(Path::new(name), scene, start))
+}
+
+fn finish(path: &Path, scene: Scene, start: web_time::Instant) -> Prepared {
     let srgb = srgb_images(&scene);
     let mips = scene
         .images
@@ -71,13 +89,13 @@ pub fn prepare(path: &Path) -> mv_core::Result<Prepared> {
         .map(|(img, &srgb)| img.as_ref().map(|img| build_mips(img, srgb)))
         .collect();
     let issues = mv_core::check::check(&scene);
-    Ok(Prepared {
+    Prepared {
         path: path.to_path_buf(),
         scene,
         mips,
         issues,
         load_ms: start.elapsed().as_secs_f64() * 1000.0,
-    })
+    }
 }
 
 /// Which images hold sRGB colour (used as base colour or emissive textures).

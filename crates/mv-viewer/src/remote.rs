@@ -6,6 +6,9 @@
 //! screenshot mode); a URL is carried as one too, and [`as_url`] tells them
 //! apart.
 
+// The web version uses only the names and links here; the browser fetches.
+#![cfg_attr(target_arch = "wasm32", allow(dead_code, unused_imports))]
+
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -108,6 +111,7 @@ impl Drop for Download {
 }
 
 /// Downloads the model at `url` into a new temporary folder.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn fetch(url: &str, progress: Progress) -> Result<Download, String> {
     let url = rewrite(url.trim());
     let root = std::env::temp_dir().join("ModelViewer");
@@ -139,6 +143,7 @@ pub fn fetch(url: &str, progress: Progress) -> Result<Download, String> {
 /// it, as the loader reported them missing) from beside its URL into its
 /// folder. Files the server does not have are skipped. Returns how many
 /// were fetched.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn fetch_missing(download: &Download, files: &[String], progress: Progress) -> usize {
     let agent = agent();
     let mut meter = Meter::new(progress);
@@ -198,6 +203,7 @@ struct Fetched {
     content_type: Option<String>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn agent() -> ureq::Agent {
     // The operating system's certificate store, as for updates.
     let tls = ureq::tls::TlsConfig::builder()
@@ -214,6 +220,7 @@ fn agent() -> ureq::Agent {
         .into()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn get(agent: &ureq::Agent, url: &str, meter: &mut Meter, first: bool) -> Result<Fetched, String> {
     use ureq::ResponseExt as _;
     let mut response = agent.get(url).call().map_err(|e| match e {
@@ -361,6 +368,7 @@ fn looks_like_html(f: &Fetched) -> bool {
 /// Downloads the buffers and images a `.gltf` refers to by URI next to it
 /// and returns its JSON with those URIs pointing at the local copies.
 /// Embedded (`data:`) URIs stay as they are.
+#[cfg(not(target_arch = "wasm32"))]
 fn fetch_gltf_files(
     agent: &ureq::Agent,
     gltf: &Fetched,
@@ -444,7 +452,7 @@ fn host(url: &str) -> &str {
 
 /// Links people copy from a browser that are pages rather than files, made
 /// into links to the file: GitHub's file view gives the raw file.
-fn rewrite(url: &str) -> String {
+pub fn rewrite(url: &str) -> String {
     for prefix in ["https://github.com/", "http://github.com/"] {
         if let Some(rest) = url.strip_prefix(prefix) {
             let parts: Vec<&str> = rest.splitn(4, '/').collect();

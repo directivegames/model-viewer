@@ -1,0 +1,93 @@
+# Builds the web version (`cargo xtask web`) and publishes it on GitHub
+# Pages, at https://<owner>.github.io/<repo>/, for every push to main that
+# touches the viewer, and by hand.
+
+name: Web version
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "crates/mv-core/**"
+      - "crates/mv-viewer/**"
+      - "platform/web/**"
+      - "assets/icon/**"
+      - "xtask/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/web.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deployment at a time; a newer push replaces a waiting one.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust toolchain
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add wasm32-unknown-unknown
+      # wasm-bindgen-cli must match the wasm-bindgen in Cargo.lock.
+      - name: wasm-bindgen version
+        id: bindgen
+        run: |
+          v=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: Cache wasm-bindgen-cli
+        id: bindgen-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: wasm-bindgen-${{ runner.os }}-${{ steps.bindgen.outputs.version }}
+      - name: Install wasm-bindgen-cli
+        if: steps.bindgen-cache.outputs.cache-hit != 'true'
+        run: cargo install wasm-bindgen-cli --version ${{ steps.bindgen.outputs.version }} --locked
+      - name: Cache cargo downloads and build output
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/web/build
+          key: web-${{ hashFiles('Cargo.lock') }}
+          restore-keys: web-
+      - name: Build
+        run: cargo xtask web
+      - name: Site
+        run: |
+          mkdir site
+          cp target/web/index.html target/web/icon.png target/web/ModelViewer.js \
+            target/web/ModelViewer_bg.wasm site/
+          ls -l site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

@@ -498,9 +498,15 @@ pub(crate) fn decode_image_named(
     bytes: &[u8],
     name: Option<&str>,
 ) -> std::result::Result<(u32, u32, Vec<u8>), String> {
+    #[cfg(not(target_arch = "wasm32"))]
     if mv_basisu::is_ktx2(bytes) {
         let img = mv_basisu::decode(bytes).map_err(|e| e.to_string())?;
         return Ok((img.width, img.height, img.pixels));
+    }
+    // The Basis Universal transcoder is C++, not built for the web.
+    #[cfg(target_arch = "wasm32")]
+    if bytes.starts_with(b"\xABKTX 20\xBB\r\n\x1A\n") {
+        return Err("KTX2 textures are not supported in the web version".into());
     }
     let named = name.and_then(|n| image::ImageFormat::from_path(n).ok());
     let img = match image::guess_format(bytes) {

@@ -178,7 +178,8 @@ fn model_card(ui: &mut Ui, model: &ModelSummary, auto_reload: &mut bool) {
             ),
         );
         property(ui, "Load time", format!("{:.0} ms", model.load_ms));
-        if !model.remote {
+        // The web version cannot watch a dropped file.
+        if !model.remote && !cfg!(target_arch = "wasm32") {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("Reload on change").color(style::MUTED));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

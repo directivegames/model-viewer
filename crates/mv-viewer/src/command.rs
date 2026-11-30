@@ -4,7 +4,9 @@
 use crate::renderer::Shading;
 
 /// Menu item IDs of the recent entries ("recent-0", …) and of Clear Recent.
+#[cfg(not(target_arch = "wasm32"))]
 pub const RECENT_PREFIX: &str = "recent-";
+#[cfg(not(target_arch = "wasm32"))]
 pub const CLEAR_RECENT: &str = "recent-clear";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

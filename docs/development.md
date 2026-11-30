@@ -133,6 +133,50 @@ To test it, use an installed copy with `MODELVIEWER_FAKE_VERSION=0.0.1`
 (and `APPDATA` / `HOME` pointed at a scratch folder); never run `--update`
 on a copy you need.
 
+## Web version (prototype)
+
+`mv-viewer` also builds for `wasm32-unknown-unknown` and runs in a browser
+with WebGPU (current Chrome, Edge and Safari; Firefox on Windows). It shares
+the renderer, the viewer, the UI and the input handling (`input.rs`) with the
+desktop app; `src/web.rs` replaces `app.rs`. Build it with:
+
+```powershell
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version <wasm-bindgen's version in Cargo.lock> --locked
+cargo xtask web
+```
+
+This writes `target/web/`: `index.html` (from `platform/web/`),
+`ModelViewer.js` and `ModelViewer_bg.wasm`. Serve the folder over HTTP (a
+`file://` page cannot load the WebAssembly), for example with
+`python -m http.server -d target/web`, and open it. `?url=<link>` in the
+page's address opens a model at start, and the page puts the open link
+there, so the address can be shared.
+
+What the web version does not do yet:
+
+- **FBX, meshopt compression and KTX2 textures.** ufbx, meshoptimizer and
+  the Basis Universal transcoder are C/C++ and are not built for wasm32
+  (no C library there); `mv-core` refuses them with a message
+  (`fbx_web.rs`, and `cfg(target_arch = "wasm32")` in `data.rs` and
+  `load.rs`). Building them would need wasi-sdk's C library or Emscripten.
+- **Files beside the model.** A dropped or picked file arrives as bytes
+  without its folder, so only single-file models load completely (`.glb`, a
+  `.gltf` with embedded data, `.usdz`); a link's `.gltf` does not fetch its
+  buffers and images yet.
+- **Copy View, Save View, updates, reload on change**, and file
+  thumbnails. Links download with the browser's `fetch`, so the site must
+  allow other pages to read its files (CORS).
+- **Threads.** Loading and preparing the environment run on the page's
+  one thread between frames (the environment's GGX blur takes a moment at
+  start).
+
+Settings and recent links are kept in the browser's local storage. CI runs
+clippy on the wasm32 build, and `.github/workflows/web.yml` builds it and
+publishes it on GitHub Pages
+(<https://directivegames.github.io/model-viewer/>) for every push to `main`
+that touches the viewer (or by hand from the Actions tab).
+
 ## Crates
 
 | Crate | What it is |
@@ -144,7 +188,7 @@ on a copy you need.
 | `mv-basisu` | KTX2 / Basis Universal decoding: the official transcoder (vendored C++, see `crates/mv-basisu/vendor/NOTICE.md`) behind a small C shim. |
 | `mv-shell-win` | `ModelViewerShell.dll`: Explorer thumbnail handler (COM `IThumbnailProvider`), plus the registry code the viewer uses for `--register`. |
 | `mv-quicklook` | `libmv_quicklook.a`: C interface to the thumbnail renderer for the macOS Quick Look extension (`platform/macos/quicklook/`). |
-| `xtask` | Packaging commands (`cargo xtask dist`, `cargo xtask notices`); not shipped. |
+| `xtask` | Packaging commands (`cargo xtask dist`, `cargo xtask notices`, `cargo xtask web`); not shipped. |
 
 Supported glTF extensions are listed in `crates/mv-core/src/extensions.rs`;
 keep it and the table in [formats.md](formats.md) in step.

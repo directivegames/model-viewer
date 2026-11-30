@@ -98,6 +98,18 @@ screenshots (`docs/images/`, made with `--screenshot`, commands in
   container). From Windows, build in WSL and test with Docker (see
   `docs/packaging.md`). Mark new shell scripts executable in git
   (`git update-index --chmod=+x`).
+- Web version (prototype, not released): `mv-viewer` builds for
+  `wasm32-unknown-unknown` with WebGPU; `src/web.rs` replaces `app.rs` (and
+  the modules it gates out with `cfg(not(target_arch = "wasm32"))`), and
+  shares `input.rs` (mouse and keys) and `Viewer::run_command` with the
+  desktop app, so put input and view commands there, not in `app.rs`.
+  `mv-core` builds for wasm32 without its C/C++ libraries (FBX, meshopt,
+  KTX2 are refused there). `cargo xtask web` builds `target/web/` (needs
+  wasm-bindgen-cli of the Cargo.lock version); CI runs clippy on it, and
+  `.github/workflows/web.yml` publishes it on GitHub Pages from every push
+  to `main` that touches the viewer.
+  Use `web_time::Instant` in shared code (std's panics in the browser).
+  See `docs/development.md`.
 - Releases: pushing a `v<version>` tag runs `.github/workflows/release.yml`
   (the Windows installer, the macOS disk image and the Linux `.tar.gz`,
   GitHub release; no zips); the tag must match the Cargo.toml version.

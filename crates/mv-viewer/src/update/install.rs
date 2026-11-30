@@ -70,11 +70,13 @@ fn locate_from(exe: &Path, all_users: impl Fn(&Path) -> Option<bool>) -> Result<
             .parent()
             .filter(|d| d.join(UNINSTALLER).is_file())
             .ok_or(
-                "this copy was not installed with install.sh; download the new version                  from the release page instead",
+                "this copy was not installed with install.sh; download the new version \
+                 from the release page instead",
             )?;
         if !writable(dir) {
             return Err(format!(
-                "Model Viewer is installed for all users in {}: download the new version                  from the release page and run its install.sh with sudo",
+                "Model Viewer is installed for all users in {}: download the new version \
+                 from the release page and run its install.sh with sudo",
                 dir.display()
             ));
         }

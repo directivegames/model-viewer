@@ -802,6 +802,7 @@ impl Renderer {
     }
 
     /// The colour format this renderer draws to.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn format(&self) -> wgpu::TextureFormat {
         self.format
     }

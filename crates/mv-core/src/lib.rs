@@ -24,6 +24,10 @@ mod data;
 mod draco;
 mod error;
 pub mod extensions;
+#[cfg(not(target_arch = "wasm32"))]
+mod fbx;
+#[cfg(target_arch = "wasm32")]
+#[path = "fbx_web.rs"]
 mod fbx;
 mod load;
 mod scene;

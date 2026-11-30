@@ -12,12 +12,16 @@ glam = "0.34.3"
 gltf = { version = "1.4.1", default-features = false, features = ["utils", "names", "extras", "extensions", "KHR_materials_emissive_strength", "KHR_texture_transform", "KHR_materials_unlit", "KHR_materials_ior", "KHR_materials_specular", "KHR_materials_transmission", "KHR_materials_pbrSpecularGlossiness", "KHR_lights_punctual"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "tga", "bmp"] }
 draco-core = { version = "2.5.1", default-features = false, features = ["decoder", "edgebreaker_valence_decode", "legacy_bitstream_decode"] }
-meshopt = "0.7.0"
-mv-basisu = { version = "0.6.0", path = "../mv-basisu" }
-# FBX (binary and ASCII): the ufbx C library, compiled by its build script.
-ufbx = { version = "0.11.5", default-features = false }
 # USD (.usd, .usda, .usdc, .usdz): pure Rust, with composition.
 openusd = { version = "0.9.0", default-features = false }
 openusd-schemas = { version = "0.9.0", default-features = false, features = ["geom", "shade", "skel"] }
 # In-memory .usdz (thumbnails): its files are stored uncompressed.
 zip = { version = "9.9", default-features = false }
+
+# The C and C++ libraries: not built for the web (wasm32 has no C library),
+# where FBX, meshopt compression and KTX2 textures are refused instead.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+meshopt = "0.7.0"
+mv-basisu = { version = "0.6.0", path = "../mv-basisu" }
+# FBX (binary and ASCII): the ufbx C library, compiled by its build script.
+ufbx = { version = "0.11.5", default-features = false }

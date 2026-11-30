@@ -18,20 +18,37 @@ egui-winit = { version = "0.37", default-features = false }
 glam = "0.34"
 image = { version = "0.25", default-features = false, features = ["png", "hdr"] }
 mv-core = { version = "0.6.0", path = "../mv-core" }
+# Updates from GitHub releases (versions, SHA-256 of the download); the
+# settings file.
+semver = "1"
+serde_json = "1"
+sha2 = "0.11"
+# `Instant` that works in the browser too (std's panics there).
+web-time = "1.1"
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "dx12", "metal", "vulkan", "wgsl"] }
+winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
+
+# Not in the web version: blocking on GPU setup, the clipboard, thumbnails
+# and HTTPS through ureq (the browser fetches instead).
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 pollster = "1.0.3"
+# File dialogs (the web version uses an <input type=file>).
 rfd = { version = "0.18.0", default-features = false }
 # The clipboard for Copy View (images) and Open URL (text).
 arboard = { version = "3.7", default-features = false, features = ["image-data"] }
 # Thumbnails for Linux file managers (`--thumbnail`).
 mv-thumb = { version = "0.6.0", path = "../mv-thumb" }
-# Updates from GitHub releases: HTTPS with the system's certificate store,
-# SHA-256 of the download.
-semver = "1"
-serde_json = "1"
-sha2 = "0.11"
+# Updates and links: HTTPS with the system's certificate store.
 ureq = { version = "3.5", default-features = false, features = ["rustls", "platform-verifier"] }
-wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "dx12", "metal", "vulkan", "wgsl"] }
-winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
+
+# The web version (`cargo xtask web`): WebGPU in the browser, and the
+# browser's own APIs for files, downloads and storage.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wgpu = { version = "30", default-features = false, features = ["webgpu"] }
+wasm-bindgen = "0.2.100"
+wasm-bindgen-futures = "0.4.50"
+js-sys = "0.3.77"
+web-sys = { version = "0.3.77", features = ["Window", "Document", "Element", "HtmlElement", "HtmlCanvasElement", "HtmlInputElement", "History", "KeyboardEvent", "ClipboardEvent", "Storage", "Location", "Url", "Request", "RequestInit", "RequestMode", "Response", "Headers", "DragEvent", "DataTransfer", "FileList", "File", "Blob", "Event", "EventTarget", "console"] }
 
 # The native menu bar (Win32 and AppKit backends; no GTK: Linux gets a menu
 # bar drawn with egui).

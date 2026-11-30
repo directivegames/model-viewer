@@ -4,25 +4,23 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use glam::Vec2;
 use winit::application::ApplicationHandler;
-use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
-use winit::keyboard::{Key, ModifiersState, NamedKey};
 use winit::window::{Window, WindowId};
 
 use crate::command::Command;
 use crate::gpu::{self, Gpu};
+use crate::input::{Input, Outcome};
 use crate::integration;
 use crate::prefs::Placement;
 use crate::prepare::{self, Prepared};
 use crate::remote::model_name;
-use crate::renderer::{DebugView, Settings};
+use crate::renderer::Settings;
 use crate::ui::UiAction;
 use crate::viewer::Viewer;
 
 const APP_NAME: &str = "Model Viewer";
-const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 
 pub enum UserEvent {
     /// A file or link to open (from Finder on macOS, dropped on Windows).
@@ -110,12 +108,6 @@ struct App {
     menu: Option<crate::menu::MenuBar>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Drag {
-    Orbit,
-    Pan,
-}
-
 struct State {
     window: Arc<Window>,
     surface: wgpu::Surface<'static>,
@@ -123,13 +115,7 @@ struct State {
     gpu: Gpu,
     viewer: Viewer,
     egui_state: egui_winit::State,
-    cursor: Vec2,
-    drag: Option<Drag>,
-    last_click: Option<(Instant, Vec2)>,
-    /// Where the left button went down in the view, until it is released:
-    /// released close by, it is a click that selects.
-    press: Option<Vec2>,
-    modifiers: ModifiersState,
+    input: Input,
     /// The window is fully hidden (macOS); drawing pauses until it shows.
     occluded: bool,
     /// Where the window is when not maximized, and whether it is; see
@@ -453,166 +439,14 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
             WindowEvent::DroppedFile(path) => self.open(path),
-            WindowEvent::ModifiersChanged(m) => state.modifiers = m.state(),
-            WindowEvent::CursorMoved { position, .. } => {
-                let pos = Vec2::new(position.x as f32, position.y as f32);
-                let delta = pos - state.cursor;
-                state.cursor = pos;
-                match state.drag {
-                    Some(Drag::Orbit) => state.viewer.camera_mut().orbit(delta),
-                    Some(Drag::Pan) => {
-                        let height = state.viewer.viewport[3];
-                        state.viewer.camera_mut().pan(delta, height);
-                    }
-                    None => return,
-                }
-                state.window.request_redraw();
-            }
-            WindowEvent::MouseInput {
-                state: button_state,
-                button,
-                ..
-            } => match button_state {
-                ElementState::Pressed if !egui_pointer && state.in_viewport() => {
-                    // Shift or Alt + left drag pans too, for trackpads and
-                    // one-button mice.
-                    let pan_mod = state.modifiers.shift_key() || state.modifiers.alt_key();
-                    state.drag = match button {
-                        MouseButton::Left if pan_mod => Some(Drag::Pan),
-                        MouseButton::Left => Some(Drag::Orbit),
-                        MouseButton::Right | MouseButton::Middle => Some(Drag::Pan),
-                        _ => None,
-                    };
-                    if button == MouseButton::Left {
-                        state.press = (!pan_mod).then_some(state.cursor);
-                        let now = Instant::now();
-                        let double = state.last_click.is_some_and(|(t, p)| {
-                            now - t < DOUBLE_CLICK && p.distance(state.cursor) < 6.0
-                        });
-                        state.last_click = (!double).then_some((now, state.cursor));
-                        if double {
-                            state.viewer.frame_model();
-                            state.window.request_redraw();
-                        }
-                    }
-                }
-                ElementState::Released => {
-                    state.drag = None;
-                    // A click (not a drag) on the model selects what is under it.
-                    if button == MouseButton::Left
-                        && let Some(at) = state.press.take()
-                        && at.distance(state.cursor) < 4.0
-                    {
-                        let ndc = state.cursor_ndc();
-                        state.viewer.click(ndc);
-                        state.window.request_redraw();
-                    }
-                }
-                _ => {}
+            _ => match state
+                .input
+                .handle(&mut state.viewer, &event, egui_pointer, egui_keys)
+            {
+                Outcome::None => {}
+                Outcome::Redraw => state.window.request_redraw(),
+                Outcome::Command(command) => self.run_command(command, event_loop),
             },
-            WindowEvent::MouseWheel { delta, .. } if !egui_pointer && state.in_viewport() => {
-                let steps = match delta {
-                    MouseScrollDelta::LineDelta(_, y) => y,
-                    MouseScrollDelta::PixelDelta(p) => p.y as f32 / 60.0,
-                };
-                let ndc = state.cursor_ndc();
-                let aspect = state.viewer.aspect();
-                state.viewer.camera_mut().zoom(steps, ndc, aspect);
-                state.window.request_redraw();
-            }
-            // Trackpad pinch (macOS): `delta` is the relative change in
-            // magnification, positive when spreading the fingers.
-            WindowEvent::PinchGesture { delta, .. } if !egui_pointer && state.in_viewport() => {
-                let steps = (1.0 + delta as f32).max(0.1).ln() / -crate::camera::ZOOM_STEP.ln();
-                let ndc = state.cursor_ndc();
-                let aspect = state.viewer.aspect();
-                state.viewer.camera_mut().zoom(steps, ndc, aspect);
-                state.window.request_redraw();
-            }
-            // Frame and material stepping repeat while the key is held.
-            WindowEvent::KeyboardInput { event, .. }
-                if event.state == ElementState::Pressed
-                    && !egui_keys
-                    && matches!(
-                        event.logical_key,
-                        Key::Named(
-                            NamedKey::ArrowLeft
-                                | NamedKey::ArrowRight
-                                | NamedKey::ArrowUp
-                                | NamedKey::ArrowDown
-                        )
-                    ) =>
-            {
-                let command = match event.logical_key {
-                    Key::Named(NamedKey::ArrowLeft) => Command::PrevFrame,
-                    Key::Named(NamedKey::ArrowRight) => Command::NextFrame,
-                    Key::Named(NamedKey::ArrowUp) => Command::PrevMaterial,
-                    _ => Command::NextMaterial,
-                };
-                self.run_command(command, event_loop);
-            }
-            WindowEvent::KeyboardInput { event, .. }
-                if event.state == ElementState::Pressed && !egui_keys && !event.repeat =>
-            {
-                let ctrl = state.modifiers.control_key() || state.modifiers.super_key();
-                let command = match event.logical_key.as_ref() {
-                    // On macOS the menu's Cmd+O and Cmd+C do these.
-                    Key::Character("o") | Key::Character("O")
-                        if ctrl && !cfg!(target_os = "macos") =>
-                    {
-                        Command::Open
-                    }
-                    Key::Character("c") | Key::Character("C")
-                        if ctrl && !cfg!(target_os = "macos") =>
-                    {
-                        Command::CopyView
-                    }
-                    Key::Character("l") | Key::Character("L")
-                        if ctrl && !cfg!(target_os = "macos") =>
-                    {
-                        Command::OpenUrl
-                    }
-                    Key::Character("s") | Key::Character("S")
-                        if ctrl && !cfg!(target_os = "macos") =>
-                    {
-                        if state.modifiers.shift_key() {
-                            Command::SaveViewTransparent
-                        } else {
-                            Command::SaveView
-                        }
-                    }
-                    // Linux desktops quit with Ctrl+Q (Windows: Alt+F4,
-                    // macOS: the menu's Cmd+Q).
-                    Key::Character("q") | Key::Character("Q")
-                        if ctrl && cfg!(target_os = "linux") =>
-                    {
-                        Command::Quit
-                    }
-                    Key::Character(c) if !ctrl => {
-                        match Command::from_key(&c.to_ascii_lowercase()) {
-                            Some(command) => command,
-                            None => return,
-                        }
-                    }
-                    Key::Named(NamedKey::Home) => Command::Reset,
-                    // On macOS the menu's F5 does this.
-                    Key::Named(NamedKey::F5) if !cfg!(target_os = "macos") => Command::Reload,
-                    Key::Named(NamedKey::Escape) => {
-                        if state.viewer.clear_selection() {
-                            state.window.request_redraw();
-                        }
-                        return;
-                    }
-                    Key::Named(NamedKey::Space) if state.viewer.anim.current.is_some() => {
-                        state.viewer.anim.playing = !state.viewer.anim.playing;
-                        state.window.request_redraw();
-                        return;
-                    }
-                    _ => return,
-                };
-                self.run_command(command, event_loop);
-            }
-            _ => {}
         }
     }
 }
@@ -648,33 +482,7 @@ impl App {
             _ => {}
         }
         let Some(state) = &mut self.state else { return };
-        let v = &mut state.viewer;
-        match command {
-            Command::Frame => v.frame_model(),
-            Command::Reset => v.reset_view(),
-            Command::Shading(mode) => v.settings.shading = mode,
-            Command::Lighting => v.settings.lighting ^= true,
-            Command::Shadows => v.settings.shadows ^= true,
-            Command::Wireframe => v.settings.wireframe ^= true,
-            Command::Grid => v.settings.grid ^= true,
-            Command::Gizmo => v.settings.gizmo ^= true,
-            Command::Materials => v.toggle_debug(DebugView::Materials),
-            Command::Textures => v.toggle_debug(DebugView::Textures),
-            Command::PrevMaterial => v.step_list(-1),
-            Command::NextMaterial => v.step_list(1),
-            Command::DrawCalls => v.toggle_debug(DebugView::DrawCalls),
-            // Off, bones, bones and names; never off for an animation-only
-            // file.
-            Command::Skeleton => {
-                let forced = v.bones_forced();
-                v.settings.skeleton = v.settings.skeleton.shown(forced).next(!forced);
-            }
-            Command::NextCamera => v.next_camera(),
-            Command::Vsync => v.settings.vsync ^= true,
-            Command::PrevFrame => v.left_right(-1),
-            Command::NextFrame => v.left_right(1),
-            _ => {}
-        }
+        state.viewer.run_command(command);
         state.window.request_redraw();
     }
 
@@ -1010,32 +818,13 @@ impl State {
             gpu,
             viewer,
             egui_state,
-            cursor: Vec2::ZERO,
-            drag: None,
-            last_click: None,
-            press: None,
-            modifiers: ModifiersState::empty(),
+            input: Input::default(),
             occluded: false,
             placement,
             seen: None,
             saved_view: Debounced::new(settings),
             saved_placement: Debounced::new(placement),
         })
-    }
-
-    fn in_viewport(&self) -> bool {
-        let [x, y, w, h] = self.viewer.viewport;
-        let c = self.cursor;
-        c.x >= x && c.y >= y && c.x < x + w && c.y < y + h
-    }
-
-    /// Cursor position in the 3D viewport, −1..1 with y up.
-    fn cursor_ndc(&self) -> Vec2 {
-        let [x, y, w, h] = self.viewer.viewport;
-        Vec2::new(
-            (self.cursor.x - x) / w.max(1.0) * 2.0 - 1.0,
-            1.0 - (self.cursor.y - y) / h.max(1.0) * 2.0,
-        )
     }
 
     fn redraw(&mut self) -> Vec<UiAction> {
