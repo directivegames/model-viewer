@@ -36,6 +36,9 @@ Controls
   R, Home                        reset the view
   1 / 2 / 3 / 4                  shaded / base colour / normals / UV checker
   C                              view from the file's next camera
+  (bar at the top)               Environment: the studio, an .hdr image of
+                                 your own, or a plain background colour
+  (View panel)                   Exposure: brighter or darker
   W, G, L                        wireframe, grid, lighting
   S                              shadows
   A                              axis gizmo

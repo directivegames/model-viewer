@@ -16,6 +16,7 @@ mod clipboard;
 mod command;
 #[cfg(windows)]
 mod drop_win;
+mod env;
 mod gpu;
 mod integration;
 #[cfg(target_os = "macos")]
@@ -62,6 +63,8 @@ Screenshot options:
   --shading <mode>      shaded, base, normals or uv (UV checker)
   --camera <n>          View from the file's camera n (from 0)
   --file-lights         Light the model with the file's own lights
+  --environment <e>     studio (default), none, or an .hdr image
+  --exposure <ev>       Exposure in stops (default 0)
   --draw-calls          Colour each draw call differently
   --wireframe           Draw the wireframe overlay
   --materials           Show the materials list
@@ -275,6 +278,12 @@ fn parse_args() -> Result<Command, String> {
             "--time" => opts.time = parse_f32(&value(&flag)?, &flag)?,
             "--uv" => opts.uv = true,
             "--file-lights" => opts.file_lights = true,
+            "--exposure" => opts.exposure = parse_f32(&value(&flag)?, &flag)?,
+            "--environment" => match value(&flag)?.as_str() {
+                "studio" => {}
+                "none" => opts.no_environment = true,
+                path => opts.environment = Some(PathBuf::from(path)),
+            },
             "--camera" => {
                 let v = value(&flag)?;
                 opts.camera = Some(

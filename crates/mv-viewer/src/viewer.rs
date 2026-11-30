@@ -121,6 +121,10 @@ pub struct Viewer {
     pub recent: Vec<String>,
     /// The file camera the view is at, until the camera is moved.
     pub active_camera: Option<usize>,
+    /// The environment image's name (`None`: the built-in studio), and
+    /// whether one is being loaded.
+    pub environment: Option<String>,
+    pub environment_loading: bool,
     /// `false` hides the toolbar and panel entirely (screenshots).
     pub ui_visible: bool,
     /// File name being loaded, if any.
@@ -184,6 +188,8 @@ impl Viewer {
             pose: None,
             recent: Vec::new(),
             active_camera: None,
+            environment: None,
+            environment_loading: false,
             ui_visible: true,
             loading: None,
             download: None,
@@ -705,6 +711,7 @@ impl Viewer {
         let on = |background| Settings {
             background,
             grid: false,
+            environment_background: false,
             ..settings
         };
         let (w, h, black) = self.render_view(device, queue, &on([0.0; 3]))?;
@@ -962,6 +969,8 @@ impl Viewer {
                     tree_keys,
                     recent: &self.recent,
                     active_camera: self.active_camera,
+                    environment: self.environment.as_deref(),
+                    environment_loading: self.environment_loading,
                 },
             );
             central = ui.available_rect_before_wrap();

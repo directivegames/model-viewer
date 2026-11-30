@@ -100,6 +100,14 @@ pub struct Settings {
     /// Light the model with the file's own lights (`KHR_lights_punctual`)
     /// instead of the viewer's key light, when it has any.
     pub file_lights: bool,
+    /// Ambient light and reflections from the environment image (else a
+    /// plain sky-and-ground gradient).
+    pub environment: bool,
+    /// Exposure in stops (EV): 0 as is, +1 twice as bright.
+    pub exposure: f32,
+    /// Draw the environment behind the model (with `environment`); else
+    /// the plain background colour.
+    pub environment_background: bool,
     /// Linear RGB.
     pub background: [f32; 3],
 }
@@ -137,6 +145,9 @@ impl Default for Settings {
             vsync: true,
             auto_reload: true,
             file_lights: false,
+            environment: true,
+            exposure: 0.0,
+            environment_background: true,
             background: [0.045, 0.05, 0.06],
         }
     }
@@ -180,6 +191,13 @@ struct Globals {
     /// x: 1 = highlight the draws flagged in the draw group's
     /// `highlighted` buffer, y: 1 = draw call colours.
     debug: [u32; 4],
+    /// x: exposure factor, y: 1 = environment lighting, z: the reflection
+    /// map's last level.
+    env: [f32; 4],
+    /// The environment's diffuse light (SH, rgb).
+    sh: [[f32; 4]; 9],
+    /// Clip space back to world space (for the background's directions).
+    inv_view_proj: [[f32; 4]; 4],
 }
 
 /// One of the file's lights in world space, as the shader reads it.
@@ -290,13 +308,26 @@ pub struct Renderer {
     grid_pipeline: wgpu::RenderPipeline,
     /// The model's shadow on the ground plane.
     ground_pipeline: wgpu::RenderPipeline,
+    /// The environment behind everything.
+    background_pipeline: wgpu::RenderPipeline,
     pipelines: HashMap<PipelineKey, wgpu::RenderPipeline>,
     /// Shadow pass: depth only (opaque), and with an alpha test (masked
     /// and blended materials).
     shadow_opaque: wgpu::RenderPipeline,
     shadow_alpha: wgpu::RenderPipeline,
     shadow_view: wgpu::TextureView,
+    shadow_sampler: wgpu::Sampler,
+    shadow_layout: wgpu::BindGroupLayout,
+    /// The shadow map and the environment (group 3).
     shadow_bg: wgpu::BindGroup,
+    /// The environment: reflection levels, BRDF table, sampler, diffuse SH.
+    env_view: wgpu::TextureView,
+    env_levels: usize,
+    /// The environment is prepared (until then the plain gradient lights).
+    env_ready: bool,
+    lut_view: wgpu::TextureView,
+    env_sampler: wgpu::Sampler,
+    env_sh: [Vec3; 9],
     /// Fills the ground shadow pipeline's unused groups 1 and 2.
     empty_bg: wgpu::BindGroup,
     targets: Option<Targets>,
@@ -458,6 +489,15 @@ impl Renderer {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
                     count: None,
                 },
+                // The environment's reflection levels and the BRDF table.
+                float_texture(2),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                float_texture(4),
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -527,20 +567,29 @@ impl Renderer {
             compare: Some(wgpu::CompareFunction::LessEqual),
             ..Default::default()
         });
-        let shadow_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("shadow map"),
-            layout: &shadow_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&shadow_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&shadow_sampler),
-                },
-            ],
+        let env_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("environment"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
         });
+        let lut_view = upload_lut(device, queue);
+        // The studio takes a moment to prepare: the window does it on a
+        // worker thread and calls `set_environment`.
+        let studio = crate::env::placeholder();
+        let env_view = upload_env(device, queue, &studio);
+        let shadow_bg = group3(
+            device,
+            &shadow_layout,
+            &shadow_view,
+            &shadow_sampler,
+            &env_view,
+            &env_sampler,
+            &lut_view,
+        );
         let shadow_pipeline = |alpha_test: bool| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("shadow pass"),
@@ -656,6 +705,41 @@ impl Renderer {
         };
         let grid_pipeline = ground_quad(&grid_layout, "fs_grid");
         let ground_pipeline = ground_quad(&ground_layout, "fs_ground");
+        // One triangle over the view, behind everything, writing no depth.
+        let background_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("environment background"),
+            layout: Some(&ground_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_background"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: SAMPLE_COUNT,
+                ..Default::default()
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_background"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
 
         let white = solid_texture(device, queue, [255, 255, 255, 255]);
         let flat_normal = solid_texture(device, queue, [128, 128, 255, 255]);
@@ -671,11 +755,20 @@ impl Renderer {
             globals_bg,
             grid_pipeline,
             ground_pipeline,
+            background_pipeline,
             pipelines: HashMap::new(),
             shadow_opaque,
             shadow_alpha,
             shadow_view,
+            shadow_sampler,
+            shadow_layout,
             shadow_bg,
+            env_view,
+            env_levels: studio.levels.len(),
+            env_ready: false,
+            lut_view,
+            env_sampler,
+            env_sh: studio.sh,
             empty_bg,
             targets: None,
             white,
@@ -684,6 +777,28 @@ impl Renderer {
                 .features()
                 .contains(wgpu::Features::POLYGON_MODE_LINE),
         }
+    }
+
+    /// Lights with a new environment (built-in studio or a loaded image).
+    pub fn set_environment(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        env: &crate::env::Prepared,
+    ) {
+        self.env_view = upload_env(device, queue, env);
+        self.env_levels = env.levels.len();
+        self.env_sh = env.sh;
+        self.env_ready = true;
+        self.shadow_bg = group3(
+            device,
+            &self.shadow_layout,
+            &self.shadow_view,
+            &self.shadow_sampler,
+            &self.env_view,
+            &self.env_sampler,
+            &self.lut_view,
+        );
     }
 
     /// The colour format this renderer draws to.
@@ -1125,6 +1240,14 @@ impl Renderer {
                 0,
                 0,
             ],
+            env: [
+                2f32.powf(settings.exposure),
+                (settings.environment && self.env_ready) as u32 as f32,
+                (self.env_levels.max(1) - 1) as f32,
+                0.0,
+            ],
+            sh: self.env_sh.map(|c| c.extend(0.0).into()),
+            inv_view_proj: view_proj.inverse().to_cols_array_2d(),
         };
         queue.write_buffer(&self.globals_buf, 0, bytemuck::bytes_of(&globals));
 
@@ -1252,6 +1375,12 @@ impl Renderer {
         pass.set_bind_group(0, &self.globals_bg, &[]);
         pass.set_bind_group(3, &self.shadow_bg, &[]);
         pass.set_viewport(viewport[0], viewport[1], viewport[2], viewport[3], 0.0, 1.0);
+        if settings.environment && settings.environment_background && self.env_ready {
+            pass.set_pipeline(&self.background_pipeline);
+            pass.set_bind_group(1, &self.empty_bg, &[]);
+            pass.set_bind_group(2, &self.empty_bg, &[]);
+            pass.draw(0..3, 0..1);
+        }
 
         let Some(scene) = scene else {
             return FrameStats::default();
@@ -1319,6 +1448,150 @@ impl Renderer {
         }
         stats
     }
+}
+
+/// A float texture binding of group 3.
+fn float_texture(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    }
+}
+
+/// Group 3: the shadow map and the environment.
+fn group3(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    shadow_view: &wgpu::TextureView,
+    shadow_sampler: &wgpu::Sampler,
+    env_view: &wgpu::TextureView,
+    env_sampler: &wgpu::Sampler,
+    lut_view: &wgpu::TextureView,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("shadow map and environment"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(shadow_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(shadow_sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::TextureView(env_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::Sampler(env_sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::TextureView(lut_view),
+            },
+        ],
+    })
+}
+
+/// The environment's reflection levels as one Rgba16Float texture, a level
+/// per mip.
+fn upload_env(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    env: &crate::env::Prepared,
+) -> wgpu::TextureView {
+    let first = &env.levels[0];
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("environment"),
+        size: wgpu::Extent3d {
+            width: first.width as u32,
+            height: first.height as u32,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: env.levels.len() as u32,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba16Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    for (mip, level) in env.levels.iter().enumerate() {
+        // Mip sizes halve from the first; the blurred levels were made at
+        // those sizes.
+        let w = (first.width as u32 >> mip).max(1);
+        let h = (first.height as u32 >> mip).max(1);
+        let mut data = Vec::with_capacity((w * h * 8) as usize);
+        for y in 0..h as usize {
+            for x in 0..w as usize {
+                let t =
+                    level.texels[y.min(level.height - 1) * level.width + x.min(level.width - 1)];
+                for c in [t.x, t.y, t.z, 1.0] {
+                    data.extend_from_slice(&crate::env::f16_bits(c).to_le_bytes());
+                }
+            }
+        }
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: mip as u32,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &data,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(w * 8),
+                rows_per_image: Some(h),
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+    texture.create_view(&Default::default())
+}
+
+/// The split-sum BRDF table as an Rgba16Float texture (scale, bias).
+fn upload_lut(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
+    let n = crate::env::LUT_SIZE as u32;
+    let mut data = Vec::new();
+    for [s, b] in crate::env::brdf_lut() {
+        for c in [s, b, 0.0, 1.0] {
+            data.extend_from_slice(&crate::env::f16_bits(c).to_le_bytes());
+        }
+    }
+    device
+        .create_texture_with_data(
+            queue,
+            &wgpu::TextureDescriptor {
+                label: Some("brdf table"),
+                size: wgpu::Extent3d {
+                    width: n,
+                    height: n,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba16Float,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &data,
+        )
+        .create_view(&Default::default())
 }
 
 /// Interleaved vertices of a primitive, with morphed positions, normals and

@@ -135,6 +135,10 @@ pub struct UiModel<'a> {
     pub recent: &'a [String],
     /// The file camera the view is at (until the user moves it).
     pub active_camera: Option<usize>,
+    /// The environment image's name (`None`: the built-in studio), and
+    /// whether one is being loaded.
+    pub environment: Option<&'a str>,
+    pub environment_loading: bool,
 }
 
 /// What the stats overlay shows.
@@ -173,6 +177,10 @@ pub enum UiAction {
     OpenRecent(usize),
     /// View from the file's camera at this index.
     ViewFromCamera(usize),
+    /// Pick an environment image (.hdr) to light the model with.
+    LoadEnvironment,
+    /// Back to the built-in studio environment.
+    StudioEnvironment,
 }
 
 /// The panel's Explorer section (Windows: file association and thumbnail
@@ -222,6 +230,8 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
         tree_keys,
         recent,
         active_camera,
+        environment,
+        environment_loading,
     } = m;
 
     if let Some(u) = updates {
@@ -245,7 +255,7 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
                     panel::show(
                         ui,
                         settings,
-                        active_camera,
+                        panel::ViewExtras { active_camera },
                         model,
                         selected_node,
                         tree_inactive,
@@ -274,10 +284,16 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
             textures: model.is_some_and(|m| !m.textures.is_empty()),
             file_lights: settings.file_lights && model.is_some_and(|m| m.lights > 0),
         };
+        let env = viewbar::Env {
+            name: environment,
+            loading: environment_loading,
+        };
         let bar = viewbar::show(
             ui.ctx(),
             corner,
             view_rect.width() - 24.0,
+            env,
+            &mut actions,
             settings,
             wireframe_supported,
             bones,

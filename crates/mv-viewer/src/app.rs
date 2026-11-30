@@ -33,6 +33,9 @@ pub enum UserEvent {
     Reloaded(PathBuf, Result<Box<Prepared>, String>),
     /// The watched model file changed on disk.
     FileChanged(PathBuf),
+    /// An environment image was loaded and prepared (or failed); `None`
+    /// path: the built-in studio.
+    EnvironmentReady(Option<PathBuf>, Result<Box<crate::env::Prepared>, String>),
     /// How a model's download is going: bytes so far and the total if
     /// known; `None` once it is downloaded and loading.
     Downloading(PathBuf, Option<(u64, Option<u64>)>),
@@ -210,6 +213,8 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 self.state = Some(state);
                 self.set_recent(crate::prefs::load_recent());
+                // The saved environment image, else the studio.
+                self.load_environment(crate::prefs::load_environment());
                 self.refresh_updates();
                 self.updater.start();
                 if let Some(path) = self.initial.take() {
@@ -314,6 +319,38 @@ impl ApplicationHandler<UserEvent> for App {
                 state.viewer.notice = Some((text, Instant::now()));
                 state.window.request_redraw();
             }
+            UserEvent::EnvironmentReady(path, result) => {
+                state.viewer.environment_loading = false;
+                match result {
+                    Ok(env) => {
+                        let Gpu { device, queue, .. } = &state.gpu;
+                        state.viewer.renderer.set_environment(device, queue, &env);
+                        state.viewer.environment = path.as_deref().map(|p| {
+                            p.file_name().map_or_else(
+                                || p.display().to_string(),
+                                |n| n.to_string_lossy().into_owned(),
+                            )
+                        });
+                        crate::prefs::save_environment(path.as_deref());
+                    }
+                    Err(e) => {
+                        let name = path
+                            .as_deref()
+                            .map_or_else(String::new, |p| p.display().to_string());
+                        state.viewer.notice = Some((
+                            format!("Cannot load the environment {name}: {e}"),
+                            Instant::now(),
+                        ));
+                        // Nothing prepared yet (a saved image that went
+                        // missing): fall back to the studio.
+                        if path.is_some() && state.viewer.environment.is_none() {
+                            state.window.request_redraw();
+                            return self.load_environment(None);
+                        }
+                    }
+                }
+                state.window.request_redraw();
+            }
             UserEvent::FileChanged(path) => {
                 if state.viewer.settings.auto_reload && self.current.as_ref() == Some(&path) {
                     self.reload();
@@ -383,6 +420,19 @@ impl ApplicationHandler<UserEvent> for App {
                         }
                         UiAction::RestartForUpdate => self.restart_for_update(event_loop),
                         UiAction::OpenRecent(i) => self.open_recent(i),
+                        UiAction::LoadEnvironment => {
+                            if let Some(path) = rfd::FileDialog::new()
+                                .set_title("Load environment")
+                                .add_filter("Radiance HDR image", &["hdr"])
+                                .pick_file()
+                            {
+                                if let Some(state) = &mut self.state {
+                                    state.viewer.settings.environment = true;
+                                }
+                                self.load_environment(Some(path));
+                            }
+                        }
+                        UiAction::StudioEnvironment => self.load_environment(None),
                         UiAction::OpenUrl => {
                             if let Some(state) = &self.state {
                                 let url = state.viewer.url_prompt.text.trim().to_string();
@@ -739,6 +789,23 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Prepares an environment (`None`: the studio) on a worker thread;
+    /// it takes over when ready.
+    fn load_environment(&mut self, path: Option<PathBuf>) {
+        let Some(state) = &mut self.state else { return };
+        state.viewer.environment_loading = true;
+        state.window.request_redraw();
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            let src = match &path {
+                Some(p) => crate::env::load_hdr(p),
+                None => Ok(crate::env::studio(crate::camera::OrbitCamera::key_light())),
+            };
+            let result = src.map(|e| Box::new(crate::env::prepare(&e)));
+            let _ = proxy.send_event(UserEvent::EnvironmentReady(path, result));
+        });
     }
 
     /// Shows the recent list in the menu and on the empty view.

@@ -70,6 +70,16 @@ Finder.
 A `.gltf` that keeps its data in separate files gets no thumbnail; `.glb`
 and `.usdz` always work.
 
+## Lighting
+
+The model is lit by a key light (with its shadow) and a studio environment,
+which also shows in reflections and behind the model. The environment
+menu at the end of the bar at the top switches to an `.hdr` image of your
+own (any equirectangular Radiance HDR, such as those from Poly Haven) or
+to a plain background colour, and can keep the plain colour behind an
+environment (*Show as background*). *Exposure* in the View panel makes
+everything brighter or darker (double-click it for 0).
+
 ## Lights and cameras from the file
 
 If a glTF file has its own lights, turn on *Lights from the file* in the

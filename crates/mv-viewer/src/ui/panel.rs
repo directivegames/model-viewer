@@ -7,11 +7,17 @@ use super::widgets::{card, chip, keycap, property, segmented};
 use super::{Integration, ModelSummary, UiAction, short, style};
 use crate::renderer::{Settings, Shading};
 
+/// What the View card shows besides the settings.
+pub struct ViewExtras {
+    /// The file camera the view is at.
+    pub active_camera: Option<usize>,
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn show(
     ui: &mut Ui,
     settings: &mut Settings,
-    active_camera: Option<usize>,
+    extras: ViewExtras,
     model: Option<&ModelSummary>,
     selected_node: Option<usize>,
     tree_inactive: bool,
@@ -20,7 +26,7 @@ pub fn show(
     actions: &mut Vec<UiAction>,
 ) {
     ui.spacing_mut().item_spacing.y = 8.0;
-    view_card(ui, settings, model, active_camera, actions);
+    view_card(ui, settings, model, &extras, actions);
     if let Some(model) = model {
         model_card(ui, model, &mut settings.auto_reload);
         super::nodes::show(
@@ -44,9 +50,10 @@ fn view_card(
     ui: &mut Ui,
     s: &mut Settings,
     model: Option<&ModelSummary>,
-    active_camera: Option<usize>,
+    extras: &ViewExtras,
     actions: &mut Vec<UiAction>,
 ) {
+    let active_camera = extras.active_camera;
     card(ui, "View", true, |ui| {
         ui.spacing_mut().item_spacing.y = 6.0;
         segmented(
@@ -59,6 +66,7 @@ fn view_card(
                 (Shading::UvChecker, "UV", "4"),
             ],
         );
+        exposure_row(ui, s);
         let Some(model) = model else { return };
         if model.lights > 0 {
             ui.horizontal(|ui| {
@@ -99,6 +107,26 @@ fn view_card(
                 });
             });
         }
+    });
+}
+
+/// The exposure slider.
+fn exposure_row(ui: &mut Ui, s: &mut Settings) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Exposure").color(style::MUTED));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let range = crate::prefs::EXPOSURE_RANGE;
+            let r = ui
+                .add(
+                    egui::Slider::new(&mut s.exposure, -range..=range)
+                        .step_by(0.1)
+                        .custom_formatter(|v, _| format!("{v:+.1} EV")),
+                )
+                .on_hover_text("Brightness in stops; double-click for 0");
+            if r.double_clicked() {
+                s.exposure = 0.0;
+            }
+        });
     });
 }
 

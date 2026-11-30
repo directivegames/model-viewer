@@ -6,8 +6,8 @@
 
 use egui::{CornerRadius, Pos2, Rect};
 
-use super::style;
 use super::widgets::{key_button_width, key_state, key_toggle};
+use super::{UiAction, style};
 use crate::renderer::{DebugView, Settings, Shading, SkeletonMode};
 
 /// What the Bones toggle can do for the current model.
@@ -18,6 +18,15 @@ pub enum Bones {
     Available,
     /// An animation-only file: always on.
     Forced,
+}
+
+/// The environment around the model, for its picker.
+#[derive(Debug, Clone, Copy)]
+pub struct Env<'a> {
+    /// The loaded image's name (`None`: the built-in studio).
+    pub name: Option<&'a str>,
+    /// An image is being prepared.
+    pub loading: bool,
 }
 
 /// Whether the model has materials and textures to list.
@@ -37,6 +46,8 @@ pub fn show(
     ctx: &egui::Context,
     corner: Pos2,
     max_width: f32,
+    env: Env,
+    actions: &mut Vec<UiAction>,
     s: &mut Settings,
     wireframe_supported: bool,
     bones: Bones,
@@ -151,20 +162,80 @@ pub fn show(
                         key_toggle(ui, "Vsync", "V", &mut s.vsync)
                             .on_hover_text("Limit the frame rate to the display's refresh rate");
                         ui.add_space(4.0);
-                        ui.spacing_mut().interact_size = egui::vec2(26.0, 22.0);
-                        // The swatch's border is the widget fill; make it
-                        // stand out from the bar whatever the colour.
-                        let w = &mut ui.visuals_mut().widgets;
-                        w.inactive.bg_fill = egui::Color32::from_rgb(92, 100, 114);
-                        w.hovered.bg_fill = egui::Color32::from_rgb(150, 158, 170);
-                        ui.color_edit_button_rgb(&mut s.background)
-                            .on_hover_text("Background colour");
+                        environment(ui, s, env, actions);
+                        // The plain colour, where it shows.
+                        if !(s.environment && s.environment_background) {
+                            colour(ui, s);
+                        }
                         ui.add_space(2.0);
                     });
                 });
         })
         .response
         .rect
+}
+
+/// The environment picker: the studio, the loaded image, or none (a plain
+/// background colour and sky-and-ground light).
+fn environment(ui: &mut egui::Ui, s: &mut Settings, env: Env, actions: &mut Vec<UiAction>) {
+    let current = if env.loading {
+        "Loading…"
+    } else if !s.environment {
+        "Plain"
+    } else {
+        env.name.unwrap_or("Studio")
+    };
+    egui::ComboBox::from_id_salt("environment")
+        .selected_text(egui::RichText::new(current).size(13.0).color(style::TEXT))
+        .width(110.0)
+        .truncate()
+        .show_ui(ui, |ui| {
+            let studio = s.environment && env.name.is_none();
+            if ui.selectable_label(studio, "Studio").clicked() {
+                s.environment = true;
+                if env.name.is_some() {
+                    actions.push(UiAction::StudioEnvironment);
+                }
+            }
+            if let Some(name) = env.name
+                && ui.selectable_label(s.environment, name).clicked()
+            {
+                s.environment = true;
+            }
+            if ui
+                .selectable_label(!s.environment, "Plain colour")
+                .clicked()
+            {
+                s.environment = false;
+            }
+            ui.separator();
+            ui.add_enabled_ui(s.environment, |ui| {
+                ui.checkbox(&mut s.environment_background, "Show as background");
+            });
+            if ui.button("Load .hdr image…").clicked() {
+                actions.push(UiAction::LoadEnvironment);
+            }
+        })
+        .response
+        .on_hover_text(
+            "Environment: the light and reflections around the model, and the \
+             background. The built-in studio, an .hdr image of your own, or a \
+             plain colour",
+        );
+}
+
+/// The background colour swatch.
+fn colour(ui: &mut egui::Ui, s: &mut Settings) {
+    ui.scope(|ui| {
+        ui.spacing_mut().interact_size = egui::vec2(26.0, 22.0);
+        // The swatch's border is the widget fill; make it stand out from
+        // the bar whatever the colour.
+        let w = &mut ui.visuals_mut().widgets;
+        w.inactive.bg_fill = egui::Color32::from_rgb(92, 100, 114);
+        w.hovered.bg_fill = egui::Color32::from_rgb(150, 158, 170);
+        ui.color_edit_button_rgb(&mut s.background)
+            .on_hover_text("Background colour");
+    });
 }
 
 /// Starts a new row of the bar unless a button of `label` and `key` fits on

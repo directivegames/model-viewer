@@ -40,6 +40,11 @@ pub struct ShotOptions {
     pub camera: Option<usize>,
     /// Light with the file's lights.
     pub file_lights: bool,
+    /// The environment: `None` the studio, else an .hdr image, or off.
+    pub environment: Option<std::path::PathBuf>,
+    pub no_environment: bool,
+    /// Exposure in stops.
+    pub exposure: f32,
 }
 
 impl Default for ShotOptions {
@@ -64,6 +69,9 @@ impl Default for ShotOptions {
             transparent: false,
             camera: None,
             file_lights: false,
+            environment: None,
+            no_environment: false,
+            exposure: 0.0,
         }
     }
 }
@@ -98,6 +106,20 @@ pub fn run(model: &Path, out: &Path, opts: &ShotOptions) -> Result<(), String> {
     viewer.settings.skeleton = opts.skeleton;
     viewer.settings.debug = opts.debug;
     viewer.settings.file_lights = opts.file_lights;
+    viewer.settings.environment = !opts.no_environment;
+    viewer.settings.exposure = opts.exposure;
+    viewer.environment = opts
+        .environment
+        .as_deref()
+        .and_then(|p| p.file_name())
+        .map(|n| n.to_string_lossy().into_owned());
+    let env = match &opts.environment {
+        Some(path) => crate::env::load_hdr(path).map_err(|e| format!("{}: {e}", path.display()))?,
+        None => crate::env::studio(crate::camera::OrbitCamera::key_light()),
+    };
+    viewer
+        .renderer
+        .set_environment(device, queue, &crate::env::prepare(&env));
     viewer.texture_view.channel = opts.channel;
     viewer.texture_view.uv = opts.uv;
 

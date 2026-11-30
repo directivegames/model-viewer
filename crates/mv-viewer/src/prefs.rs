@@ -159,6 +159,26 @@ fn with_recent(mut list: Vec<String>, entry: &str) -> Vec<String> {
     list
 }
 
+/// The environment image the user loaded, if any (else the studio).
+pub fn load_environment() -> Option<PathBuf> {
+    read()["environment_file"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+}
+
+pub fn save_environment(path: Option<&std::path::Path>) {
+    edit(|m| {
+        m.insert(
+            "environment_file".into(),
+            json!(path.map(|p| p.to_string_lossy().into_owned())),
+        );
+    });
+}
+
+/// Exposure is kept within ± this many stops.
+pub const EXPOSURE_RANGE: f32 = 4.0;
+
 /// The view settings saved by the window, or the defaults.
 pub fn load_view() -> Settings {
     view_from_json(&read()["view"])
@@ -216,6 +236,11 @@ fn view_from_json(v: &Value) -> Settings {
         vsync: flag("vsync", d.vsync),
         auto_reload: flag("auto_reload", d.auto_reload),
         file_lights: flag("file_lights", d.file_lights),
+        environment: flag("environment", d.environment),
+        environment_background: flag("environment_background", d.environment_background),
+        exposure: v["exposure"].as_f64().map_or(d.exposure, |e| {
+            (e as f32).clamp(-EXPOSURE_RANGE, EXPOSURE_RANGE)
+        }),
         background,
     }
 }
@@ -251,6 +276,9 @@ fn view_to_json(s: &Settings) -> Value {
         "vsync": s.vsync,
         "auto_reload": s.auto_reload,
         "file_lights": s.file_lights,
+        "environment": s.environment,
+        "environment_background": s.environment_background,
+        "exposure": short(s.exposure),
         "background": s.background.map(short),
     })
 }
@@ -338,6 +366,9 @@ mod tests {
             vsync: false,
             auto_reload: false,
             file_lights: true,
+            environment: false,
+            exposure: 1.5,
+            environment_background: false,
             background: [0.25, 0.5, 0.05],
         };
         assert_eq!(view_from_json(&view_to_json(&s)), s);

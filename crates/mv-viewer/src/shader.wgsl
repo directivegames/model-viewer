@@ -27,6 +27,14 @@ struct Globals {
     // x: 1 = highlight the draws flagged in `highlighted`, y: 1 = draw
     // call colours (over any shading mode).
     debug: vec4<u32>,
+    // x: exposure factor, y: 1 = environment lighting, z: the reflection
+    // map's last level.
+    env: vec4<f32>,
+    // The environment's diffuse light: SH coefficients (rgb), already
+    // convolved and divided by pi.
+    sh: array<vec4<f32>, 9>,
+    // Clip space back to world space.
+    inv_view_proj: mat4x4<f32>,
 };
 @group(0) @binding(0) var<uniform> g: Globals;
 
@@ -46,6 +54,11 @@ struct Light {
 // The key light's depth from the shadow pass. Not bound in that pass.
 @group(3) @binding(0) var shadow_map: texture_depth_2d;
 @group(3) @binding(1) var shadow_smp: sampler_comparison;
+// The environment (equirectangular), one roughness per mip level, and the
+// split-sum BRDF table (n.v across, roughness down).
+@group(3) @binding(2) var env_tex: texture_2d<f32>;
+@group(3) @binding(3) var env_smp: sampler;
+@group(3) @binding(4) var brdf_lut: texture_2d<f32>;
 
 struct Draw {
     model: mat4x4<f32>,
@@ -360,17 +373,79 @@ fn shade(v: VsOut, front: bool) -> Shaded {
         }
     }
 
-    // Ambient: hemisphere light for diffuse, and a rough environment stand-in
-    // for reflections so metals are not black.
-    let hemi = mix(g.ground.rgb, g.sky.rgb, n.y * 0.5 + 0.5);
     let r = reflect(-view, n);
-    let env = mix(g.ground.rgb, g.sky.rgb, r.y * 0.5 + 0.5);
-    let f_amb = f0 + (max(vec3<f32>(1.0 - roughness), f0) - f0) * pow(1.0 - n_v, 5.0);
-    let ambient = (diffuse_color * hemi + f_amb * env * (1.2 - 0.6 * roughness)) * occlusion
-        * ambient_scale;
+    var ambient: vec3<f32>;
+    if (g.env.y > 0.5) {
+        // The environment: its diffuse light, and its reflection blurred
+        // to the roughness, scaled by the split-sum table.
+        let lut = textureSampleLevel(brdf_lut, env_smp,
+            clamp(vec2<f32>(n_v, roughness), vec2<f32>(0.02), vec2<f32>(0.98)), 0.0).rg;
+        let reflected = textureSampleLevel(env_tex, env_smp, equirect(r),
+            roughness * g.env.z).rgb;
+        ambient = diffuse_color * sh_light(n) + reflected * (f0 * lut.x + lut.y);
+    } else {
+        // Hemisphere light for diffuse, and a rough environment stand-in
+        // for reflections so metals are not black.
+        let hemi = mix(g.ground.rgb, g.sky.rgb, n.y * 0.5 + 0.5);
+        let env = mix(g.ground.rgb, g.sky.rgb, r.y * 0.5 + 0.5);
+        let f_amb = f0 + (max(vec3<f32>(1.0 - roughness), f0) - f0) * pow(1.0 - n_v, 5.0);
+        ambient = diffuse_color * hemi + f_amb * env * (1.2 - 0.6 * roughness);
+    }
+    ambient *= occlusion * ambient_scale;
 
-    out.color = vec4<f32>(tonemap(direct + ambient + emissive), base.a);
+    out.color = vec4<f32>(tonemap((direct + ambient + emissive) * g.env.x), base.a);
     return out;
+}
+
+struct BgOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) ndc: vec2<f32>,
+};
+
+// The environment behind everything: one triangle covering the view.
+@vertex
+fn vs_background(@builtin(vertex_index) i: u32) -> BgOut {
+    let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0;
+    var o: BgOut;
+    o.clip = vec4<f32>(p, 1.0, 1.0);
+    o.ndc = p;
+    return o;
+}
+
+@fragment
+fn fs_background(v: BgOut) -> @location(0) vec4<f32> {
+    let far = g.inv_view_proj * vec4<f32>(v.ndc, 1.0, 1.0);
+    let dir = normalize(far.xyz / far.w - g.eye.xyz);
+    let c = textureSampleLevel(env_tex, env_smp, equirect(dir), 0.0).rgb;
+    return vec4<f32>(tonemap(c * g.env.x), 1.0);
+}
+
+// Equirectangular coordinates of a direction (u from -Z through +X, v from
+// the top), as `env.rs` lays the image out.
+fn equirect(d: vec3<f32>) -> vec2<f32> {
+    let u = fract(atan2(d.x, -d.z) / (2.0 * PI));
+    let v = acos(clamp(d.y, -1.0, 1.0)) / PI;
+    return vec2<f32>(u, v);
+}
+
+// The environment's diffuse light on a surface facing `n`.
+fn sh_light(n: vec3<f32>) -> vec3<f32> {
+    let b = array<f32, 9>(
+        0.282095,
+        0.488603 * n.y,
+        0.488603 * n.z,
+        0.488603 * n.x,
+        1.092548 * n.x * n.y,
+        1.092548 * n.y * n.z,
+        0.315392 * (3.0 * n.z * n.z - 1.0),
+        1.092548 * n.x * n.z,
+        0.546274 * (n.x * n.x - n.y * n.y),
+    );
+    var c = vec3<f32>(0.0);
+    for (var i = 0; i < 9; i++) {
+        c += g.sh[i].rgb * b[i];
+    }
+    return max(c, vec3<f32>(0.0));
 }
 
 // Light reflected towards `view` per unit of light arriving from `l`

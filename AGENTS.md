@@ -125,6 +125,10 @@ screenshots (`docs/images/`, made with `--screenshot`, commands in
 - To check viewer rendering or UI changes without a window, use
   `ModelViewer --screenshot <out.png> [--no-ui] [--shading normals] [--wireframe] [--draw-calls] [--materials] [--material <n>] [--textures] [--texture <n>] [--skeleton bones|names] [--click <x>,<y>] [--node <n>] [--channel <c>] [--uv] <model>`
   and look at the images. It needs a GPU (or a software adapter).
+- Image-based lighting (`crates/mv-viewer/src/env.rs`): the built-in studio
+  environment or a loaded `.hdr` is prepared on the CPU (reflection levels
+  blurred with GGX, nine SH coefficients for diffuse light, the split-sum
+  BRDF table) and bound with the shadow map in group 3.
 - `crates/mv-viewer/src/shader.wgsl` is validated by a unit test with `naga`;
   keep that test passing. Uniform structs in `renderer.rs` must match the WGSL
   layouts field for field.
