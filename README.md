@@ -210,6 +210,7 @@ The full list is in [docs/formats.md](docs/formats.md).
 
 ## More
 
+- What's new in each version: [CHANGELOG.md](CHANGELOG.md).
 - Your view settings are remembered between runs.
 - Building from source and developer tools:
   [docs/development.md](docs/development.md).

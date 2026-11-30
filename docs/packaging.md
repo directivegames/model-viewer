@@ -184,8 +184,10 @@ git push origin v0.2.0
     generic file icon fails. The images are kept as `smoke-windows`,
     `smoke-macos` and `smoke-linux` artifacts.
 - **release** (tags only): creates the GitHub release with the setup exe,
-  the disk image, the Linux package and `SHA256SUMS.txt`, short download notes and GitHub's
-  generated change list. A tag with a hyphen (`v0.2.0-beta.1`) makes a pre-release.
+  the disk image, the Linux package and `SHA256SUMS.txt`. Its notes are
+  the version's section of `CHANGELOG.md`
+  (`.github/scripts/release-notes.sh`; every job checks it exists before
+  building a tag), then the downloads and GitHub's compare link. A tag with a hyphen (`v0.2.0-beta.1`) makes a pre-release.
 
 Pull requests that change packaging or platform code (the `paths` list in
 the workflow) run the two build jobs and their smoke tests too, without a
@@ -229,6 +231,10 @@ the settings file out of your profile.
 ## Before a release
 
 - [ ] Set the version in `Cargo.toml` (`[workspace.package]`).
+- [ ] Write the release notes: a `## <version> (<date>)` section at the
+      top of `CHANGELOG.md`, for users (what is new, what changed, what
+      to do when upgrading). The release workflow publishes it and fails
+      without it.
 - [ ] `cargo fmt --all --check`, `cargo clippy --workspace --all-targets`,
       `cargo test --workspace`.
 - [ ] Run the Release workflow by hand and download its installers (or

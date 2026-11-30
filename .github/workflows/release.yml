@@ -7,8 +7,9 @@
 #                                                 workflow artifacts)
 #   pull request touching packaging (paths below) -> build only
 #
-# The tag must match `version` in Cargo.toml ([workspace.package]). A tag
-# with a hyphen (v0.2.0-beta.1) makes a pre-release. Builds are not
+# The tag must match `version` in Cargo.toml ([workspace.package]), and
+# CHANGELOG.md must have a section for it: it becomes the release notes. A
+# tag with a hyphen (v0.2.0-beta.1) makes a pre-release. Builds are not
 # code-signed (macOS: ad hoc); see docs/packaging.md.
 #
 # Before uploading, each job smoke-tests the build as a user installs it
@@ -375,6 +376,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            CHANGELOG.md
+            .github/scripts
       - uses: actions/download-artifact@v8
         with:
           pattern: "{windows,macos,linux}"
@@ -392,8 +398,12 @@ jobs:
         run: |
           prerelease=()
           [[ $TAG == *-* ]] && prerelease=(--prerelease)
-          cat > notes.md <<'EOF'
-          Downloads:
+          # What changed, from CHANGELOG.md, then the downloads.
+          bash .github/scripts/release-notes.sh "${TAG#v}" > notes.md
+          cat >> notes.md <<'EOF'
+
+          ### Downloads
+
           - **Windows** (x64, Windows 10/11): `ModelViewer-@VERSION@-windows-x64-setup.exe`: installs for you only (no administrator rights needed, except for Explorer thumbnails) or for all users, with a Start menu entry and an uninstaller.
           - **macOS** (Apple silicon and Intel, macOS 11+): `ModelViewer-@VERSION@-macos-universal.dmg`: open it and drag `ModelViewer.app` to Applications.
           - **Linux** (x64, glibc 2.35 or later, Vulkan): `ModelViewer-@VERSION@-linux-x64.tar.gz`: unpack it and run `./install.sh` (just you) or `sudo ./install.sh` (everyone; GNOME Files shows thumbnails only then).
