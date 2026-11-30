@@ -21,10 +21,13 @@ Usage:
       Build the release installer for this platform in target/dist/ from the
       files staged in target/dist/<name>/:
       Windows: ModelViewer.exe + ModelViewerShell.dll; macOS: ModelViewer.app
-      (via platform/macos/bundle.sh; --universal for Apple silicon + Intel).
-      Both with README.txt, THIRD-PARTY-NOTICES.txt and the licence texts.
+      (via platform/macos/bundle.sh; --universal for Apple silicon + Intel);
+      Linux: ModelViewer, install.sh and share/ (menu entry, icon, file
+      types, thumbnailer; platform/linux/).
+      All with README.txt, THIRD-PARTY-NOTICES.txt and the licence texts.
       The installer: Windows <name>-setup.exe (Inno Setup 6,
-      platform/windows/installer.iss), macOS <name>.dmg (hdiutil).
+      platform/windows/installer.iss), macOS <name>.dmg (hdiutil), Linux
+      <name>.tar.gz (tar).
       --no-installer stops after staging.
   cargo xtask notices [-o <file>] [--target <triple>]...
       Write the third-party notices (default: target/dist/THIRD-PARTY-NOTICES.txt
@@ -229,8 +232,13 @@ fn dist(args: &[String]) -> Result<(), String> {
         build_windows(&root, &version)?
     } else if cfg!(target_os = "macos") {
         build_macos(&root, &version, universal)?
+    } else if cfg!(target_os = "linux") {
+        if universal {
+            return Err("--universal is for macOS".into());
+        }
+        build_linux(&root, &version)?
     } else {
-        return Err("dist supports Windows and macOS".into());
+        return Err("dist supports Windows, macOS and Linux".into());
     };
 
     // Stage: target/dist/<name>/ holds everything that goes in the
@@ -245,8 +253,10 @@ fn dist(args: &[String]) -> Result<(), String> {
     }
     let readme = if cfg!(windows) {
         "platform/windows/README.txt"
-    } else {
+    } else if cfg!(target_os = "macos") {
         "platform/macos/README.txt"
+    } else {
+        "platform/linux/README.txt"
     };
     let text = std::fs::read_to_string(root.join(readme)).map_err(|e| format!("{readme}: {e}"))?;
     write_text(
@@ -282,8 +292,10 @@ fn dist(args: &[String]) -> Result<(), String> {
     }
     let installer = if cfg!(windows) {
         windows_installer(&root, &version, &stage, &dist)?
-    } else {
+    } else if cfg!(target_os = "macos") {
         macos_dmg(&version, &stage, &dist)?
+    } else {
+        linux_tarball(&stage, &dist)?
     };
     let size = std::fs::metadata(&installer).map(|m| m.len()).unwrap_or(0);
     println!("\n{}: {:.1} MB", installer.display(), size as f64 / 1e6);
@@ -380,6 +392,62 @@ fn macos_dmg(version: &str, stage: &Path, dist: &Path) -> Result<PathBuf, String
 #[cfg(not(unix))]
 fn macos_dmg(_: &str, _: &Path, _: &Path) -> Result<PathBuf, String> {
     Err("a disk image needs macOS".into())
+}
+
+/// Packs the staged folder into `target/dist/<name>.tar.gz`, keeping the
+/// folder as its top level (`install.sh` and the updater expect that).
+fn linux_tarball(stage: &Path, dist: &Path) -> Result<PathBuf, String> {
+    let name = file_name(stage)?;
+    let out = dist.join(format!("{name}.tar.gz"));
+    run(Command::new("tar")
+        .arg("-czf")
+        .arg(&out)
+        .arg("--owner=0")
+        .arg("--group=0")
+        .arg("-C")
+        .arg(dist)
+        .arg(name))?;
+    Ok(out)
+}
+
+/// Builds the Linux program; the rest of the package is platform/linux/.
+fn build_linux(root: &Path, version: &str) -> Result<Build, String> {
+    run(Command::new(cargo()).current_dir(root).args([
+        "build",
+        "--release",
+        "--locked",
+        "-p",
+        "mv-viewer",
+        "--target-dir",
+        &dist_target_dir(root).to_string_lossy(),
+    ]))?;
+    let release = dist_target_dir(root).join("release");
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        other => other,
+    };
+    let linux = root.join("platform/linux");
+    let mut files: Staged = vec![
+        (release.join("ModelViewer"), PathBuf::from("ModelViewer")),
+        (linux.join("install.sh"), PathBuf::from("install.sh")),
+        (
+            root.join("assets/icon/icon-256.png"),
+            PathBuf::from("share/model-viewer.png"),
+        ),
+    ];
+    for f in [
+        "model-viewer.desktop",
+        "model-viewer.xml",
+        "model-viewer.thumbnailer",
+    ] {
+        files.push((linux.join(f), Path::new("share").join(f)));
+    }
+    Ok(Build {
+        name: format!("ModelViewer-{version}-linux-{arch}"),
+        targets: vec![host_target()?],
+        files,
+    })
 }
 
 fn file_name(path: &Path) -> Result<&str, String> {
@@ -503,6 +571,9 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
             from.display()
         ));
     } else {
+        if let Some(parent) = to.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+        }
         std::fs::copy(from, to)
             .map_err(|e| format!("{} -> {}: {e}", from.display(), to.display()))?;
     }
@@ -515,6 +586,19 @@ fn list_stage(stage: &Path) -> Result<(), String> {
         &[
             "ModelViewer.exe",
             "ModelViewerShell.dll",
+            "README.txt",
+            "THIRD-PARTY-NOTICES.txt",
+            "LICENSE-MIT.txt",
+            "LICENSE-APACHE.txt",
+        ]
+    } else if cfg!(target_os = "linux") {
+        &[
+            "ModelViewer",
+            "install.sh",
+            "share/model-viewer.desktop",
+            "share/model-viewer.xml",
+            "share/model-viewer.thumbnailer",
+            "share/model-viewer.png",
             "README.txt",
             "THIRD-PARTY-NOTICES.txt",
             "LICENSE-MIT.txt",

@@ -32,6 +32,12 @@ pub fn asset_suffixes() -> &'static [&'static str] {
         } else {
             &["-macos-universal.dmg", "-macos-x86_64.dmg"]
         }
+    } else if cfg!(target_os = "linux") {
+        if cfg!(target_arch = "aarch64") {
+            &["-linux-arm64.tar.gz"]
+        } else {
+            &["-linux-x64.tar.gz"]
+        }
     } else if cfg!(target_arch = "aarch64") {
         &["-windows-arm64-setup.exe"]
     } else {

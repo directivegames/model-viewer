@@ -6,6 +6,8 @@ mod gizmo;
 mod inspect;
 mod list;
 pub mod materials;
+#[cfg(not(any(windows, target_os = "macos")))]
+mod menubar;
 pub mod nodes;
 mod open_url;
 mod panel;
@@ -182,6 +184,11 @@ pub enum UiAction {
     LoadEnvironment,
     /// Back to the built-in studio environment.
     StudioEnvironment,
+    /// An item of the menu bar drawn in the window (Linux).
+    #[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
+    Command(crate::command::Command),
+    #[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
+    ClearRecent,
 }
 
 /// The panel's Explorer section (Windows: file association and thumbnail
@@ -239,6 +246,10 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
         updates::dialog(ui.ctx(), u, show_updates, &mut actions);
     }
     open_url::dialog(ui.ctx(), url_prompt, &mut actions);
+
+    // Windows and macOS have a native menu bar (`menu.rs`).
+    #[cfg(not(any(windows, target_os = "macos")))]
+    menubar::show(ui, recent, &mut actions);
 
     egui::Panel::right("details")
         .resizable(true)

@@ -20,7 +20,15 @@ pub fn open(instance: wgpu::Instance, surface: Option<&wgpu::Surface>) -> Result
         force_fallback_adapter: false,
         apply_limit_buckets: false,
     }))
-    .map_err(|e| format!("no suitable GPU adapter: {e}"))?;
+    .map_err(|e| {
+        if cfg!(target_os = "linux") {
+            format!(
+                "no suitable GPU adapter: {e}. Model Viewer needs Vulkan; install your                  graphics driver's Vulkan support (on Ubuntu or Debian: mesa-vulkan-drivers)"
+            )
+        } else {
+            format!("no suitable GPU adapter: {e}")
+        }
+    })?;
 
     let optional = wgpu::Features::POLYGON_MODE_LINE;
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {

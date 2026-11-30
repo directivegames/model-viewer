@@ -3,12 +3,13 @@
 //! At every start (if enabled) and on request, a worker thread
 //! asks GitHub for the latest release. If it is newer, the window offers it;
 //! installing downloads the installer for this platform (Windows setup exe,
-//! macOS disk image), checks it against the release's `SHA256SUMS.txt`, and
-//! installs it (see [`install`]). The new version runs after a restart.
+//! macOS disk image, Linux `.tar.gz`), checks it against the release's
+//! `SHA256SUMS.txt`, and installs it (see [`install`]). The new version runs
+//! after a restart.
 //!
 //! Only copies installed from a release update themselves (on Windows, with
-//! the installer); a development build only checks and links to the release
-//! page.
+//! the installer; on Linux, with `install.sh`); a development build only
+//! checks and links to the release page.
 
 pub mod github;
 pub mod install;
@@ -306,8 +307,10 @@ pub fn open_url(url: &str) {
         std::process::Command::new("rundll32")
             .args(["url.dll,FileProtocolHandler", url])
             .spawn()
-    } else {
+    } else if cfg!(target_os = "macos") {
         std::process::Command::new("open").arg(url).spawn()
+    } else {
+        std::process::Command::new("xdg-open").arg(url).spawn()
     };
     if let Err(e) = result {
         eprintln!("ModelViewer: cannot open {url}: {e}");

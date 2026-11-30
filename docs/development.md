@@ -159,7 +159,7 @@ repository, each with its licence file, and FBX and USD cubes written by
 
 ## Status
 
-CI runs formatting, clippy and the tests on Windows and macOS for every pull
+CI runs formatting, clippy and the tests on Windows, macOS and Linux for every pull
 request and push to `main`; the release workflow also builds the
 installers and smoke-tests them as installed (renders, the Explorer
 thumbnail through the shell, a self-update, the uninstaller, an all-users

@@ -5,7 +5,7 @@
 A desktop viewer for 3D models: glTF 2.0 (`.glb`, `.gltf`), then FBX and USD
 (`.usd`, `.usda`, `.usdc`, `.usdz`), converted on load to the same scene.
 
-- Runs on Windows and macOS.
+- Runs on Windows, macOS and Linux.
 - Nothing for users to install: libraries are compiled into the binaries.
 - Double-clicking a model in Explorer or Finder opens it in the viewer.
 - Explorer and Finder show a rendered thumbnail of each model.

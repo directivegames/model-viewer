@@ -10,6 +10,10 @@
 //!   copied next to the running bundle with `ditto`, and the running bundle
 //!   is renamed aside and replaced in one rename; the old bundle is deleted
 //!   on the next start. Any failure puts it back.
+//! - Linux: the release's `.tar.gz`. It is unpacked into a temporary
+//!   folder and its `install.sh` installs it into the same place as the
+//!   running copy (`<prefix>/lib/model-viewer`), which replaces files by
+//!   renaming, so the running program is not disturbed.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -24,7 +28,14 @@ pub enum Install {
     Setup { dir: PathBuf, all_users: bool },
     /// macOS: the `.app` bundle.
     Bundle(PathBuf),
+    /// Linux: the folder `install.sh` put `ModelViewer` in,
+    /// `<prefix>/lib/model-viewer`.
+    Folder(PathBuf),
 }
+
+/// What `install.sh` leaves next to the program (Linux): how an installed
+/// copy is told from a bare binary.
+const UNINSTALLER: &str = "uninstall.sh";
 
 /// Next to the bundle while it is being replaced (macOS).
 const STAGING: &str = ".ModelViewer-update";
@@ -54,6 +65,20 @@ fn locate_from(exe: &Path, all_users: impl Fn(&Path) -> Option<bool>) -> Result<
                  release page instead",
             )?;
         Ok(Install::Bundle(bundle.to_path_buf()))
+    } else if cfg!(target_os = "linux") {
+        let dir = exe
+            .parent()
+            .filter(|d| d.join(UNINSTALLER).is_file())
+            .ok_or(
+                "this copy was not installed with install.sh; download the new version                  from the release page instead",
+            )?;
+        if !writable(dir) {
+            return Err(format!(
+                "Model Viewer is installed for all users in {}: download the new version                  from the release page and run its install.sh with sudo",
+                dir.display()
+            ));
+        }
+        Ok(Install::Folder(dir.to_path_buf()))
     } else {
         let not_installed = "this copy was not installed with the installer; download the \
                              new version from the release page instead";
@@ -64,6 +89,14 @@ fn locate_from(exe: &Path, all_users: impl Fn(&Path) -> Option<bool>) -> Result<
             all_users,
         })
     }
+}
+
+/// Whether this process can create files in `dir`.
+fn writable(dir: &Path) -> bool {
+    let probe = dir.join(format!(".ModelViewer-probe-{}", std::process::id()));
+    let ok = fs::write(&probe, b"").is_ok();
+    let _ = fs::remove_file(&probe);
+    ok
 }
 
 #[cfg(windows)]
@@ -107,6 +140,7 @@ pub fn install(target: &Install, version: &str, download: &[u8]) -> Result<(), S
             fs::write(&path, download).map_err(|e| format!("cannot save {}: {e}", path.display()))
         }
         Install::Bundle(bundle) => install_bundle(bundle, download),
+        Install::Folder(dir) => install_folder(dir, download),
     }
 }
 
@@ -146,6 +180,7 @@ pub fn cleanup(target: &Install) {
                 let _ = fs::remove_dir_all(parent.join(STAGING));
             }
         }
+        Install::Folder(_) => {}
     }
 }
 
@@ -158,6 +193,15 @@ pub fn relaunch(target: &Install, version: &str, model: Option<&Path>) -> Result
         Install::Bundle(bundle) => {
             let mut cmd = std::process::Command::new("open");
             cmd.arg("-n").arg(bundle).arg("--args");
+            if let Some(m) = model {
+                cmd.arg(m);
+            }
+            cmd.spawn()
+                .map(drop)
+                .map_err(|e| format!("cannot start the new version: {e}"))
+        }
+        Install::Folder(dir) => {
+            let mut cmd = std::process::Command::new(dir.join("ModelViewer"));
             if let Some(m) = model {
                 cmd.arg(m);
             }
@@ -275,8 +319,41 @@ fn install_bundle(_: &Path, _: &[u8]) -> Result<(), String> {
     Err("app bundles update only on macOS".into())
 }
 
+/// Unpacks the release archive and runs its `install.sh` for the prefix
+/// `dir` was installed under (`<prefix>/lib/model-viewer`).
+fn install_folder(dir: &Path, archive: &[u8]) -> Result<(), String> {
+    use std::process::Command;
+
+    let prefix = dir
+        .parent()
+        .and_then(Path::parent)
+        .ok_or("cannot tell where Model Viewer is installed")?;
+    let scratch = std::env::temp_dir().join(format!("ModelViewer-update-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&scratch);
+    let unpacked = scratch.join("unpacked");
+    fs::create_dir_all(&unpacked).map_err(|e| format!("{}: {e}", scratch.display()))?;
+    let result = (|| {
+        let file = scratch.join("update.tar.gz");
+        fs::write(&file, archive).map_err(|e| format!("cannot save the download: {e}"))?;
+        run(Command::new("tar")
+            .arg("-xzf")
+            .arg(&file)
+            .arg("-C")
+            .arg(&unpacked))?;
+        // One folder, ModelViewer-<version>-linux-<arch>, holding install.sh.
+        let script = fs::read_dir(&unpacked)
+            .map_err(|e| e.to_string())?
+            .flatten()
+            .map(|e| e.path().join("install.sh"))
+            .find(|p| p.is_file())
+            .ok_or("the download has no install.sh")?;
+        run(Command::new("sh").arg(&script).arg("--prefix").arg(prefix))
+    })();
+    let _ = fs::remove_dir_all(&scratch);
+    result
+}
+
 /// Runs a command; its error output becomes the error.
-#[cfg(target_os = "macos")]
 fn run(cmd: &mut std::process::Command) -> Result<(), String> {
     let program = cmd.get_program().to_string_lossy().into_owned();
     let out = cmd
@@ -341,6 +418,20 @@ mod tests {
                 Ok(Install::Bundle("/Applications/ModelViewer.app".into()))
             );
             assert!(locate_from(Path::new("/usr/local/bin/ModelViewer"), |_| None).is_err());
+        } else if cfg!(target_os = "linux") {
+            let exe = Path::new("/usr/local/bin/ModelViewer");
+            assert!(
+                locate_from(exe, |_| None)
+                    .unwrap_err()
+                    .contains("not installed with install.sh")
+            );
+            let dir = temp_dir("folder");
+            fs::write(dir.join(UNINSTALLER), b"").unwrap();
+            assert_eq!(
+                locate_from(&dir.join("ModelViewer"), |_| None),
+                Ok(Install::Folder(dir.clone()))
+            );
+            let _ = fs::remove_dir_all(&dir);
         } else {
             let exe = Path::new(r"C:\Program Files\Model Viewer\ModelViewer.exe");
             assert!(

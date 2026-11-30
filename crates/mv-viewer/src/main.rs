@@ -31,6 +31,7 @@ mod renderer;
 mod screenshot;
 mod skeleton;
 mod stats;
+mod thumbnail;
 mod ui;
 mod update;
 mod viewer;
@@ -53,6 +54,8 @@ Usage:
       (run as administrator) also show their thumbnails in Explorer.
   ModelViewer --unregister [--all-users]
       Undo --register
+  ModelViewer --thumbnail <size> <model> <out.png>
+      Draw the model's thumbnail, size pixels square (for file managers)
   ModelViewer --update
       Install the latest release from GitHub, if it is newer
   ModelViewer --version
@@ -99,6 +102,11 @@ enum Command {
     Unregister {
         all_users: bool,
     },
+    Thumbnail {
+        size: u32,
+        model: PathBuf,
+        out: PathBuf,
+    },
     Update,
     Version,
     Help,
@@ -116,6 +124,7 @@ fn main() -> ExitCode {
             Command::Screenshot { model, out, opts } => screenshot::run(&model, &out, &opts),
             Command::Register { all_users } => integration::register_cli(all_users),
             Command::Unregister { all_users } => integration::unregister_cli(all_users),
+            Command::Thumbnail { size, model, out } => thumbnail::run(size, &model, &out),
             Command::Update => update::update_cli(),
             Command::Version => {
                 println!("Model Viewer {}", env!("CARGO_PKG_VERSION"));
@@ -202,6 +211,32 @@ fn parse_args() -> Result<Command, String> {
                     ));
                 }
                 return Ok(Command::Update);
+            }
+            "--thumbnail" => {
+                let rest: Vec<_> = args.collect();
+                let [size, model, out] = rest.as_slice() else {
+                    return Err(format!(
+                        "--thumbnail takes <size> <model> <out.png>
+
+{USAGE}"
+                    ));
+                };
+                if !positional.is_empty() || screenshot.is_some() {
+                    return Err(format!(
+                        "--thumbnail takes <size> <model> <out.png>
+
+{USAGE}"
+                    ));
+                }
+                let size = size
+                    .to_str()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or_else(|| format!("--thumbnail: invalid size `{}`", size.display()))?;
+                return Ok(Command::Thumbnail {
+                    size,
+                    model: PathBuf::from(model),
+                    out: PathBuf::from(out),
+                });
             }
             "--register" | "--unregister" => {
                 let rest: Vec<_> = args.collect();

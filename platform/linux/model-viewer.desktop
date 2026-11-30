@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Model Viewer
+GenericName=3D Model Viewer
+Comment=View glTF, FBX and USD 3D models
+Exec=ModelViewer %f
+TryExec=ModelViewer
+Icon=model-viewer
+Terminal=false
+Categories=Graphics;3DGraphics;Viewer;
+MimeType=model/gltf-binary;model/gltf+json;model/x-fbx;model/x-usd;model/vnd.usda;model/x-usdc;model/vnd.usdz+zip;
+Keywords=3D;glTF;GLB;FBX;USD;USDZ;model;mesh;
+StartupWMClass=ModelViewer

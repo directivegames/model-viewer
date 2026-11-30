@@ -1,6 +1,6 @@
 # Checks every pull request (and every push to main): formatting, clippy
-# with warnings as errors, and the tests, on Windows and macOS (the two
-# platforms the app ships for; Linux is not supported). Packaging and the
+# with warnings as errors, and the tests, on Windows, macOS and Linux (the
+# platforms the app ships for). Packaging and the
 # smoke tests live in release.yml, which also runs on pull requests that
 # touch packaging code.
 
@@ -48,6 +48,8 @@ jobs:
             os: windows-latest
           - name: macOS
             os: macos-latest
+          - name: Linux
+            os: ubuntu-22.04
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7

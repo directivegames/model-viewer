@@ -236,15 +236,13 @@ impl ApplicationHandler<UserEvent> for App {
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
         if let UserEvent::Menu(id) = &event {
-            #[cfg(any(windows, target_os = "macos"))]
-            if id == crate::menu::CLEAR_RECENT {
+            if id == crate::command::CLEAR_RECENT {
                 crate::prefs::clear_recent();
                 self.set_recent(Vec::new());
                 return;
             }
-            #[cfg(any(windows, target_os = "macos"))]
             if let Some(i) = id
-                .strip_prefix(crate::menu::RECENT_PREFIX)
+                .strip_prefix(crate::command::RECENT_PREFIX)
                 .and_then(|i| i.parse().ok())
             {
                 self.open_recent(i);
@@ -420,6 +418,11 @@ impl ApplicationHandler<UserEvent> for App {
                         }
                         UiAction::RestartForUpdate => self.restart_for_update(event_loop),
                         UiAction::OpenRecent(i) => self.open_recent(i),
+                        UiAction::Command(command) => self.run_command(command, event_loop),
+                        UiAction::ClearRecent => {
+                            crate::prefs::clear_recent();
+                            self.set_recent(Vec::new());
+                        }
                         UiAction::LoadEnvironment => {
                             if let Some(path) = rfd::FileDialog::new()
                                 .set_title("Load environment")
@@ -577,6 +580,13 @@ impl ApplicationHandler<UserEvent> for App {
                         } else {
                             Command::SaveView
                         }
+                    }
+                    // Linux desktops quit with Ctrl+Q (Windows: Alt+F4,
+                    // macOS: the menu's Cmd+Q).
+                    Key::Character("q") | Key::Character("Q")
+                        if ctrl && cfg!(target_os = "linux") =>
+                    {
+                        Command::Quit
                     }
                     Key::Character(c) if !ctrl => {
                         match Command::from_key(&c.to_ascii_lowercase()) {

@@ -20,6 +20,10 @@ image = { version = "0.25", default-features = false, features = ["png", "hdr"] 
 mv-core = { version = "0.5.0", path = "../mv-core" }
 pollster = "1.0.3"
 rfd = { version = "0.18.0", default-features = false }
+# The clipboard for Copy View (images) and Open URL (text).
+arboard = { version = "3.7", default-features = false, features = ["image-data"] }
+# Thumbnails for Linux file managers (`--thumbnail`).
+mv-thumb = { version = "0.5.0", path = "../mv-thumb" }
 # Updates from GitHub releases: HTTPS with the system's certificate store,
 # SHA-256 of the download.
 semver = "1"
@@ -29,11 +33,18 @@ ureq = { version = "3.5", default-features = false, features = ["rustls", "platf
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "dx12", "metal", "vulkan", "wgsl"] }
 winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 
-# The native menu bar (Win32 and AppKit backends; no GTK), and the
-# clipboard for Copy View (images only).
+# The native menu bar (Win32 and AppKit backends; no GTK: Linux gets a menu
+# bar drawn with egui).
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 muda = { version = "0.22", default-features = false }
-arboard = { version = "3.7", default-features = false, features = ["image-data"] }
+
+# Linux: X11 and Wayland windows (Wayland libraries loaded at run time, title
+# bars drawn by the app where the compositor does not draw them) and file
+# dialogs through the desktop portal. The GPU is used through Vulkan only:
+# the shaders need storage buffers, which OpenGL drivers often lack.
+[target.'cfg(target_os = "linux")'.dependencies]
+winit = { version = "0.30", default-features = false, features = ["x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita"] }
+rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal", "wayland"] }
 
 [target.'cfg(windows)'.dependencies]
 shell = { package = "mv-shell-win", version = "0.5.0", path = "../mv-shell-win" }

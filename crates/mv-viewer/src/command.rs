@@ -3,6 +3,10 @@
 
 use crate::renderer::Shading;
 
+/// Menu item IDs of the recent entries ("recent-0", …) and of Clear Recent.
+pub const RECENT_PREFIX: &str = "recent-";
+pub const CLEAR_RECENT: &str = "recent-clear";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
     Open,

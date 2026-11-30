@@ -11,17 +11,13 @@ use muda::accelerator::{Accelerator, Code, Modifiers};
 use muda::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use winit::window::Window;
 
-use crate::command::Command;
+use crate::command::{CLEAR_RECENT, Command, RECENT_PREFIX};
 
 pub struct MenuBar {
     menu: Menu,
     /// File > Open Recent, rebuilt by [`MenuBar::set_recent`].
     recent: Submenu,
 }
-
-/// Menu item IDs of the recent entries ("recent-0", …) and of Clear Recent.
-pub const RECENT_PREFIX: &str = "recent-";
-pub const CLEAR_RECENT: &str = "recent-clear";
 
 /// Ctrl on Windows, Cmd on macOS.
 const PRIMARY: Modifiers = if cfg!(target_os = "macos") {

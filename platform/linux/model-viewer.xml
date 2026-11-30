@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- File types Model Viewer opens (shared-mime-info). glTF is also in
+     recent shared-mime-info releases; defining it here again is harmless. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="model/gltf-binary">
+    <comment>glTF binary model</comment>
+    <generic-icon name="model"/>
+    <magic priority="80">
+      <match type="string" offset="0" value="glTF"/>
+    </magic>
+    <glob pattern="*.glb"/>
+  </mime-type>
+  <mime-type type="model/gltf+json">
+    <comment>glTF model</comment>
+    <sub-class-of type="application/json"/>
+    <generic-icon name="model"/>
+    <glob pattern="*.gltf"/>
+  </mime-type>
+  <mime-type type="model/x-fbx">
+    <comment>FBX model</comment>
+    <generic-icon name="model"/>
+    <magic priority="80">
+      <match type="string" offset="0" value="Kaydara FBX Binary"/>
+    </magic>
+    <glob pattern="*.fbx"/>
+  </mime-type>
+  <mime-type type="model/x-usd">
+    <comment>USD model</comment>
+    <generic-icon name="model"/>
+    <glob pattern="*.usd"/>
+  </mime-type>
+  <mime-type type="model/vnd.usda">
+    <comment>USD text model</comment>
+    <sub-class-of type="text/plain"/>
+    <generic-icon name="model"/>
+    <glob pattern="*.usda"/>
+  </mime-type>
+  <mime-type type="model/x-usdc">
+    <comment>USD binary model</comment>
+    <generic-icon name="model"/>
+    <magic priority="80">
+      <match type="string" offset="0" value="PXR-USDC"/>
+    </magic>
+    <glob pattern="*.usdc"/>
+  </mime-type>
+  <mime-type type="model/vnd.usdz+zip">
+    <comment>USDZ model</comment>
+    <sub-class-of type="application/zip"/>
+    <generic-icon name="model"/>
+    <glob pattern="*.usdz" weight="60"/>
+  </mime-type>
+</mime-info>

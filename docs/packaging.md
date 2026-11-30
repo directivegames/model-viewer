@@ -10,7 +10,7 @@ cargo xtask notices            # only THIRD-PARTY-NOTICES.txt
 The Windows installer needs [Inno Setup 6](https://jrsoftware.org/isinfo.php)
 (`winget install JRSoftware.InnoSetup`; `dist` finds `ISCC.exe` in its
 usual folders, on `PATH`, or at `$ISCC`). The macOS disk image needs only
-`hdiutil`.
+`hdiutil`, the Linux package only `tar`.
 
 `xtask/` is a small workspace crate that holds the packaging commands. It is
 not shipped. `.cargo/config.toml` adds the `cargo xtask` alias, and plain
@@ -22,6 +22,7 @@ not shipped. `.cargo/config.toml` adds the `cargo xtask` alias, and plain
 |---|---|---|
 | Windows | `ModelViewer-<version>-windows-x64-setup.exe` (Inno Setup, `platform/windows/installer.iss`, see below) | `ModelViewer.exe`, `ModelViewerShell.dll`, `README.txt`, `THIRD-PARTY-NOTICES.txt`, `LICENSE-MIT.txt`, `LICENSE-APACHE.txt` |
 | macOS | `ModelViewer-<version>-macos-<arm64\|x86_64\|universal>.dmg` (disk image with an `Applications` link to drag the app onto) | `ModelViewer.app` (with the Quick Look extension), and next to it `README.txt`, `THIRD-PARTY-NOTICES.txt`, `LICENSE-MIT.txt`, `LICENSE-APACHE.txt` |
+| Linux | `ModelViewer-<version>-linux-x64.tar.gz` (one folder of that name; its `install.sh` installs it, see below) | `ModelViewer`, `README.txt`, the notices and licences in `<prefix>/lib/model-viewer/` with an `uninstall.sh`; `<prefix>/bin/ModelViewer`; from `platform/linux/`, the menu entry, the icon, the file types (shared-mime-info XML) and the `.thumbnailer` file in `<prefix>/share/` |
 
 Releases ship only these; there are no zips.
 
@@ -35,6 +36,11 @@ The version comes from `[workspace.package]` in `Cargo.toml`. Each step:
      with development builds.
    - macOS: `platform/macos/bundle.sh`, which writes `target/macos/` (see
      [macos.md](macos.md)).
+   - Linux: `cargo build --release --locked` of `mv-viewer`, into
+     `target/dist/build/`. Build on the oldest glibc to support (the
+     release uses Ubuntu 22.04, glibc 2.35); the program links only libc,
+     libm, libgcc and libstdc++, and loads X11, Wayland and Vulkan
+     libraries at run time.
 2. **Stage.** Everything goes into `target/dist/<name>/`:
    - The binaries.
    - The user README from `platform/<os>/README.txt`, with the version filled
@@ -48,7 +54,32 @@ The version comes from `[workspace.package]` in `Cargo.toml`. Each step:
 5. **Installer:** Windows compiles `platform/windows/installer.iss` with
    `ISCC` and signs the setup exe with `$MV_SIGN`; macOS makes the disk
    image with `hdiutil` (signed with `$SIGN_IDENTITY` and notarized with
-   `$MV_NOTARY_PROFILE` when set) and verifies it.
+   `$MV_NOTARY_PROFILE` when set) and verifies it; Linux packs the staged
+   folder with `tar`.
+
+### Linux package
+
+- **`install.sh`** (POSIX sh): `~/.local` by default, `/usr/local` as root,
+  or `--prefix DIR`. It copies each file beside its target and renames it
+  over, so it can update a running copy, points the menu entry and the
+  thumbnailer at the installed program, writes `uninstall.sh`, and runs
+  `update-mime-database`, `update-desktop-database` and
+  `gtk-update-icon-cache` where they exist.
+- **Thumbnails:** `--thumbnail <size> <model> <out.png>` draws with
+  `mv-thumb` on the CPU (no GPU or display). GNOME runs thumbnailers in a
+  bubblewrap sandbox that sees `/usr` but not the home folder, so GNOME
+  Files shows them only for an install under `/usr/local`. KDE's Dolphin
+  does not use `.thumbnailer` files.
+- **The window** needs Vulkan (wgpu's Vulkan backend only; the shaders
+  use storage buffers, which OpenGL drivers such as WSL's 4.1 lack). Without
+  it the app says to install the driver's Vulkan support. On Linux the menu
+  bar is drawn with egui (`ui/menubar.rs`); muda would need GTK.
+- To check from Windows: build in WSL (keep the target folder in the
+  Linux file system, `CARGO_TARGET_DIR=$HOME/...`, as builds on `/mnt` are
+  slow), test thumbnails in a bare `ubuntu:22.04` container, renders in one
+  with `mesa-vulkan-drivers` (lavapipe), and the window through WSLg by
+  mounting `/run/desktop/mnt/host/wslg` (Docker Desktop) and setting
+  `WAYLAND_DISPLAY` or `DISPLAY`.
 
 ### Windows installer
 
@@ -122,6 +153,7 @@ git push origin v0.2.0
 - **macos** (`macos-latest`, Apple silicon): `cargo xtask dist --universal`,
   then checks the bundle (architectures, `codesign --verify`, the extension's
   Rust symbols, `ModelViewer --help`).
+- **linux** (`ubuntu-22.04`): `cargo xtask dist`.
 - **Smoke tests**, in both build jobs before the upload (a failure stops
   the release):
   - Windows:
@@ -141,12 +173,18 @@ git push origin v0.2.0
     Finder-style open (`open -a`, checked through the viewer's
     `opened <path>` log line, plus a screen capture); and the Quick Look
     thumbnail (`qlmanage -t -x`).
+  - Linux: `install.sh` into `~/.local`; a render through lavapipe
+    (software Vulkan); the thumbnail through the installed `.thumbnailer`
+    command and again in a bare `ubuntu:22.04` container (no GPU); the
+    file type and default app (`xdg-mime`); a self-update (skipped while
+    the latest release has no Linux package); `uninstall.sh`; then an
+    install into `/usr/local` with sudo and its uninstall.
   - `cargo xtask check-image --colour 230,190,40` checks that each image
     shows the yellow Duck on a uniform background, so a blank frame or a
-    generic file icon fails. The images are kept as `smoke-windows` /
-    `smoke-macos` artifacts.
+    generic file icon fails. The images are kept as `smoke-windows`,
+    `smoke-macos` and `smoke-linux` artifacts.
 - **release** (tags only): creates the GitHub release with the setup exe,
-  the disk image and `SHA256SUMS.txt`, short download notes and GitHub's
+  the disk image, the Linux package and `SHA256SUMS.txt`, short download notes and GitHub's
   generated change list. A tag with a hyphen (`v0.2.0-beta.1`) makes a pre-release.
 
 Pull requests that change packaging or platform code (the `paths` list in
@@ -168,8 +206,16 @@ Installed copies update themselves from the latest GitHub release
 - the names `ModelViewer-<version>-windows-x64-setup.exe` (an Inno Setup
   installer that takes the command line above) and
   `ModelViewer-<version>-macos-universal.dmg` (or `-macos-arm64` /
-  `-macos-x86_64`), with `ModelViewer.app` at the top of the image,
-- `SHA256SUMS.txt` listing both (`sha256sum` format).
+  `-macos-x86_64`), with `ModelViewer.app` at the top of the image, and
+  `ModelViewer-<version>-linux-x64.tar.gz` (one top folder holding
+  `install.sh`, which takes `--prefix`),
+- `SHA256SUMS.txt` listing them (`sha256sum` format).
+
+On Linux only a copy installed by `install.sh` updates itself (it finds
+`uninstall.sh` beside the program), and only when it can write to its
+folder: it unpacks the download and runs its `install.sh --prefix` for the
+same prefix. A copy installed for everyone says to run the new
+`install.sh` with sudo.
 
 Copies of 0.3.0 and earlier look for the zips, which releases no longer
 have: they report that the release has no download for their platform,
@@ -177,7 +223,7 @@ and their users need to install the new version by hand once.
 
 To try an update against the latest release without publishing one, run a
 packaged copy with `MODELVIEWER_FAKE_VERSION=0.0.1` (it then believes it is
-older); set `APPDATA` (Windows) or `HOME` (macOS) to a scratch folder to keep
+older); set `APPDATA` (Windows) or `HOME` (macOS, Linux) to a scratch folder to keep
 the settings file out of your profile.
 
 ## Before a release
@@ -192,7 +238,10 @@ the settings file out of your profile.
     start from the Start menu, open a model, check thumbnails, uninstall
     from Settings → Apps;
   - macOS: open the disk image, drag the app to Applications, open it
-    once, check thumbnails.
+    once, check thumbnails;
+  - Linux: `./install.sh` and `sudo ./install.sh`, start from the
+    applications menu, open a model from the file manager, check
+    thumbnails, `uninstall.sh`.
 - [ ] Tag and push (`git tag v<version>`, `git push origin v<version>`).
 - [ ] Sign (below), or keep the release notes' unsigned-build warning.
 - [ ] Ship no test models. `tests/models/DamagedHelmet` is non-commercial.

@@ -11,7 +11,7 @@ screenshots (`docs/images/`, made with `--screenshot`, commands in
   feature branches or pull requests unless the user asks for one.
 - Run `cargo fmt --all`, `cargo clippy --workspace --all-targets` and
   `cargo test --workspace` before committing. CI (`.github/workflows/ci.yml`)
-  runs the same on Windows and macOS for every pull request and push to
+  runs the same on Windows, macOS and Linux for every pull request and push to
   main, with clippy warnings as errors; pull requests that touch packaging
   or platform code also run the release build and smoke tests
   (`release.yml`, no release).
@@ -89,9 +89,18 @@ screenshots (`docs/images/`, made with `--screenshot`, commands in
   `CXX_aarch64_apple_darwin`, `AR_aarch64_apple_darwin` at it, set `SDKROOT`
   to any directory, then
   `cargo clippy --workspace --all-targets --target aarch64-apple-darwin`.
+- Linux (`platform/linux/`: `install.sh`, menu entry, file types,
+  `.thumbnailer`; `crates/mv-viewer/src/thumbnail.rs`, `ui/menubar.rs`) is
+  built and smoke-tested by the release workflow on `ubuntu-22.04` (the
+  glibc baseline). The window needs Vulkan (no OpenGL backend: the shaders
+  use storage buffers); thumbnails (`--thumbnail`) are drawn on the CPU and
+  must keep working without a GPU or display (a test runs them in a bare
+  container). From Windows, build in WSL and test with Docker (see
+  `docs/packaging.md`). Mark new shell scripts executable in git
+  (`git update-index --chmod=+x`).
 - Releases: pushing a `v<version>` tag runs `.github/workflows/release.yml`
-  (the Windows installer and the macOS disk image, GitHub release; no
-  zips); the tag must match the Cargo.toml version. Installers:
+  (the Windows installer, the macOS disk image and the Linux `.tar.gz`,
+  GitHub release; no zips); the tag must match the Cargo.toml version. Installers:
   `cargo xtask dist` (see `docs/packaging.md`; the Windows installer needs
   Inno Setup 6, script `platform/windows/installer.iss`, just-me or
   all-users install; `--no-installer` only stages the files). It builds into
@@ -99,8 +108,8 @@ screenshots (`docs/images/`, made with `--screenshot`, commands in
   `THIRD-PARTY-NOTICES.txt` from `Cargo.lock`; after adding a dependency,
   check that its licence appears (`cargo xtask notices`). User-facing
   instructions (installed next to the app, on the disk image) are
-  `platform/windows/README.txt` and
-  `platform/macos/README.txt`; keep them in step with the UI and controls.
+  `platform/windows/README.txt`, `platform/macos/README.txt` and
+  `platform/linux/README.txt`; keep them in step with the UI and controls.
   The project is MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`, the
   workspace `license` field); every crate uses `license.workspace = true`.
   Check that a new dependency's licence is compatible with shipping it.
@@ -108,7 +117,8 @@ screenshots (`docs/images/`, made with `--screenshot`, commands in
   installer whose name ends in its platform suffix (setup exe, disk image)
   and checks `SHA256SUMS.txt` (`docs/packaging.md` lists the contract); on
   Windows only copies the installer put in place update, by running the
-  new setup silently. Do not rename release assets or change the
+  new setup silently; on Linux only copies `install.sh` put in place, by
+  running the new one. Do not rename release assets or change the
   installer's command line or AppId without updating `update/github.rs`
   and `update/install.rs`. Test against the real latest release with an
   installed copy and `MODELVIEWER_FAKE_VERSION=0.0.1` (and `APPDATA`/`HOME`

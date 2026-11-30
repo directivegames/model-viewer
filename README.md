@@ -1,7 +1,7 @@
 # Model Viewer
 
-A fast, free 3D model viewer for Windows and macOS, with model thumbnails in
-Explorer and Finder. Opens **glTF** (`.glb`, `.gltf`), **FBX** and **USD**
+A fast, free 3D model viewer for Windows, macOS and Linux, with model
+thumbnails in Explorer, Finder and Linux file managers. Opens **glTF** (`.glb`, `.gltf`), **FBX** and **USD**
 (`.usd`, `.usda`, `.usdc`, `.usdz`).
 
 ![Model Viewer showing the DamagedHelmet model](docs/images/viewer.png)
@@ -15,6 +15,7 @@ Get the latest version from the
 |---|---|
 | **Windows** | Run `ModelViewer-<version>-windows-x64-setup.exe`. Install just for you, or for all users. |
 | **macOS** | Open `ModelViewer-<version>-macos-universal.dmg` and drag Model Viewer to Applications. |
+| **Linux** | Unpack `ModelViewer-<version>-linux-x64.tar.gz` and run `./install.sh` (just for you) or `sudo ./install.sh` (for everyone). Needs Vulkan graphics drivers and glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36 or newer). |
 
 The app isn't code-signed yet, so the first time you open it Windows
 SmartScreen or macOS Gatekeeper may warn you. On Windows, choose **More info →
@@ -23,7 +24,7 @@ Run anyway**; on macOS, right-click the app and choose **Open**.
 ## Open a model
 
 Drop a file on the window, use **File → Open** (Ctrl+O, or Cmd+O on a Mac), or
-double-click a model in Explorer or Finder.
+double-click a model in Explorer, Finder or your Linux file manager.
 
 To open a model from the web, choose **File → Open URL** (Ctrl+L, or Cmd+L)
 and paste a link to a `.glb`, `.gltf`, `.fbx` or `.usd(z)` file. A link
@@ -59,7 +60,7 @@ If double-clicking a model opens a different app, make Model Viewer the
 default from the app's Details panel, or with **Open with** in Explorer or
 Finder.
 
-## Thumbnails in Explorer and Finder
+## Thumbnails in Explorer, Finder and Linux
 
 ![Model thumbnails](docs/images/thumbnails.png)
 
@@ -67,6 +68,10 @@ Finder.
   click **Turn on thumbnails…** in the app's Details panel. Windows asks for
   administrator rights.
 - **macOS:** thumbnails turn on the first time you open the app.
+- **Linux:** `install.sh` adds a thumbnailer that GNOME Files, Nemo, Caja,
+  Thunar and PCManFM use. GNOME Files only runs it when Model Viewer is
+  installed for everyone (`sudo ./install.sh`). Thumbnails are drawn without
+  a GPU, so they work on servers and in containers too.
 
 A `.gltf` that keeps its data in separate files gets no thumbnail; `.glb`
 and `.usdz` always work.
@@ -187,7 +192,8 @@ Click an end of the axis gizmo (bottom right) to look along that axis.
 Model Viewer checks for a new version when it starts. When there is one, an
 **Update** button appears at the top right of the view; click it to install
 and restart. You can also check from **Help → Check for updates**, or turn
-off the automatic check there.
+off the automatic check there. On Linux, a copy installed for everyone is
+updated by running the new version's `sudo ./install.sh`.
 
 If you have version 0.3.0 or earlier, download and run the new installer once
 yourself; updates work automatically after that.
