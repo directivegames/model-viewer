@@ -44,6 +44,11 @@ selects its node there. **Up** and **Down** then move through the tree, and
 
 ![A clicked part with its details](docs/images/inspect.png)
 
+When the file changes on disk, say you export it again from Blender or
+Maya, Model Viewer loads the new version and keeps your view. Press **F5**
+to reload by hand; turn automatic reloading off with *Reload on change* in
+the Model panel.
+
 If double-clicking a model opens a different app, make Model Viewer the
 default from the app's Details panel, or with **Open with** in Explorer or
 Finder.
@@ -116,6 +121,7 @@ calls can be on at a time.
 | Left, Right | Close or open the selected node; else step one frame (while paused) |
 | Ctrl+O (Cmd+O) | Open a file |
 | Ctrl+L (Cmd+L) | Open a link |
+| F5 | Reload the model |
 | Ctrl+C (Cmd+C) | Copy the view as an image |
 
 Click an end of the axis gizmo (bottom right) to look along that axis.

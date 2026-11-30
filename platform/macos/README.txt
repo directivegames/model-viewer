@@ -50,6 +50,9 @@ Controls
   Cmd+O                          open a file
   Cmd+L                          open a model from a link (.glb, .gltf,
                                  .fbx or .usdz)
+  F5                             reload the model (it also reloads by itself
+                                 when the file changes; switch that off with
+                                 Reload on change in the Model panel)
 
 "ModelViewer.app cannot be opened"
 ----------------------------------

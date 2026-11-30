@@ -91,6 +91,8 @@ pub struct Settings {
     /// Wait for the display's refresh when presenting (the window only;
     /// the renderer itself ignores it).
     pub vsync: bool,
+    /// Reload the model when its file changes (the window only).
+    pub auto_reload: bool,
     /// Linear RGB.
     pub background: [f32; 3],
 }
@@ -126,6 +128,7 @@ impl Default for Settings {
             debug: DebugView::Off,
             skeleton: SkeletonMode::Off,
             vsync: true,
+            auto_reload: true,
             background: [0.045, 0.05, 0.06],
         }
     }

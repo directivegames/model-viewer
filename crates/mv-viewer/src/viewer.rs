@@ -208,11 +208,24 @@ impl Viewer {
         self.viewport[2].max(1.0) / self.viewport[3].max(1.0)
     }
 
-    /// Shows a freshly loaded model in the home view.
-    pub fn set_model(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, prepared: Prepared) {
+    /// Shows a freshly loaded model in the home view; or, with `keep`, a
+    /// new version of the same model (reloaded) where the old one was: the
+    /// camera, the list picks, the selection and the animation stay where
+    /// they still fit.
+    pub fn set_model(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        prepared: Prepared,
+        keep: bool,
+    ) {
         let scene = self.renderer.upload(device, queue, &prepared);
-        self.camera = OrbitCamera::home(&scene.bounds, self.aspect());
-        self.camera_move = None;
+        if keep {
+            self.camera.scene_radius = scene.bounds.radius().max(1e-4);
+        } else {
+            self.camera = OrbitCamera::home(&scene.bounds, self.aspect());
+            self.camera_move = None;
+        }
         let materials = ui::materials::entries(&prepared.scene, &|t| {
             let image = prepared.scene.textures.get(t)?.image?;
             average_color(prepared.mips.get(image)?.as_ref()?)
@@ -251,19 +264,45 @@ impl Viewer {
             materials,
             textures,
             nodes: ui::NodeTree::new(&prepared.scene),
+            remote: crate::remote::as_url(&prepared.path).is_some(),
         });
-        self.material_pick = ListPick::default();
-        self.texture_pick = ListPick::default();
-        self.selection = None;
-        self.draws = draw_infos(&prepared.scene);
+        let draws = draw_infos(&prepared.scene);
+        let animations = prepared.scene.animations.len();
+        let summary = self.summary.as_ref();
+        let lists = summary.map_or((0, 0), |s| (s.materials.len(), s.textures.len()));
+        if keep {
+            let fits = |pick: &mut ListPick, len: usize| {
+                pick.selected = pick.selected.filter(|&i| i < len);
+            };
+            fits(&mut self.material_pick, lists.0);
+            fits(&mut self.texture_pick, lists.1);
+            let nodes = prepared.scene.nodes.len();
+            self.selection = self
+                .selection
+                .filter(|s| s.node < nodes && s.draw.is_none_or(|d| d < draws.len()));
+            if self.anim.current.is_some_and(|a| a < animations) {
+                self.anim.dirty = true;
+            } else {
+                self.anim = AnimState {
+                    current: (animations > 0).then_some(0),
+                    playing: animations > 0,
+                    ..AnimState::default()
+                };
+            }
+        } else {
+            self.material_pick = ListPick::default();
+            self.texture_pick = ListPick::default();
+            self.selection = None;
+            // Play the first animation, if any, like most viewers do.
+            self.anim = AnimState {
+                current: (animations > 0).then_some(0),
+                playing: animations > 0,
+                ..AnimState::default()
+            };
+        }
+        self.draws = draws;
         self.pose = None;
         self.scene = Some(scene);
-        // Play the first animation, if any, like most viewers do.
-        self.anim = AnimState {
-            current: (!prepared.scene.animations.is_empty()).then_some(0),
-            playing: !prepared.scene.animations.is_empty(),
-            ..AnimState::default()
-        };
         let mut model = prepared.scene;
         model.images = Vec::new();
         self.skeleton = Skeleton::new(&model);

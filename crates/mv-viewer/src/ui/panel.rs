@@ -21,7 +21,7 @@ pub fn show(
     ui.spacing_mut().item_spacing.y = 8.0;
     view_card(ui, settings);
     if let Some(model) = model {
-        model_card(ui, model);
+        model_card(ui, model, &mut settings.auto_reload);
         super::nodes::show(
             ui,
             &model.nodes,
@@ -53,7 +53,7 @@ fn view_card(ui: &mut Ui, s: &mut Settings) {
     });
 }
 
-fn model_card(ui: &mut Ui, model: &ModelSummary) {
+fn model_card(ui: &mut Ui, model: &ModelSummary, auto_reload: &mut bool) {
     let i = &model.info;
     card(ui, "Model", true, |ui| {
         ui.add(
@@ -100,6 +100,17 @@ fn model_card(ui: &mut Ui, model: &ModelSummary) {
             ),
         );
         property(ui, "Load time", format!("{:.0} ms", model.load_ms));
+        if !model.remote {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Reload on change").color(style::MUTED));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    super::widgets::switch(ui, auto_reload).on_hover_text(
+                        "Load the file again when it changes on disk, e.g. \
+                         exported again from a 3D app (F5 reloads by hand)",
+                    );
+                });
+            });
+        }
         if let Some(g) = &i.generator {
             property(ui, "Generator", g.clone());
         }
@@ -295,6 +306,7 @@ fn controls_card(ui: &mut Ui) {
             (&["Space"][..], "Play / pause"),
             (&["Left", "Right"][..], "Fold node / step a frame"),
             (&[open_key][..], "Open file"),
+            (&["F5"][..], "Reload the model"),
             (&[copy_key][..], "Copy view as image"),
         ] {
             ui.horizontal(|ui| {

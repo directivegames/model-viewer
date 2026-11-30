@@ -57,6 +57,9 @@ Controls
   Left, Right                    step the paused animation one frame
   Ctrl+C                         copy the 3D view to the clipboard (as an image)
   Ctrl+L                         open a model from a link
+  F5                             reload the model (it also reloads by itself
+                                 when the file changes; switch that off with
+                                 Reload on change in the Model panel)
 
 Removing it
 -----------

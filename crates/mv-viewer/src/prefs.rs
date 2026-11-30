@@ -157,6 +157,7 @@ fn view_from_json(v: &Value) -> Settings {
             _ => d.skeleton,
         },
         vsync: flag("vsync", d.vsync),
+        auto_reload: flag("auto_reload", d.auto_reload),
         background,
     }
 }
@@ -189,6 +190,7 @@ fn view_to_json(s: &Settings) -> Value {
             SkeletonMode::Names => "names",
         },
         "vsync": s.vsync,
+        "auto_reload": s.auto_reload,
         "background": s.background.map(short),
     })
 }
@@ -274,6 +276,7 @@ mod tests {
             debug: DebugView::Textures,
             skeleton: SkeletonMode::Names,
             vsync: false,
+            auto_reload: false,
             background: [0.25, 0.5, 0.05],
         };
         assert_eq!(view_from_json(&view_to_json(&s)), s);

@@ -29,6 +29,10 @@ pub enum UserEvent {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Open(PathBuf),
     Loaded(PathBuf, Result<Box<Prepared>, String>),
+    /// The open model loaded again (F5, or its file changed).
+    Reloaded(PathBuf, Result<Box<Prepared>, String>),
+    /// The watched model file changed on disk.
+    FileChanged(PathBuf),
     /// How a model's download is going: bytes so far and the total if
     /// known; `None` once it is downloaded and loading.
     Downloading(PathBuf, Option<(u64, Option<u64>)>),
@@ -63,8 +67,15 @@ pub fn run(initial: Option<PathBuf>) -> Result<(), String> {
         let proxy = notify.lock().unwrap_or_else(|e| e.into_inner());
         let _ = proxy.send_event(UserEvent::UpdateChanged);
     });
+    let changed = std::sync::Mutex::new(event_loop.create_proxy());
+    let watcher = crate::watch::Watcher::new(move |path| {
+        let proxy = changed.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = proxy.send_event(UserEvent::FileChanged(path));
+    });
     let mut app = App {
         proxy: event_loop.create_proxy(),
+        watcher,
+        reloading: false,
         initial,
         state: None,
         fatal: None,
@@ -88,6 +99,10 @@ struct App {
     updater: crate::update::Updater,
     /// The model shown, to reopen after an update restart.
     current: Option<PathBuf>,
+    /// Watches the shown model's file (not links) for changes.
+    watcher: crate::watch::Watcher,
+    /// A reload is running.
+    reloading: bool,
     #[cfg(any(windows, target_os = "macos"))]
     menu: Option<crate::menu::MenuBar>,
 }
@@ -233,8 +248,10 @@ impl ApplicationHandler<UserEvent> for App {
                 match result {
                     Ok(prepared) => {
                         self.current = Some(path.clone());
+                        let local = crate::remote::as_url(&path).is_none();
+                        self.watcher.watch(local.then_some(path.as_path()));
                         let Gpu { device, queue, .. } = &state.gpu;
-                        state.viewer.set_model(device, queue, *prepared);
+                        state.viewer.set_model(device, queue, *prepared, false);
                         state
                             .window
                             .set_title(&format!("{} — {APP_NAME}", model_name(&path)));
@@ -246,6 +263,29 @@ impl ApplicationHandler<UserEvent> for App {
                     }
                 }
                 state.window.request_redraw();
+            }
+            UserEvent::Reloaded(path, result) => {
+                self.reloading = false;
+                // A different model was opened meanwhile.
+                if self.current.as_ref() != Some(&path) || state.viewer.loading.is_some() {
+                    return;
+                }
+                let text = match result {
+                    Ok(prepared) => {
+                        eprintln!("ModelViewer: reloaded {}", path.display());
+                        let Gpu { device, queue, .. } = &state.gpu;
+                        state.viewer.set_model(device, queue, *prepared, true);
+                        format!("Reloaded {}", model_name(&path))
+                    }
+                    Err(e) => format!("Cannot reload {}: {e}", model_name(&path)),
+                };
+                state.viewer.notice = Some((text, Instant::now()));
+                state.window.request_redraw();
+            }
+            UserEvent::FileChanged(path) => {
+                if state.viewer.settings.auto_reload && self.current.as_ref() == Some(&path) {
+                    self.reload();
+                }
             }
             UserEvent::Downloading(path, progress) => {
                 if state.viewer.loading.as_deref() == Some(&model_name(&path)) {
@@ -453,6 +493,8 @@ impl ApplicationHandler<UserEvent> for App {
                         }
                     }
                     Key::Named(NamedKey::Home) => Command::Reset,
+                    // On macOS the menu's F5 does this.
+                    Key::Named(NamedKey::F5) if !cfg!(target_os = "macos") => Command::Reload,
                     Key::Named(NamedKey::Escape) => {
                         if state.viewer.clear_selection() {
                             state.window.request_redraw();
@@ -486,6 +528,7 @@ impl App {
                 return;
             }
             Command::CopyView => return self.copy_view(),
+            Command::Reload => return self.reload(),
             Command::Quit => return event_loop.exit(),
             Command::ReleaseNotes => {
                 let url = format!("https://github.com/{}/releases", crate::update::repo());
@@ -593,6 +636,25 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Loads the shown model again, keeping the view; says how it went
+    /// over the view.
+    fn reload(&mut self) {
+        let (Some(state), Some(path)) = (&mut self.state, self.current.clone()) else {
+            return;
+        };
+        if self.reloading || state.viewer.loading.is_some() {
+            return;
+        }
+        self.reloading = true;
+        state.viewer.notice = Some((format!("Reloading {}…", model_name(&path)), Instant::now()));
+        state.window.request_redraw();
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            let result = prepare::load(&path, &mut |_| {}).map(Box::new);
+            let _ = proxy.send_event(UserEvent::Reloaded(path, result));
+        });
     }
 
     fn open(&mut self, path: PathBuf) {

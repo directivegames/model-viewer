@@ -97,7 +97,7 @@ pub fn run(model: &Path, out: &Path, opts: &ShotOptions) -> Result<(), String> {
     for w in &prepared.scene.warnings {
         eprintln!("warning: {w}");
     }
-    viewer.set_model(device, queue, prepared);
+    viewer.set_model(device, queue, prepared, false);
     match opts.debug {
         DebugView::Materials => viewer.material_pick.selected = opts.pick,
         DebugView::Textures => viewer.texture_pick.selected = opts.pick,

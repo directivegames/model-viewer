@@ -31,6 +31,7 @@ mod stats;
 mod ui;
 mod update;
 mod viewer;
+mod watch;
 
 use std::path::PathBuf;
 use std::process::ExitCode;

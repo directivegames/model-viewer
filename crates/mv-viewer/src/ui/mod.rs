@@ -46,6 +46,8 @@ pub struct ModelSummary {
     pub textures: Vec<TextureEntry>,
     /// The node hierarchy (details panel).
     pub nodes: NodeTree,
+    /// Opened from a link (it is not watched for changes).
+    pub remote: bool,
 }
 
 /// One animation, as the timeline shows it.

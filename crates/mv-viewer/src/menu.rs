@@ -40,6 +40,11 @@ impl MenuBar {
             "Open &URL…",
             Some(Accelerator::new(PRIMARY, Code::KeyL)),
         );
+        let reload = item(
+            Command::Reload,
+            "&Reload",
+            Some(Accelerator::new(Modifiers::empty(), Code::F5)),
+        );
         let sep = PredefinedMenuItem::separator;
 
         let menu = Menu::new();
@@ -73,7 +78,11 @@ impl MenuBar {
         )?)?;
 
         #[cfg(target_os = "macos")]
-        menu.append(&Submenu::with_items("&File", true, &[&open, &open_url])?)?;
+        menu.append(&Submenu::with_items(
+            "&File",
+            true,
+            &[&open, &open_url, &sep(), &reload],
+        )?)?;
         #[cfg(not(target_os = "macos"))]
         menu.append(&Submenu::with_items(
             "&File",
@@ -81,6 +90,8 @@ impl MenuBar {
             &[
                 &open,
                 &open_url,
+                &sep(),
+                &reload,
                 &sep(),
                 &item(
                     Command::Quit,

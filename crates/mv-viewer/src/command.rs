@@ -8,6 +8,8 @@ pub enum Command {
     Open,
     /// Open a model from a link (Ctrl/Cmd+L).
     OpenUrl,
+    /// Load the open model again (F5).
+    Reload,
     Quit,
     /// Put an image of the 3D view on the clipboard (Ctrl/Cmd+C).
     CopyView,
@@ -38,9 +40,10 @@ pub enum Command {
     ReleaseNotes,
 }
 
-pub const ALL: [Command; 25] = [
+pub const ALL: [Command; 26] = [
     Command::Open,
     Command::OpenUrl,
+    Command::Reload,
     Command::Quit,
     Command::CopyView,
     Command::Frame,
@@ -72,6 +75,7 @@ impl Command {
         match self {
             Command::Open => "open",
             Command::OpenUrl => "open-url",
+            Command::Reload => "reload",
             Command::CopyView => "copy-view",
             Command::Quit => "quit",
             Command::Frame => "frame",
