@@ -119,9 +119,10 @@ jobs:
           reg query "$clsid\\InprocServer32" /ve | tee smoke/windows-clsid.txt
           grep -q 'Programs\\Model Viewer\\ModelViewerShell.dll' smoke/windows-clsid.txt
           # A frame through the GPU backend (the runner has no GPU, so this
-          # is whatever adapter wgpu finds, e.g. WARP).
+          # is whatever adapter wgpu finds, e.g. WARP), on a plain background
+          # for check-image.
           "$dir/ModelViewer.exe" --screenshot smoke/windows-render.png \
-            --size 800x500 --no-ui "$model"
+            --size 800x500 --no-ui --environment none "$model"
           # The installed thumbnail DLL through the real shell (thumbnail
           # cache + isolated dllhost).
           cargo run --release --locked --target-dir target/dist/build \
@@ -212,7 +213,7 @@ jobs:
           mkdir -p smoke
           # A frame through Metal.
           target/macos/ModelViewer.app/Contents/MacOS/ModelViewer \
-            --screenshot smoke/macos-render.png --size 800x500 --no-ui "$model"
+            --screenshot smoke/macos-render.png --size 800x500 --no-ui --environment none "$model"
 
           # Install as a user would, from the disk image, and register with
           # LaunchServices.
@@ -313,7 +314,7 @@ jobs:
           bin="$HOME/.local/lib/model-viewer/ModelViewer"
           "$HOME/.local/bin/ModelViewer" --version
           # A frame through Vulkan (lavapipe, on the CPU).
-          "$bin" --screenshot smoke/linux-render.png --size 800x500 --no-ui "$model"
+          "$bin" --screenshot smoke/linux-render.png --size 800x500 --no-ui --environment none "$model"
           # The thumbnail as a file manager makes it: the installed
           # .thumbnailer's command with %s %i %o filled in.
           cmd=$(sed -n 's/^Exec=//p' "$HOME/.local/share/thumbnailers/model-viewer.thumbnailer")
