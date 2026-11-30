@@ -108,6 +108,9 @@ struct State {
     cursor: Vec2,
     drag: Option<Drag>,
     last_click: Option<(Instant, Vec2)>,
+    /// Where the left button went down in the view, until it is released:
+    /// released close by, it is a click that selects.
+    press: Option<Vec2>,
     modifiers: ModifiersState,
     /// The window is fully hidden (macOS); drawing pauses until it shows.
     occluded: bool,
@@ -355,6 +358,7 @@ impl ApplicationHandler<UserEvent> for App {
                         _ => None,
                     };
                     if button == MouseButton::Left {
+                        state.press = (!pan_mod).then_some(state.cursor);
                         let now = Instant::now();
                         let double = state.last_click.is_some_and(|(t, p)| {
                             now - t < DOUBLE_CLICK && p.distance(state.cursor) < 6.0
@@ -366,7 +370,18 @@ impl ApplicationHandler<UserEvent> for App {
                         }
                     }
                 }
-                ElementState::Released => state.drag = None,
+                ElementState::Released => {
+                    state.drag = None;
+                    // A click (not a drag) on the model selects what is under it.
+                    if button == MouseButton::Left
+                        && let Some(at) = state.press.take()
+                        && at.distance(state.cursor) < 4.0
+                    {
+                        let ndc = state.cursor_ndc();
+                        state.viewer.click(ndc);
+                        state.window.request_redraw();
+                    }
+                }
                 _ => {}
             },
             WindowEvent::MouseWheel { delta, .. } if !egui_pointer && state.in_viewport() => {
@@ -438,6 +453,12 @@ impl ApplicationHandler<UserEvent> for App {
                         }
                     }
                     Key::Named(NamedKey::Home) => Command::Reset,
+                    Key::Named(NamedKey::Escape) => {
+                        if state.viewer.clear_selection() {
+                            state.window.request_redraw();
+                        }
+                        return;
+                    }
                     Key::Named(NamedKey::Space) if state.viewer.anim.current.is_some() => {
                         state.viewer.anim.playing = !state.viewer.anim.playing;
                         state.window.request_redraw();
@@ -725,6 +746,7 @@ impl State {
             cursor: Vec2::ZERO,
             drag: None,
             last_click: None,
+            press: None,
             modifiers: ModifiersState::empty(),
             occluded: false,
             placement,

@@ -20,6 +20,7 @@ mod integration;
 mod macos;
 #[cfg(any(windows, target_os = "macos"))]
 mod menu;
+mod pick;
 mod prefs;
 mod prepare;
 mod remote;
@@ -69,7 +70,9 @@ Screenshot options:
   --yaw <deg>           Camera angle around the model
   --pitch <deg>         Camera angle above the horizon
   --animation <n|none>  Pose of animation n (from 0), or the rest pose
-  --time <s>            Seconds into the animation (default 0)";
+  --time <s>            Seconds into the animation (default 0)
+  --click <x>,<y>       Click that pixel of the image: select the part there
+                        (and its material or texture in the list shown)";
 
 enum Command {
     Window(Option<PathBuf>),
@@ -260,6 +263,14 @@ fn parse_args() -> Result<Command, String> {
                 });
             }
             "--time" => opts.time = parse_f32(&value(&flag)?, &flag)?,
+            "--click" => {
+                let v = value(&flag)?;
+                opts.click = Some(
+                    v.split_once(',')
+                        .and_then(|(x, y)| Some((x.trim().parse().ok()?, y.trim().parse().ok()?)))
+                        .ok_or_else(|| format!("--click: expected X,Y, got `{v}`"))?,
+                );
+            }
             other => return Err(format!("unknown option {other}\n\n{USAGE}")),
         }
     }

@@ -22,7 +22,13 @@ pub struct UpdateView {
 /// The update button with its top-right corner at `corner`, shown while an
 /// update needs the user: available, downloading, installed (restart) or
 /// failed. It opens the dialog.
-pub fn button(ctx: &egui::Context, corner: egui::Pos2, u: &UpdateView, show: &mut bool) {
+/// Returns where the button is, while it is shown.
+pub fn button(
+    ctx: &egui::Context,
+    corner: egui::Pos2,
+    u: &UpdateView,
+    show: &mut bool,
+) -> Option<egui::Rect> {
     let (text, accent) = match &u.status {
         Status::Available(r) if u.cannot_install.is_none() => {
             (format!("Update to {}", r.version), true)
@@ -34,7 +40,7 @@ pub fn button(ctx: &egui::Context, corner: egui::Pos2, u: &UpdateView, show: &mu
         Status::Installing(_) => ("Installing update…".to_string(), false),
         Status::Installed(r) => (format!("Restart for {}", r.version), true),
         Status::Failed(_) => ("Update failed".to_string(), false),
-        Status::Idle | Status::Checking | Status::UpToDate => return,
+        Status::Idle | Status::Checking | Status::UpToDate => return None,
     };
     let colour = match (&u.status, accent) {
         (_, true) => style::STRONG,
@@ -50,7 +56,7 @@ pub fn button(ctx: &egui::Context, corner: egui::Pos2, u: &UpdateView, show: &mu
         .fill(fill)
         .corner_radius(egui::CornerRadius::same(8))
         .min_size(egui::vec2(0.0, 28.0));
-    egui::Area::new(egui::Id::unique("update_button"))
+    let area = egui::Area::new(egui::Id::unique("update_button"))
         .fade_in(false)
         .pivot(egui::Align2::RIGHT_TOP)
         .fixed_pos(corner)
@@ -60,6 +66,7 @@ pub fn button(ctx: &egui::Context, corner: egui::Pos2, u: &UpdateView, show: &mu
                 *show = true;
             }
         });
+    Some(area.response.rect)
 }
 
 /// The updates dialog, while `show` is set; Close, Escape or a click

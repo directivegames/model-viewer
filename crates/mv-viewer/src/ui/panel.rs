@@ -268,6 +268,8 @@ fn controls_card(ui: &mut Ui) {
             (&["Drag"][..], "Orbit"),
             (&["Right drag", "Shift drag"][..], "Pan"),
             (&["Wheel", "Pinch"][..], "Zoom to cursor"),
+            (&["Click"][..], "Inspect a part"),
+            (&["Esc"][..], "Clear the selection"),
             (&["Double-click", "F"][..], "Frame model"),
             (&["R"][..], "Reset view"),
             (&["1", "2", "3"][..], "Shading"),

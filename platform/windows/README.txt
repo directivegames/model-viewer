@@ -33,6 +33,11 @@ Controls
   Left drag                      orbit
   Right/middle drag, Shift+drag  pan
   Wheel                          zoom towards the cursor
+  Click                          select a part: it is highlighted and a card
+                                 says what it is (node, mesh, material);
+                                 with the materials or textures list shown,
+                                 its material or texture is picked there
+  Esc                            clear the selection
   Double-click, F                frame the model
   R, Home                        reset the view
   1 / 2 / 3                      shaded / base colour / normals

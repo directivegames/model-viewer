@@ -3,6 +3,7 @@
 //! messages).
 
 mod gizmo;
+mod inspect;
 mod list;
 pub mod materials;
 mod open_url;
@@ -18,6 +19,7 @@ mod widgets;
 use egui::{CornerRadius, RichText};
 
 pub use gizmo::GizmoView;
+pub use inspect::InspectView;
 pub use list::ListPick;
 pub use materials::MaterialEntry;
 pub use open_url::UrlPrompt;
@@ -106,6 +108,8 @@ pub struct UiModel<'a> {
     /// The rows picked in the materials and textures lists.
     pub material_pick: &'a mut ListPick,
     pub texture_pick: &'a mut ListPick,
+    /// The part clicked in the view (or node picked), described.
+    pub inspect: Option<&'a InspectView>,
 }
 
 /// What the stats overlay shows.
@@ -180,6 +184,7 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
         bones_forced,
         material_pick,
         texture_pick,
+        inspect,
     } = m;
 
     if let Some(u) = updates {
@@ -208,6 +213,7 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
     let view_rect = ui.available_rect_before_wrap();
     // The view bar at the top left, the stats box under it.
     let mut corner = view_rect.min + egui::vec2(12.0, 12.0);
+    let mut below_bar = corner.y;
     if model.is_some() {
         let bones = if !has_skeleton {
             viewbar::Bones::Unavailable
@@ -229,19 +235,23 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
             lists,
         );
         corner.y = bar.bottom() + 8.0;
+        below_bar = corner.y;
     }
     if let Some(stats) = stats {
         let rect = stats_overlay(ui.ctx(), corner, stats);
         corner.y = rect.bottom() + 8.0;
     }
     // The update button at the top right, while an update needs the user.
-    if let Some(u) = updates {
-        updates::button(
-            ui.ctx(),
-            view_rect.right_top() + egui::vec2(-12.0, 12.0),
-            u,
-            show_updates,
-        );
+    let mut top_right = view_rect.right_top() + egui::vec2(-12.0, 12.0);
+    if let Some(u) = updates
+        && let Some(button) = updates::button(ui.ctx(), top_right, u, show_updates)
+    {
+        top_right.y = button.bottom() + 8.0;
+    }
+    // What was clicked, under it and below the view bar.
+    top_right.y = top_right.y.max(below_bar);
+    if let Some(v) = inspect.filter(|_| model.is_some()) {
+        inspect::show(ui.ctx(), top_right, v);
     }
     let timeline = model
         .filter(|m| !m.animations.is_empty())
@@ -398,7 +408,7 @@ fn download_progress(done: u64, total: Option<u64>) -> String {
     }
 }
 
-fn thousands(n: usize) -> String {
+pub(crate) fn thousands(n: usize) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {

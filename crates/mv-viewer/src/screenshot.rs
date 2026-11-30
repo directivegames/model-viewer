@@ -26,6 +26,8 @@ pub struct ShotOptions {
     pub animation: Option<Option<usize>>,
     /// Seconds into the animation.
     pub time: f32,
+    /// A click at this pixel of the image, selecting what is under it.
+    pub click: Option<(f32, f32)>,
 }
 
 impl Default for ShotOptions {
@@ -43,6 +45,7 @@ impl Default for ShotOptions {
             pitch: None,
             animation: None,
             time: 0.0,
+            click: None,
         }
     }
 }
@@ -118,6 +121,17 @@ pub fn run(model: &Path, out: &Path, opts: &ShotOptions) -> Result<(), String> {
     // egui settles its layout over a couple of frames.
     for _ in 0..3 {
         viewer.frame(device, queue, &view, size, input());
+    }
+    if let Some((x, y)) = opts.click {
+        let [vx, vy, vw, vh] = viewer.viewport;
+        let ndc = glam::Vec2::new(
+            (x - vx) / vw.max(1.0) * 2.0 - 1.0,
+            1.0 - (y - vy) / vh.max(1.0) * 2.0,
+        );
+        viewer.click(ndc);
+        for _ in 0..2 {
+            viewer.frame(device, queue, &view, size, input());
+        }
     }
 
     let pixels = read_texture(device, queue, &texture, size)?;

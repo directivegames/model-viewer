@@ -166,7 +166,7 @@ struct Globals {
     light_view_proj: [[f32; 4]; 4],
     /// x: shadow map texel in world units, y: ground shadow opacity.
     shadow: [f32; 4],
-    /// x: 1 = highlight the materials flagged in the draw group's
+    /// x: 1 = highlight the draws flagged in the draw group's
     /// `highlighted` buffer, y: 1 = draw call colours.
     debug: [u32; 4],
 }
@@ -295,10 +295,8 @@ pub struct GpuScene {
     /// Stride of one draw's uniforms in `draw_buf`.
     draw_stride: usize,
     joint_buf: wgpu::Buffer,
-    /// One u32 per material (and the default material): 1 when
-    /// highlighted. Written by `render`.
+    /// One u32 per draw: 1 when highlighted. Written by `render`.
     highlight_buf: wgpu::Buffer,
-    material_count: usize,
     /// Index of each skin's first matrix in `joint_buf`.
     skin_bases: Vec<u32>,
     pub bounds: mv_core::Aabb,
@@ -891,8 +889,8 @@ impl Renderer {
             mapped_at_creation: false,
         });
         let highlight_buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("highlighted materials"),
-            size: (materials.len() * 4) as u64,
+            label: Some("highlighted draws"),
+            size: (draws.len().max(1) * 4) as u64,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -928,7 +926,6 @@ impl Renderer {
             draw_stride,
             joint_buf,
             highlight_buf,
-            material_count: materials.len(),
             skin_bases,
             bounds: scene.bounds,
         };
@@ -968,9 +965,8 @@ impl Renderer {
     /// Draws the scene (or just the background) into `target`, which must
     /// have this renderer's format and the given size. The model is drawn
     /// inside `viewport` (x, y, width, height in pixels); the rest is cleared.
-    /// The parts using the materials in `highlight` (indices into the
-    /// scene's materials, or one past them for the default material) stand
-    /// out and the rest is dimmed.
+    /// With `highlight` (one flag per draw, in upload order), the flagged
+    /// draws stand out and the rest is dimmed.
     #[allow(clippy::too_many_arguments)]
     pub fn render(
         &mut self,
@@ -983,7 +979,7 @@ impl Renderer {
         scene: Option<&GpuScene>,
         camera: &OrbitCamera,
         settings: &Settings,
-        highlight: Option<&[usize]>,
+        highlight: Option<&[u32]>,
     ) -> FrameStats {
         self.ensure_targets(device, size);
         let viewport = clamp_viewport(viewport, size);
@@ -1074,20 +1070,20 @@ impl Renderer {
         if wire {
             keys.push(WIRE);
         }
-        // The highlighted materials' draws, drawn again where hidden.
+        // The highlighted draws, drawn again where hidden.
         let xray: Vec<&GpuDraw> = match (scene, highlight) {
             (Some(scene), Some(set)) => {
-                let mut flags = vec![0u32; scene.material_count];
-                for &m in set {
-                    if let Some(f) = flags.get_mut(m) {
-                        *f = 1;
-                    }
+                let mut flags = vec![0u32; scene.draws.len().max(1)];
+                for (f, &s) in flags.iter_mut().zip(set) {
+                    *f = s;
                 }
                 queue.write_buffer(&scene.highlight_buf, 0, bytemuck::cast_slice(&flags));
                 let lit: Vec<&GpuDraw> = scene
                     .draws
                     .iter()
-                    .filter(|d| flags[d.material] == 1)
+                    .enumerate()
+                    .filter(|(i, _)| flags[*i] != 0)
+                    .map(|(_, d)| d)
                     .collect();
                 // With nothing else to hide behind, the see-through pass
                 // would only show the parts' own insides.

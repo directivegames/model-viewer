@@ -11,7 +11,8 @@ use crate::renderer::{DebugView, FrameStats, GpuScene, Renderer, Settings, Skele
 use crate::skeleton::Skeleton;
 use crate::stats::FrameTimer;
 use crate::ui::{
-    self, Clip, GizmoView, Integration, ListPick, ModelSummary, StatsView, UiAction, UiModel,
+    self, Clip, GizmoView, InspectView, Integration, ListPick, ModelSummary, StatsView, UiAction,
+    UiModel,
 };
 
 /// How long a notice stays over the view.
@@ -55,6 +56,25 @@ impl Default for AnimState {
     }
 }
 
+/// What is selected in the model: a part clicked in the view (a draw, in
+/// the renderer's order) or a node picked in the hierarchy (`draw` none:
+/// everything under it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Selection {
+    pub node: usize,
+    pub draw: Option<usize>,
+}
+
+/// One draw of the model: which instance and mesh primitive it draws, and
+/// its material (the renderer's index: one past the scene's materials for
+/// the default material).
+#[derive(Debug, Clone, Copy)]
+struct DrawInfo {
+    instance: usize,
+    primitive: usize,
+    material: usize,
+}
+
 pub struct Viewer {
     pub renderer: Renderer,
     /// The loaded model's CPU data (without images), for animation.
@@ -75,6 +95,12 @@ pub struct Viewer {
     /// (materials list)
     /// while the list is on.
     pub material_pick: ListPick,
+    /// The part or node selected by clicking the view or the hierarchy.
+    pub selection: Option<Selection>,
+    /// The model's draws, in the renderer's order.
+    draws: Vec<DrawInfo>,
+    /// The pose shown (for picking).
+    pose: Option<Pose>,
     /// `false` hides the toolbar and panel entirely (screenshots).
     pub ui_visible: bool,
     /// File name being loaded, if any.
@@ -130,6 +156,9 @@ impl Viewer {
             settings: Settings::default(),
             material_pick: ListPick::default(),
             texture_pick: ListPick::default(),
+            selection: None,
+            draws: Vec::new(),
+            pose: None,
             ui_visible: true,
             loading: None,
             download: None,
@@ -208,6 +237,9 @@ impl Viewer {
         });
         self.material_pick = ListPick::default();
         self.texture_pick = ListPick::default();
+        self.selection = None;
+        self.draws = draw_infos(&prepared.scene);
+        self.pose = None;
         self.scene = Some(scene);
         // Play the first animation, if any, like most viewers do.
         self.anim = AnimState {
@@ -233,25 +265,170 @@ impl Viewer {
             .is_some_and(mv_core::Scene::is_animation_only)
     }
 
-    /// The materials to highlight in the 3D view: the one picked in the
-    /// materials list, or those using the texture picked in the textures
-    /// list.
-    fn highlight(&self) -> Option<Vec<usize>> {
+    /// What stands out in the 3D view, one flag per draw: the parts using
+    /// the material picked in the materials list, or the texture picked in
+    /// the textures list; otherwise the selected part or node.
+    fn highlight(&self) -> Option<Vec<u32>> {
+        let model = self.model.as_ref()?;
+        let flag = |hit: &dyn Fn(&DrawInfo) -> bool| -> Vec<u32> {
+            self.draws.iter().map(|d| hit(d) as u32).collect()
+        };
         match self.settings.debug {
-            DebugView::Materials => self.material_pick.selected.map(|m| vec![m]),
-            DebugView::Textures => {
-                let picked = self.texture_pick.selected?;
-                Some(
-                    self.summary
-                        .as_ref()?
-                        .textures
-                        .get(picked)?
-                        .materials
-                        .clone(),
-                )
+            DebugView::Materials if self.material_pick.selected.is_some() => {
+                let m = self.material_pick.selected?;
+                return Some(flag(&|d| d.material == m));
             }
-            _ => None,
+            DebugView::Textures if self.texture_pick.selected.is_some() => {
+                let picked = self.texture_pick.selected?;
+                let materials = &self.summary.as_ref()?.textures.get(picked)?.materials;
+                return Some(flag(&|d| materials.contains(&d.material)));
+            }
+            _ => {}
         }
+        let sel = self.selection?;
+        Some(match sel.draw {
+            Some(i) => (0..self.draws.len()).map(|d| (d == i) as u32).collect(),
+            None => {
+                let under = subtree(model, sel.node);
+                flag(&|d| {
+                    model
+                        .instances
+                        .get(d.instance)
+                        .is_some_and(|inst| under[inst.node])
+                })
+            }
+        })
+    }
+
+    /// Selects what is under `ndc` (-1..1 in the 3D view, y up): the part
+    /// clicked, and its material or texture in the list shown. Clicking
+    /// empty space clears the selection.
+    pub fn click(&mut self, ndc: glam::Vec2) {
+        let (Some(model), Some(pose)) = (&self.model, &self.pose) else {
+            return;
+        };
+        let view_proj = self.camera.proj(self.aspect()) * self.camera.view();
+        let (origin, dir) = crate::pick::ray(view_proj, ndc);
+        let Some(hit) = crate::pick::pick(model, pose, origin, dir) else {
+            self.selection = None;
+            match self.settings.debug {
+                DebugView::Materials => self.material_pick.selected = None,
+                DebugView::Textures => self.texture_pick.selected = None,
+                _ => {}
+            }
+            return;
+        };
+        let node = model.instances[hit.instance].node;
+        self.selection = Some(Selection {
+            node,
+            draw: Some(hit.draw),
+        });
+        let Some(info) = self.draws.get(hit.draw).copied() else {
+            return;
+        };
+        match self.settings.debug {
+            DebugView::Materials => {
+                self.material_pick.selected = Some(info.material);
+                self.material_pick.scroll = true;
+            }
+            DebugView::Textures => {
+                let Some(summary) = &self.summary else { return };
+                let uses = |t: usize| {
+                    summary
+                        .textures
+                        .get(t)
+                        .is_some_and(|e| e.materials.contains(&info.material))
+                };
+                // Keep the picked texture if this part uses it.
+                if !self.texture_pick.selected.is_some_and(uses) {
+                    self.texture_pick.selected = (0..summary.textures.len()).find(|&t| uses(t));
+                    self.texture_pick.scroll = true;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Clears the selection (Esc); whether there was one.
+    pub fn clear_selection(&mut self) -> bool {
+        self.selection.take().is_some()
+    }
+
+    /// The card describing the selection.
+    fn inspect(&self) -> Option<InspectView> {
+        let sel = self.selection?;
+        let model = self.model.as_ref()?;
+        let summary = self.summary.as_ref()?;
+        let node_name = |n: usize| {
+            model
+                .nodes
+                .get(n)
+                .and_then(|n| n.name.clone())
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| format!("Node {n}"))
+        };
+        let mut rows = Vec::new();
+        if let Some(d) = sel.draw {
+            let info = self.draws.get(d)?;
+            let inst = model.instances.get(info.instance)?;
+            let mesh = model.meshes.get(inst.mesh)?;
+            let p = mesh.primitives.get(info.primitive)?;
+            let mesh_name = mesh
+                .name
+                .clone()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| format!("Mesh {}", inst.mesh));
+            let mesh_text = if mesh.primitives.len() > 1 {
+                format!(
+                    "{mesh_name} (part {} of {})",
+                    info.primitive + 1,
+                    mesh.primitives.len()
+                )
+            } else {
+                mesh_name
+            };
+            rows.push(("Mesh", mesh_text));
+            let material = summary
+                .materials
+                .get(info.material)
+                .map_or_else(|| "(none)".to_string(), |m| m.name.clone());
+            rows.push(("Material", material));
+            rows.push(("Triangles", ui::thousands(p.triangle_count())));
+            rows.push(("Vertices", ui::thousands(p.positions.len())));
+            rows.push(("Draw call", format!("{} of {}", d + 1, self.draws.len())));
+            if inst.skin.is_some() {
+                rows.push(("Skinned", "yes".to_string()));
+            }
+            return Some(InspectView {
+                kind: "Part",
+                title: node_name(sel.node),
+                rows,
+            });
+        }
+        let under = subtree(model, sel.node);
+        let mut parts = 0;
+        let mut triangles = 0;
+        for d in &self.draws {
+            let Some(inst) = model.instances.get(d.instance) else {
+                continue;
+            };
+            if under[inst.node] {
+                parts += 1;
+                triangles += model.meshes[inst.mesh].primitives[d.primitive].triangle_count();
+            }
+        }
+        let node = model.nodes.get(sel.node)?;
+        rows.push(("Children", node.children.len().to_string()));
+        rows.push(("Parts", ui::thousands(parts)));
+        rows.push(("Triangles", ui::thousands(triangles)));
+        if let Some(parent) = node.parent {
+            rows.push(("Parent", node_name(parent)));
+        }
+        Some(InspectView {
+            kind: "Node",
+            title: node_name(sel.node),
+            rows,
+        })
     }
 
     /// Moves the shown list's selection `delta` rows (Up / Down).
@@ -297,6 +474,7 @@ impl Viewer {
             if let Some(s) = &self.skeleton {
                 self.joint_positions = s.positions(&pose);
             }
+            self.pose = Some(pose);
         }
     }
 
@@ -455,6 +633,7 @@ impl Viewer {
             },
             frame: self.frame_stats,
         });
+        let inspect = self.inspect();
         let (right, up) = self.camera.basis();
         let view = GizmoView {
             right,
@@ -503,6 +682,7 @@ impl Viewer {
                     bones_forced,
                     material_pick: &mut self.material_pick,
                     texture_pick: &mut self.texture_pick,
+                    inspect: inspect.as_ref(),
                 },
             );
             central = ui.available_rect_before_wrap();
@@ -599,6 +779,37 @@ impl Viewer {
             platform_output: full.platform_output,
         }
     }
+}
+
+/// The model's draws in the renderer's order: every instance's mesh
+/// primitives.
+fn draw_infos(scene: &mv_core::Scene) -> Vec<DrawInfo> {
+    let n = scene.materials.len();
+    let mut out = Vec::new();
+    for (instance, inst) in scene.instances.iter().enumerate() {
+        for (primitive, p) in scene.meshes[inst.mesh].primitives.iter().enumerate() {
+            out.push(DrawInfo {
+                instance,
+                primitive,
+                material: p.material.filter(|&m| m < n).unwrap_or(n),
+            });
+        }
+    }
+    out
+}
+
+/// Which nodes are `root` or below it.
+fn subtree(scene: &mv_core::Scene, root: usize) -> Vec<bool> {
+    let mut under = vec![false; scene.nodes.len()];
+    let mut stack = vec![root];
+    while let Some(n) = stack.pop() {
+        if n >= under.len() || under[n] {
+            continue;
+        }
+        under[n] = true;
+        stack.extend(&scene.nodes[n].children);
+    }
+    under
 }
 
 /// The average colour of a texture (linear RGB), from its smallest level.

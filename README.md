@@ -33,6 +33,12 @@ on GitHub work too.
 Drag to orbit, right-drag to pan, scroll to zoom. Press **F** to frame the
 model and **R** to reset the view.
 
+Click a part of the model to see what it is: it's highlighted, and a card
+at the top right shows its node, mesh, material and triangle count. Press
+**Esc**, or click empty space, to clear it.
+
+![A clicked part with its details](docs/images/inspect.png)
+
 If double-clicking a model opens a different app, make Model Viewer the
 default from the app's Details panel, or with **Open with** in Explorer or
 Finder.
@@ -65,7 +71,7 @@ names. Files that only hold an animation open as their skeleton.
 
 Lists the model's materials. Click one, or step through them with **Up** and
 **Down**, to see where it's used: its parts turn orange and the rest turns
-grey.
+grey. Clicking a part of the model picks its material in the list.
 
 ![The materials list with one material highlighted](docs/images/materials.png)
 
@@ -73,7 +79,8 @@ grey.
 
 Lists the model's textures with their size and what they're used for (base
 colour, normal, …). Click one, or step through them with **Up** and **Down**,
-to see it at the lower left of the view and which parts use it.
+to see it at the lower left of the view and which parts use it. Clicking a
+part of the model picks one of its textures.
 
 ![The textures list with one texture highlighted](docs/images/textures.png)
 
@@ -88,6 +95,8 @@ calls can be on at a time.
 
 | Key | Action |
 |---|---|
+| Click | Inspect a part |
+| Esc | Clear the selection |
 | `F`, double-click | Frame the model |
 | `R`, Home | Reset the view |
 | `1` `2` `3` | Shaded, base colour, normals |

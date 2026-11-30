@@ -23,7 +23,7 @@ struct Globals {
     light_view_proj: mat4x4<f32>,
     // x: one shadow map texel in world units, y: ground shadow opacity.
     shadow: vec4<f32>,
-    // x: 1 = highlight the materials flagged in `highlighted`, y: 1 = draw
+    // x: 1 = highlight the draws flagged in `highlighted`, y: 1 = draw
     // call colours (over any shading mode).
     debug: vec4<u32>,
 };
@@ -44,7 +44,7 @@ struct Draw {
 @group(1) @binding(0) var<uniform> d: Draw;
 // Joint matrices of every skin for the current pose (joint world * inverse bind).
 @group(1) @binding(1) var<storage, read> joints: array<mat4x4<f32>>;
-// Per material: 1 when highlighted (while g.debug.x is 1).
+// Per draw: 1 when highlighted (while g.debug.x is 1).
 @group(1) @binding(2) var<storage, read> highlighted: array<u32>;
 
 struct Material {
@@ -349,9 +349,9 @@ fn fs_main(v: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f3
         discard;
     }
     var c = s.color;
-    // Material highlight: their parts tinted, everything else greyed out.
+    // Highlight: the flagged draws tinted, everything else greyed out.
     if (g.debug.x != 0u) {
-        if (highlighted[d.skin.w] != 0u) {
+        if (highlighted[d.skin.z] != 0u) {
             c = vec4<f32>(mix(c.rgb, HIGHLIGHT, 0.45), c.a);
         } else {
             let grey = dot(c.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
@@ -361,7 +361,7 @@ fn fs_main(v: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f3
     return c;
 }
 
-// The highlighted materials where other parts hide them.
+// The highlighted draws where other parts hide them.
 @fragment
 fn fs_xray() -> @location(0) vec4<f32> {
     return vec4<f32>(HIGHLIGHT, 0.28);
