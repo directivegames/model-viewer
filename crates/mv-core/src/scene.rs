@@ -18,6 +18,10 @@ pub struct Scene {
     pub textures: Vec<Texture>,
     /// Decoded images. `None` where the image could not be loaded.
     pub images: Vec<Option<Image>>,
+    /// Lights placed by nodes (`KHR_lights_punctual`).
+    pub lights: Vec<Light>,
+    /// Cameras placed by nodes.
+    pub cameras: Vec<Camera>,
     /// World-space bounds of all instanced geometry.
     pub bounds: Aabb,
     pub info: ModelInfo,
@@ -144,6 +148,50 @@ impl Node {
     pub fn local(&self) -> Mat4 {
         Mat4::from_scale_rotation_translation(self.scale, self.rotation, self.translation)
     }
+}
+
+/// A punctual light, shining along its node's −Z axis (spot and
+/// directional lights).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Light {
+    pub name: Option<String>,
+    /// The node that places it.
+    pub node: usize,
+    pub kind: LightKind,
+    /// Linear RGB.
+    pub color: Vec3,
+    /// Candela for point and spot lights, lux for directional lights.
+    pub intensity: f32,
+    /// Distance at which a point or spot light stops; `None`: no limit.
+    pub range: Option<f32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum LightKind {
+    Directional,
+    Point,
+    /// Cone angles from the axis, in radians.
+    Spot {
+        inner: f32,
+        outer: f32,
+    },
+}
+
+/// A camera, looking along its node's −Z axis with +Y up.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Camera {
+    pub name: Option<String>,
+    /// The node that places it.
+    pub node: usize,
+    pub projection: Projection,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Projection {
+    /// Vertical field of view in radians; aspect ratio if the file sets one.
+    Perspective { yfov: f32, aspect: Option<f32> },
+    /// Half the view's width and height, in world units.
+    Orthographic { xmag: f32, ymag: f32 },
 }
 
 #[derive(Debug, Clone)]

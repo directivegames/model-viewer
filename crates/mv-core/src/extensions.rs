@@ -117,8 +117,8 @@ pub const EXTENSIONS: &[(&str, Support, &str)] = &[
     ),
     (
         "KHR_lights_punctual",
-        Support::Ignored,
-        "the viewer's own lighting is used",
+        Support::Approximate,
+        "used with Lights from the file in the View panel (no shadows)",
     ),
     ("KHR_xmp_json_ld", Support::Ignored, "metadata"),
     ("KHR_animation_pointer", Support::Ignored, "not animated"),

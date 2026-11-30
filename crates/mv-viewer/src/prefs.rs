@@ -177,6 +177,7 @@ fn view_from_json(v: &Value) -> Settings {
         Some("shaded") => Shading::Shaded,
         Some("base_colour") => Shading::BaseColor,
         Some("normals") => Shading::Normals,
+        Some("uv_checker") => Shading::UvChecker,
         _ => d.shading,
     };
     let background = match v["background"].as_array().map(Vec::as_slice) {
@@ -214,6 +215,7 @@ fn view_from_json(v: &Value) -> Settings {
         },
         vsync: flag("vsync", d.vsync),
         auto_reload: flag("auto_reload", d.auto_reload),
+        file_lights: flag("file_lights", d.file_lights),
         background,
     }
 }
@@ -223,6 +225,7 @@ fn view_to_json(s: &Settings) -> Value {
         Shading::Shaded => "shaded",
         Shading::BaseColor => "base_colour",
         Shading::Normals => "normals",
+        Shading::UvChecker => "uv_checker",
     };
     // Through the f32's shortest text form, so 0.05 is saved as 0.05 and
     // not as 0.05000000074505806.
@@ -247,6 +250,7 @@ fn view_to_json(s: &Settings) -> Value {
         },
         "vsync": s.vsync,
         "auto_reload": s.auto_reload,
+        "file_lights": s.file_lights,
         "background": s.background.map(short),
     })
 }
@@ -333,6 +337,7 @@ mod tests {
             skeleton: SkeletonMode::Names,
             vsync: false,
             auto_reload: false,
+            file_lights: true,
             background: [0.25, 0.5, 0.05],
         };
         assert_eq!(view_from_json(&view_to_json(&s)), s);

@@ -70,6 +70,13 @@ Finder.
 A `.gltf` that keeps its data in separate files gets no thumbnail; `.glb`
 and `.usdz` always work.
 
+## Lights and cameras from the file
+
+If a glTF file has its own lights, turn on *Lights from the file* in the
+View panel to light the model with them instead of the viewer's light. If
+it has cameras, pick one under *Camera* (or press **C**) to see the model
+through it; orbiting afterwards starts from there.
+
 ## Debug views
 
 The bar at the top of the view switches things on and off. Each one has a
@@ -104,6 +111,14 @@ shows how much memory the textures take.
 
 ![The textures list with one texture highlighted](docs/images/textures.png)
 
+### UV checker: `4`
+
+Covers the model with a checkerboard from its UV coordinates, tinted red
+across U and green across V, so stretching, seams and flipped islands
+stand out.
+
+![The UV checker on the DamagedHelmet model](docs/images/uv-checker.png)
+
 ### Draw calls: `D`
 
 Gives each draw call its own colour. Only one of Materials, Textures and Draw
@@ -126,7 +141,8 @@ shadow, for use in documents and slides.
 | Esc | Clear the selection |
 | `F`, double-click | Frame the model |
 | `R`, Home | Reset the view |
-| `1` `2` `3` | Shaded, base colour, normals |
+| `1` `2` `3` `4` | Shaded, base colour, normals, UV checker |
+| `C` | View from the file's next camera |
 | `L` `S` `W` `G` | Lighting, shadows, wireframe, grid |
 | `A` | Axis gizmo |
 | `B` | Skeleton: off, bones, bones and names |

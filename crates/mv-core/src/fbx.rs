@@ -156,6 +156,8 @@ pub fn load_slice(bytes: &[u8], base_dir: Option<&Path>, options: &LoadOptions) 
         materials,
         textures,
         images,
+        lights: Vec::new(),
+        cameras: Vec::new(),
         bounds: Aabb::EMPTY,
         info,
         warnings,

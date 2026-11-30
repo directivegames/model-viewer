@@ -11,6 +11,7 @@ use crate::renderer::{Settings, Shading};
 pub fn show(
     ui: &mut Ui,
     settings: &mut Settings,
+    active_camera: Option<usize>,
     model: Option<&ModelSummary>,
     selected_node: Option<usize>,
     tree_inactive: bool,
@@ -19,7 +20,7 @@ pub fn show(
     actions: &mut Vec<UiAction>,
 ) {
     ui.spacing_mut().item_spacing.y = 8.0;
-    view_card(ui, settings);
+    view_card(ui, settings, model, active_camera, actions);
     if let Some(model) = model {
         model_card(ui, model, &mut settings.auto_reload);
         super::nodes::show(
@@ -38,7 +39,14 @@ pub fn show(
 }
 
 /// Shading. The on/off settings are on the 3D view's bar (`viewbar.rs`).
-fn view_card(ui: &mut Ui, s: &mut Settings) {
+/// Shading, and the file's lights and cameras when it has any.
+fn view_card(
+    ui: &mut Ui,
+    s: &mut Settings,
+    model: Option<&ModelSummary>,
+    active_camera: Option<usize>,
+    actions: &mut Vec<UiAction>,
+) {
     card(ui, "View", true, |ui| {
         ui.spacing_mut().item_spacing.y = 6.0;
         segmented(
@@ -46,10 +54,51 @@ fn view_card(ui: &mut Ui, s: &mut Settings) {
             &mut s.shading,
             &[
                 (Shading::Shaded, "Shaded", "1"),
-                (Shading::BaseColor, "Base colour", "2"),
+                (Shading::BaseColor, "Base", "2"),
                 (Shading::Normals, "Normals", "3"),
+                (Shading::UvChecker, "UV", "4"),
             ],
         );
+        let Some(model) = model else { return };
+        if model.lights > 0 {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(format!("Lights from the file ({})", model.lights))
+                        .color(style::MUTED),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    super::widgets::switch(ui, &mut s.file_lights).on_hover_text(
+                        "Light the model with the file's own lights instead of the \
+                         viewer's (no shadows)",
+                    );
+                });
+            });
+        }
+        if !model.cameras.is_empty() {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Camera").color(style::MUTED));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let current = active_camera
+                        .and_then(|i| model.cameras.get(i))
+                        .map_or("Free", String::as_str);
+                    egui::ComboBox::from_id_salt("file_camera")
+                        .selected_text(current)
+                        .width(150.0)
+                        .show_ui(ui, |ui| {
+                            for (i, name) in model.cameras.iter().enumerate() {
+                                if ui
+                                    .selectable_label(active_camera == Some(i), name)
+                                    .clicked()
+                                {
+                                    actions.push(UiAction::ViewFromCamera(i));
+                                }
+                            }
+                        })
+                        .response
+                        .on_hover_text("View from one of the file's cameras (C: the next one)");
+                });
+            });
+        }
     });
 }
 
@@ -295,7 +344,8 @@ fn controls_card(ui: &mut Ui) {
             (&["Esc"][..], "Clear the selection"),
             (&["Double-click", "F"][..], "Frame model"),
             (&["R"][..], "Reset view"),
-            (&["1", "2", "3"][..], "Shading"),
+            (&["1", "2", "3", "4"][..], "Shading (4: UV checker)"),
+            (&["C"][..], "Next file camera"),
             (&["W", "G", "L"][..], "Wireframe, grid, lighting"),
             (&["S"][..], "Shadows"),
             (&["A", "V"][..], "Axis gizmo, vsync"),

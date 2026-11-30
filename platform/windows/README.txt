@@ -43,7 +43,8 @@ Controls
                                  Left / Right close and open the selected node
   Double-click, F                frame the model
   R, Home                        reset the view
-  1 / 2 / 3                      shaded / base colour / normals
+  1 / 2 / 3 / 4                  shaded / base colour / normals / UV checker
+  C                              view from the file's next camera
   W, G, L                        wireframe, grid, lighting
   S                              shadows
   A                              axis gizmo

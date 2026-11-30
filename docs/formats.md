@@ -18,7 +18,8 @@ What Model Viewer reads from each file type. Back to the [README](../README.md).
 | `KHR_materials_specular` | factors (textures ignored) |
 | `KHR_materials_pbrSpecularGlossiness` | converted to metallic-roughness |
 | `KHR_materials_transmission` | drawn as transparency |
-| `KHR_materials_volume`, `_clearcoat`, `_sheen`, `_iridescence`, `_anisotropy`, `_dispersion`, `_diffuse_transmission`, `_variants`, `KHR_lights_punctual` | loaded, no visible effect |
+| `KHR_materials_volume`, `_clearcoat`, `_sheen`, `_iridescence`, `_anisotropy`, `_dispersion`, `_diffuse_transmission`, `_variants` | loaded, no visible effect |
+| `KHR_lights_punctual` | lights the model when *Lights from the file* is on (View panel); no shadows |
 
 An unknown required extension is reported as a warning and the model still
 loads. The Details panel colours each extension a file uses by how well it

@@ -168,6 +168,7 @@ fn load_gltf(bytes: &[u8], base_dir: Option<&Path>, options: &LoadOptions) -> Re
     }
 
     let (nodes, roots) = convert_nodes(&document);
+    let (lights, cameras) = lights_and_cameras(&document);
     let instances = flatten_nodes(&document, &data);
     let skins = document.skins().map(|s| convert_skin(&s, &data)).collect();
     let animations = document
@@ -199,6 +200,8 @@ fn load_gltf(bytes: &[u8], base_dir: Option<&Path>, options: &LoadOptions) -> Re
         materials,
         textures,
         images,
+        lights,
+        cameras,
         bounds: Aabb::EMPTY,
         info,
         warnings,
@@ -845,6 +848,54 @@ pub(crate) fn compute_flat_normals(p: &mut Primitive) {
             [n, n, n]
         })
         .collect();
+}
+
+/// The lights and cameras the nodes place.
+fn lights_and_cameras(document: &gltf::Document) -> (Vec<Light>, Vec<Camera>) {
+    use gltf::khr_lights_punctual::Kind;
+    let mut lights = Vec::new();
+    let mut cameras = Vec::new();
+    for node in document.nodes() {
+        if let Some(light) = node.light() {
+            let kind = match light.kind() {
+                Kind::Directional => LightKind::Directional,
+                Kind::Point => LightKind::Point,
+                Kind::Spot {
+                    inner_cone_angle,
+                    outer_cone_angle,
+                } => LightKind::Spot {
+                    inner: inner_cone_angle,
+                    outer: outer_cone_angle,
+                },
+            };
+            lights.push(Light {
+                name: light.name().map(str::to_owned),
+                node: node.index(),
+                kind,
+                color: Vec3::from(light.color()),
+                intensity: light.intensity(),
+                range: light.range().filter(|r| *r > 0.0),
+            });
+        }
+        if let Some(camera) = node.camera() {
+            let projection = match camera.projection() {
+                gltf::camera::Projection::Perspective(p) => Projection::Perspective {
+                    yfov: p.yfov(),
+                    aspect: p.aspect_ratio(),
+                },
+                gltf::camera::Projection::Orthographic(o) => Projection::Orthographic {
+                    xmag: o.xmag(),
+                    ymag: o.ymag(),
+                },
+            };
+            cameras.push(Camera {
+                name: camera.name().map(str::to_owned),
+                node: node.index(),
+                projection,
+            });
+        }
+    }
+    (lights, cameras)
 }
 
 /// Root nodes of the shown scene: the default scene, else the first scene,

@@ -36,6 +36,10 @@ pub struct ShotOptions {
     /// Only the 3D view, with a transparent background (as Save View with
     /// Transparent Background writes it).
     pub transparent: bool,
+    /// View from the file's camera n.
+    pub camera: Option<usize>,
+    /// Light with the file's lights.
+    pub file_lights: bool,
 }
 
 impl Default for ShotOptions {
@@ -58,6 +62,8 @@ impl Default for ShotOptions {
             channel: Default::default(),
             uv: false,
             transparent: false,
+            camera: None,
+            file_lights: false,
         }
     }
 }
@@ -91,6 +97,7 @@ pub fn run(model: &Path, out: &Path, opts: &ShotOptions) -> Result<(), String> {
     viewer.settings.wireframe = opts.wireframe;
     viewer.settings.skeleton = opts.skeleton;
     viewer.settings.debug = opts.debug;
+    viewer.settings.file_lights = opts.file_lights;
     viewer.texture_view.channel = opts.channel;
     viewer.texture_view.uv = opts.uv;
 
@@ -135,6 +142,14 @@ pub fn run(model: &Path, out: &Path, opts: &ShotOptions) -> Result<(), String> {
     // egui settles its layout over a couple of frames.
     for _ in 0..3 {
         viewer.frame(device, queue, &view, size, input());
+    }
+    if let Some(c) = opts.camera {
+        viewer.view_from_camera(c);
+        // Past the glide.
+        std::thread::sleep(std::time::Duration::from_millis(350));
+        for _ in 0..2 {
+            viewer.frame(device, queue, &view, size, input());
+        }
     }
     if let Some((x, y)) = opts.click {
         let [vx, vy, vw, vh] = viewer.viewport;

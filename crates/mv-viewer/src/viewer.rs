@@ -119,6 +119,8 @@ pub struct Viewer {
     pose: Option<Pose>,
     /// Recently opened files and links, newest first.
     pub recent: Vec<String>,
+    /// The file camera the view is at, until the camera is moved.
+    pub active_camera: Option<usize>,
     /// `false` hides the toolbar and panel entirely (screenshots).
     pub ui_visible: bool,
     /// File name being loaded, if any.
@@ -181,6 +183,7 @@ impl Viewer {
             draws: Vec::new(),
             pose: None,
             recent: Vec::new(),
+            active_camera: None,
             ui_visible: true,
             loading: None,
             download: None,
@@ -231,6 +234,7 @@ impl Viewer {
         } else {
             self.camera = OrbitCamera::home(&scene.bounds, self.aspect());
             self.camera_move = None;
+            self.active_camera = None;
         }
         let materials = ui::materials::entries(&prepared.scene, &|t| {
             let image = prepared.scene.textures.get(t)?.image?;
@@ -271,6 +275,19 @@ impl Viewer {
             textures,
             nodes: ui::NodeTree::new(&prepared.scene),
             remote: crate::remote::as_url(&prepared.path).is_some(),
+            cameras: prepared
+                .scene
+                .cameras
+                .iter()
+                .enumerate()
+                .map(|(i, c)| {
+                    c.name
+                        .clone()
+                        .filter(|n| !n.trim().is_empty())
+                        .unwrap_or_else(|| format!("Camera {}", i + 1))
+                })
+                .collect(),
+            lights: prepared.scene.lights.len(),
             texture_bytes: prepared
                 .mips
                 .iter()
@@ -748,12 +765,54 @@ impl Viewer {
         Ok((size.0, size.1, pixels))
     }
 
+    /// Glides to the view of the file's camera `i`, as posed now.
+    pub fn view_from_camera(&mut self, i: usize) {
+        let (Some(model), Some(scene)) = (&self.model, &self.scene) else {
+            return;
+        };
+        let Some(camera) = model.cameras.get(i) else {
+            return;
+        };
+        let rest;
+        let pose = match &self.pose {
+            Some(p) => p,
+            None => {
+                rest = Pose::rest(model);
+                &rest
+            }
+        };
+        let world = pose.world.get(camera.node).copied().unwrap_or_default();
+        let eye = world.transform_point3(glam::Vec3::ZERO);
+        let fov_y = match camera.projection {
+            mv_core::Projection::Perspective { yfov, .. } => yfov,
+            // Orthographic: the angle that shows the same height at the
+            // model's distance.
+            mv_core::Projection::Orthographic { ymag, .. } => {
+                let d = eye.distance(scene.bounds.center()).max(1e-4);
+                2.0 * (ymag / d).atan()
+            }
+        };
+        let to = OrbitCamera::from_camera(world, fov_y, &scene.bounds);
+        self.move_camera(to);
+        self.active_camera = Some(i);
+    }
+
+    /// Views from the file's next camera (C).
+    pub fn next_camera(&mut self) {
+        let count = self.model.as_ref().map_or(0, |m| m.cameras.len());
+        if count > 0 {
+            let next = self.active_camera.map_or(0, |i| (i + 1) % count);
+            self.view_from_camera(next);
+        }
+    }
+
     /// Frames the model (F, double-click), gliding there.
     pub fn frame_model(&mut self) {
         if let Some(scene) = &self.scene {
             let mut to = self.camera;
             to.frame(&scene.bounds, self.aspect());
             self.move_camera(to);
+            self.active_camera = None;
         }
     }
 
@@ -762,6 +821,7 @@ impl Viewer {
         if let Some(scene) = &self.scene {
             let to = OrbitCamera::home(&scene.bounds, self.aspect());
             self.move_camera(to);
+            self.active_camera = None;
         }
     }
 
@@ -778,6 +838,7 @@ impl Viewer {
     /// glide, so the user's input wins.
     pub fn camera_mut(&mut self) -> &mut OrbitCamera {
         self.camera_move = None;
+        self.active_camera = None;
         &mut self.camera
     }
 
@@ -900,6 +961,7 @@ impl Viewer {
                     tree_inactive,
                     tree_keys,
                     recent: &self.recent,
+                    active_camera: self.active_camera,
                 },
             );
             central = ui.available_rect_before_wrap();
@@ -937,7 +999,9 @@ impl Viewer {
         // The other actions are handled by the window.
         for action in &actions {
             match *action {
+                UiAction::ViewFromCamera(i) => self.view_from_camera(i),
                 UiAction::LookFrom(axis, positive) => {
+                    self.active_camera = None;
                     let mut to = self.camera_move.map_or(self.camera, |m| m.to);
                     to.look_from(axis, positive);
                     self.move_camera(to);

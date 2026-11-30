@@ -25,6 +25,8 @@ pub enum Bones {
 pub struct Lists {
     pub materials: bool,
     pub textures: bool,
+    /// The file's lights light the model (they cast no shadows).
+    pub file_lights: bool,
 }
 
 /// Draws the bar with its top-left corner at `corner`, at most
@@ -62,11 +64,15 @@ pub fn show(
                         .response
                         .on_disabled_hover_text("Lighting applies to the Shaded view");
                         wrap_for(ui, "Shadows", "S");
-                        ui.add_enabled_ui(shaded && s.lighting, |ui| {
+                        ui.add_enabled_ui(shaded && s.lighting && !lists.file_lights, |ui| {
                             key_toggle(ui, "Shadows", "S", &mut s.shadows)
                         })
                         .response
-                        .on_disabled_hover_text("Shadows need lighting, in the Shaded view");
+                        .on_disabled_hover_text(if lists.file_lights {
+                            "The file's lights cast no shadows"
+                        } else {
+                            "Shadows need lighting, in the Shaded view"
+                        });
                         wrap_for(ui, "Wireframe", "W");
                         ui.add_enabled_ui(wireframe_supported, |ui| {
                             key_toggle(ui, "Wireframe", "W", &mut s.wireframe)

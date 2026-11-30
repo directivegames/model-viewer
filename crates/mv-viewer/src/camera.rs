@@ -4,8 +4,8 @@
 use glam::{Mat4, Vec2, Vec3};
 use mv_core::Aabb;
 
-/// Vertical field of view.
-const FOV_Y: f32 = 40.0 * std::f32::consts::PI / 180.0;
+/// Vertical field of view, unless a file's camera sets another.
+pub const FOV_Y: f32 = 40.0 * std::f32::consts::PI / 180.0;
 /// Starting view angles, matching the thumbnail's three-quarter view.
 const HOME_YAW: f32 = 35.0 * std::f32::consts::PI / 180.0;
 const HOME_PITCH: f32 = 20.0 * std::f32::consts::PI / 180.0;
@@ -33,6 +33,8 @@ pub struct OrbitCamera {
     pub distance: f32,
     /// Radius of the model's bounding sphere; scales clip planes and zoom limits.
     pub scene_radius: f32,
+    /// Vertical field of view in radians.
+    pub fov_y: f32,
 }
 
 impl Default for OrbitCamera {
@@ -43,6 +45,7 @@ impl Default for OrbitCamera {
             pitch: HOME_PITCH,
             distance: 3.0,
             scene_radius: 1.0,
+            fov_y: FOV_Y,
         }
     }
 }
@@ -65,7 +68,7 @@ impl OrbitCamera {
         self.scene_radius = bounds.radius().max(1e-4);
         let back = self.back();
         let (right, up) = self.basis();
-        let ty = (FOV_Y * 0.5).tan() / MARGIN;
+        let ty = (self.fov_y * 0.5).tan() / MARGIN;
         let tx = ty * aspect.max(1e-3);
         let mut distance: f32 = 0.0;
         for i in 0..8 {
@@ -93,7 +96,7 @@ impl OrbitCamera {
         self.distance = if distance > 0.0 {
             distance
         } else {
-            mv_core::framing_distance(self.scene_radius, FOV_Y, aspect)
+            mv_core::framing_distance(self.scene_radius, self.fov_y, aspect)
         };
     }
 
@@ -128,7 +131,7 @@ impl OrbitCamera {
             .max(self.distance * 0.002)
             .max(r * 1e-5);
         let far = (self.distance + r * 4.0).max(near * 10.0);
-        glam::camera::rh::proj::directx::perspective(FOV_Y, aspect.max(1e-3), near, far)
+        glam::camera::rh::proj::directx::perspective(self.fov_y, aspect.max(1e-3), near, far)
     }
 
     /// Looks along a world axis at the same target and distance: from +X,
@@ -175,6 +178,32 @@ impl OrbitCamera {
             pitch: self.pitch + (to.pitch - self.pitch) * t,
             distance: self.distance * ratio.powf(t),
             scene_radius: to.scene_radius,
+            fov_y: self.fov_y + (to.fov_y - self.fov_y) * t,
+        }
+    }
+
+    /// The orbit view closest to a camera placed by `world` (looking along
+    /// its −Z) with a vertical field of view of `fov_y`: same eye and
+    /// direction, orbiting the point in front of it level with the model's
+    /// centre. An orbit camera has no roll, so a rolled camera is shown
+    /// level.
+    pub fn from_camera(world: Mat4, fov_y: f32, bounds: &Aabb) -> OrbitCamera {
+        let eye = world.transform_point3(Vec3::ZERO);
+        let forward = (-world.transform_vector3(Vec3::Z)).normalize_or(Vec3::NEG_Z);
+        let back = -forward;
+        let radius = bounds.radius().max(1e-4);
+        let distance = (bounds.center() - eye).dot(forward).max(radius * 0.1);
+        OrbitCamera {
+            target: eye + forward * distance,
+            yaw: back.x.atan2(back.z),
+            pitch: back
+                .y
+                .clamp(-1.0, 1.0)
+                .asin()
+                .clamp(-PITCH_LIMIT, PITCH_LIMIT),
+            distance,
+            scene_radius: radius,
+            fov_y: fov_y.clamp(1f32.to_radians(), 170f32.to_radians()),
         }
     }
 
@@ -188,7 +217,7 @@ impl OrbitCamera {
     /// `delta` pixels in a viewport `height` pixels tall.
     pub fn pan(&mut self, delta: Vec2, height: f32) {
         let (right, up) = self.basis();
-        let units_per_pixel = 2.0 * self.distance * (FOV_Y * 0.5).tan() / height.max(1.0);
+        let units_per_pixel = 2.0 * self.distance * (self.fov_y * 0.5).tan() / height.max(1.0);
         self.target += (-right * delta.x + up * delta.y) * units_per_pixel;
     }
 
@@ -202,7 +231,7 @@ impl OrbitCamera {
         let factor = new_distance / self.distance;
         // Point under the cursor on the plane through the target facing the camera.
         let (right, up) = self.basis();
-        let half_h = (FOV_Y * 0.5).tan() * self.distance;
+        let half_h = (self.fov_y * 0.5).tan() * self.distance;
         let under_cursor = self.target + right * ndc.x * half_h * aspect + up * ndc.y * half_h;
         self.target = under_cursor + (self.target - under_cursor) * factor;
         self.distance = new_distance;
@@ -295,5 +324,26 @@ mod tests {
         let mut cam = OrbitCamera::default();
         cam.orbit(Vec2::new(0.0, 1e6));
         assert!(cam.pitch <= PITCH_LIMIT);
+    }
+
+    #[test]
+    fn from_a_file_camera() {
+        let bounds = Aabb {
+            min: Vec3::splat(-1.0),
+            max: Vec3::splat(1.0),
+        };
+        // At +Z 5, looking at the origin (down −Z), as glTF cameras do.
+        let world = Mat4::from_translation(Vec3::new(0.0, 0.0, 5.0));
+        let cam = OrbitCamera::from_camera(world, 0.5, &bounds);
+        assert!((cam.eye() - Vec3::new(0.0, 0.0, 5.0)).length() < 1e-4);
+        assert!(cam.target.length() < 1e-4);
+        assert!(cam.yaw.abs() < 1e-4 && cam.pitch.abs() < 1e-4);
+        assert_eq!(cam.fov_y, 0.5);
+        // Turned to look along −X from +X 3.
+        let world = Mat4::from_translation(Vec3::new(3.0, 0.0, 0.0))
+            * Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2);
+        let cam = OrbitCamera::from_camera(world, 0.5, &bounds);
+        assert!((cam.eye() - Vec3::new(3.0, 0.0, 0.0)).length() < 1e-4);
+        assert!((cam.yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-4);
     }
 }

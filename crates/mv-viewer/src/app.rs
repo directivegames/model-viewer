@@ -609,6 +609,7 @@ impl App {
                 let forced = v.bones_forced();
                 v.settings.skeleton = v.settings.skeleton.shown(forced).next(!forced);
             }
+            Command::NextCamera => v.next_camera(),
             Command::Vsync => v.settings.vsync ^= true,
             Command::PrevFrame => v.left_right(-1),
             Command::NextFrame => v.left_right(1),

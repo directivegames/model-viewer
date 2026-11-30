@@ -36,6 +36,8 @@ pub enum Command {
     DrawCalls,
     /// The skeleton overlay of skinned models (B).
     Skeleton,
+    /// View from the file's next camera (C).
+    NextCamera,
     Vsync,
     /// Step a paused animation back / forward one frame (Left / Right).
     PrevFrame,
@@ -44,7 +46,7 @@ pub enum Command {
     ReleaseNotes,
 }
 
-pub const ALL: [Command; 28] = [
+pub const ALL: [Command; 30] = [
     Command::Open,
     Command::OpenUrl,
     Command::Reload,
@@ -57,6 +59,7 @@ pub const ALL: [Command; 28] = [
     Command::Shading(Shading::Shaded),
     Command::Shading(Shading::BaseColor),
     Command::Shading(Shading::Normals),
+    Command::Shading(Shading::UvChecker),
     Command::Lighting,
     Command::Shadows,
     Command::Wireframe,
@@ -68,6 +71,7 @@ pub const ALL: [Command; 28] = [
     Command::NextMaterial,
     Command::DrawCalls,
     Command::Skeleton,
+    Command::NextCamera,
     Command::Vsync,
     Command::PrevFrame,
     Command::NextFrame,
@@ -91,6 +95,7 @@ impl Command {
             Command::Shading(Shading::Shaded) => "shading-shaded",
             Command::Shading(Shading::BaseColor) => "shading-base-colour",
             Command::Shading(Shading::Normals) => "shading-normals",
+            Command::Shading(Shading::UvChecker) => "shading-uv-checker",
             Command::Lighting => "lighting",
             Command::Shadows => "shadows",
             Command::Wireframe => "wireframe",
@@ -102,6 +107,7 @@ impl Command {
             Command::NextMaterial => "next-material",
             Command::DrawCalls => "draw-calls",
             Command::Skeleton => "skeleton",
+            Command::NextCamera => "next-camera",
             Command::Vsync => "vsync",
             Command::PrevFrame => "previous-frame",
             Command::NextFrame => "next-frame",
@@ -133,6 +139,8 @@ impl Command {
             "1" => Command::Shading(Shading::Shaded),
             "2" => Command::Shading(Shading::BaseColor),
             "3" => Command::Shading(Shading::Normals),
+            "4" => Command::Shading(Shading::UvChecker),
+            "c" => Command::NextCamera,
             _ => return None,
         })
     }

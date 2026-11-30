@@ -55,11 +55,11 @@ made this way). It uses the default view settings, not the saved ones. The model
 
 ```sh
 ModelViewer --screenshot out.png [--size 1280x800] [--no-ui] \
-    [--shading shaded|base|normals] [--wireframe] [--draw-calls] \
+    [--shading shaded|base|normals|uv] [--wireframe] [--draw-calls] \
     [--materials] [--material <n>] [--textures] [--texture <n>] \
     [--skeleton bones|names] \
     [--yaw 35] [--pitch 20] [--animation <n|none>] [--time <s>] \
-    [--click <x>,<y>] [--node <n>] [--channel rgba|rgb|r|g|b|a] [--uv]     [--transparent] model.glb
+    [--click <x>,<y>] [--node <n>] [--channel rgba|rgb|r|g|b|a] [--uv]     [--transparent] [--camera <n>] [--file-lights] model.glb
 ```
 
 The README images are 1440×810:
@@ -69,6 +69,7 @@ ModelViewer --screenshot docs/images/viewer.png --size 1440x810 tests/models/Dam
 ModelViewer --screenshot docs/images/materials.png --size 1440x810 --material 2 tests/models/AlphaBlendModeTest/glTF-Binary/AlphaBlendModeTest.glb
 ModelViewer --screenshot docs/images/textures.png --size 1440x810 --texture 3 tests/models/AlphaBlendModeTest/glTF-Binary/AlphaBlendModeTest.glb
 ModelViewer --screenshot docs/images/inspect.png --size 1440x810 --click 560,420 tests/models/AlphaBlendModeTest/glTF-Binary/AlphaBlendModeTest.glb
+ModelViewer --screenshot docs/images/uv-checker.png --size 1440x810 --shading uv tests/models/DamagedHelmet/glTF-Binary/DamagedHelmet.glb
 ModelViewer --screenshot docs/images/draw-calls.png --size 1440x810 --draw-calls --yaw 20 tests/models/AlphaBlendModeTest/glTF-Binary/AlphaBlendModeTest.glb
 ```
 

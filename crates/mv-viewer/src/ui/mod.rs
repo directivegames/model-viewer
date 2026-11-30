@@ -48,6 +48,10 @@ pub struct ModelSummary {
     pub nodes: NodeTree,
     /// GPU memory of all textures, in bytes.
     pub texture_bytes: u64,
+    /// The file's cameras, by name.
+    pub cameras: Vec<String>,
+    /// How many lights the file has.
+    pub lights: usize,
     /// Opened from a link (it is not watched for changes).
     pub remote: bool,
 }
@@ -129,6 +133,8 @@ pub struct UiModel<'a> {
     /// Recently opened files and links, newest first (shown while no
     /// model is open).
     pub recent: &'a [String],
+    /// The file camera the view is at (until the user moves it).
+    pub active_camera: Option<usize>,
 }
 
 /// What the stats overlay shows.
@@ -165,6 +171,8 @@ pub enum UiAction {
     SelectNode(Option<usize>),
     /// Open the recent file or link at this index.
     OpenRecent(usize),
+    /// View from the file's camera at this index.
+    ViewFromCamera(usize),
 }
 
 /// The panel's Explorer section (Windows: file association and thumbnail
@@ -213,6 +221,7 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
         tree_inactive,
         tree_keys,
         recent,
+        active_camera,
     } = m;
 
     if let Some(u) = updates {
@@ -236,6 +245,7 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
                     panel::show(
                         ui,
                         settings,
+                        active_camera,
                         model,
                         selected_node,
                         tree_inactive,
@@ -262,6 +272,7 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
         let lists = viewbar::Lists {
             materials: model.is_some_and(|m| !m.materials.is_empty()),
             textures: model.is_some_and(|m| !m.textures.is_empty()),
+            file_lights: settings.file_lights && model.is_some_and(|m| m.lights > 0),
         };
         let bar = viewbar::show(
             ui.ctx(),

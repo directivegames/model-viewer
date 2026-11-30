@@ -11,8 +11,9 @@ struct Globals {
     light_color: vec4<f32>,
     sky: vec4<f32>,
     ground: vec4<f32>,
-    // x: 0 shaded, 1 base colour, 2 normals. y: 1 = lighting on.
-    // z: 1 = shadows on.
+    // x: 0 shaded, 1 base colour, 2 normals, 3 UV checker. y: 1 = lighting
+    // on. z: 1 = shadows on. w: how many of `lights` light the model
+    // instead of the key light (0: the key light).
     mode: vec4<u32>,
     // Ground grid: x height, y cell size, z half extent, w unused.
     grid: vec4<f32>,
@@ -28,6 +29,19 @@ struct Globals {
     debug: vec4<u32>,
 };
 @group(0) @binding(0) var<uniform> g: Globals;
+
+// One of the file's lights (KHR_lights_punctual), in world space.
+struct Light {
+    // xyz position; w: 0 directional, 1 point, 2 spot.
+    position: vec4<f32>,
+    // xyz the direction it shines; w: range (0: none).
+    direction: vec4<f32>,
+    // rgb colour times intensity.
+    color: vec4<f32>,
+    // Spot cone: x scale, y offset.
+    cone: vec4<f32>,
+};
+@group(0) @binding(1) var<storage, read> lights: array<Light>;
 
 // The key light's depth from the shadow pass. Not bound in that pass.
 @group(3) @binding(0) var shadow_map: texture_depth_2d;
@@ -289,6 +303,10 @@ fn shade(v: VsOut, front: bool) -> Shaded {
         out.color = vec4<f32>(n * 0.5 + 0.5, base.a);
         return out;
     }
+    if (mode == 3u) {
+        out.color = vec4<f32>(uv_checker(v.uv0, n_geo, normalize(g.eye.xyz - v.world)), base.a);
+        return out;
+    }
 
     let emissive = m.emissive.rgb * em_s.rgb;
     if (m.flags.y == 1u || g.mode.y == 0u) {
@@ -302,19 +320,45 @@ fn shade(v: VsOut, front: bool) -> Shaded {
     let occlusion = mix(1.0, occ_s.r, m.params.w);
 
     let view = normalize(g.eye.xyz - v.world);
-    let l = normalize(g.light_dir.xyz);
-    let h = normalize(l + view);
     let n_v = max(dot(n, view), 1e-4);
-    let n_l = max(dot(n, l), 0.0);
-    let n_h = max(dot(n, h), 0.0);
-    let v_h = max(dot(view, h), 0.0);
-
     let f0 = mix(m.specular_f0.rgb, base.rgb, metallic);
-    let fresnel = f0 + (1.0 - f0) * pow(1.0 - v_h, 5.0);
-    let spec = fresnel * d_ggx(n_h, a) * v_smith(n_v, n_l, a);
     let diffuse_color = base.rgb * (1.0 - metallic);
-    let shadow = shadow_visibility(v.world, n_geo);
-    let direct = ((1.0 - fresnel) * diffuse_color / PI + spec) * g.light_color.rgb * n_l * shadow;
+
+    var direct = vec3<f32>(0.0);
+    var ambient_scale = 1.0;
+    let count = g.mode.w;
+    if (count == 0u) {
+        let shadow = shadow_visibility(v.world, n_geo);
+        direct = brdf(n, view, normalize(g.light_dir.xyz), diffuse_color, f0, a)
+            * g.light_color.rgb * PI * shadow;
+    } else {
+        // The file's lights, in physical units (candela, lux).
+        ambient_scale = 0.3;
+        for (var i = 0u; i < count; i++) {
+            let li = lights[i];
+            var l = -li.direction.xyz;
+            var strength = 1.0;
+            if (li.position.w > 0.5) {
+                let to = li.position.xyz - v.world;
+                let dist2 = max(dot(to, to), 1e-8);
+                let dist = sqrt(dist2);
+                l = to / dist;
+                strength = 1.0 / dist2;
+                let range = li.direction.w;
+                if (range > 0.0) {
+                    let r = dist / range;
+                    let window = clamp(1.0 - r * r * r * r, 0.0, 1.0);
+                    strength *= window * window;
+                }
+                if (li.position.w > 1.5) {
+                    let cd = dot(li.direction.xyz, -l);
+                    let spot = clamp(cd * li.cone.x + li.cone.y, 0.0, 1.0);
+                    strength *= spot * spot;
+                }
+            }
+            direct += brdf(n, view, l, diffuse_color, f0, a) * li.color.rgb * strength;
+        }
+    }
 
     // Ambient: hemisphere light for diffuse, and a rough environment stand-in
     // for reflections so metals are not black.
@@ -322,10 +366,37 @@ fn shade(v: VsOut, front: bool) -> Shaded {
     let r = reflect(-view, n);
     let env = mix(g.ground.rgb, g.sky.rgb, r.y * 0.5 + 0.5);
     let f_amb = f0 + (max(vec3<f32>(1.0 - roughness), f0) - f0) * pow(1.0 - n_v, 5.0);
-    let ambient = (diffuse_color * hemi + f_amb * env * (1.2 - 0.6 * roughness)) * occlusion;
+    let ambient = (diffuse_color * hemi + f_amb * env * (1.2 - 0.6 * roughness)) * occlusion
+        * ambient_scale;
 
-    out.color = vec4<f32>(tonemap(direct * PI + ambient + emissive), base.a);
+    out.color = vec4<f32>(tonemap(direct + ambient + emissive), base.a);
     return out;
+}
+
+// Light reflected towards `view` per unit of light arriving from `l`
+// (diffuse and GGX specular, times the cosine).
+fn brdf(n: vec3<f32>, view: vec3<f32>, l: vec3<f32>, diffuse_color: vec3<f32>, f0: vec3<f32>,
+        a: f32) -> vec3<f32> {
+    let h = normalize(l + view);
+    let n_v = max(dot(n, view), 1e-4);
+    let n_l = max(dot(n, l), 0.0);
+    let n_h = max(dot(n, h), 0.0);
+    let v_h = max(dot(view, h), 0.0);
+    let fresnel = f0 + (1.0 - f0) * pow(1.0 - v_h, 5.0);
+    let spec = fresnel * d_ggx(n_h, a) * v_smith(n_v, n_l, a);
+    return ((1.0 - fresnel) * diffuse_color / PI + spec) * n_l;
+}
+
+// The UV checker: 8 × 8 squares per UV unit, tinted red across U and green
+// across V within each unit (so flips and seams show), lit from the eye.
+fn uv_checker(uv: vec2<f32>, n: vec3<f32>, view: vec3<f32>) -> vec3<f32> {
+    let cell = vec2<i32>(floor(uv * 8.0));
+    let dark = ((cell.x + cell.y) & 1) == 1;
+    let f = fract(uv);
+    let tint = vec3<f32>(0.25 + 0.75 * f.x, 0.25 + 0.75 * f.y, 0.55);
+    let square = select(tint, tint * 0.22, dark);
+    let lit = 0.35 + 0.65 * abs(dot(n, view));
+    return pow(square, vec3<f32>(2.2)) * lit;
 }
 
 // A draw call's debug colour: hues a golden-ratio step apart, so draws

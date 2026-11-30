@@ -19,6 +19,8 @@ const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const SHADOW_SIZE: u32 = 2048;
 /// Opacity of the model's shadow on the ground at its darkest.
 const GROUND_SHADOW: f32 = 0.5;
+/// File lights used at most (the rest are left out).
+pub const MAX_LIGHTS: usize = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SkeletonMode {
@@ -56,6 +58,8 @@ pub enum Shading {
     Shaded,
     BaseColor,
     Normals,
+    /// A checkerboard from the first UV set, for stretching and seams.
+    UvChecker,
 }
 
 /// What one frame drew.
@@ -93,6 +97,9 @@ pub struct Settings {
     pub vsync: bool,
     /// Reload the model when its file changes (the window only).
     pub auto_reload: bool,
+    /// Light the model with the file's own lights (`KHR_lights_punctual`)
+    /// instead of the viewer's key light, when it has any.
+    pub file_lights: bool,
     /// Linear RGB.
     pub background: [f32; 3],
 }
@@ -129,6 +136,7 @@ impl Default for Settings {
             skeleton: SkeletonMode::Off,
             vsync: true,
             auto_reload: true,
+            file_lights: false,
             background: [0.045, 0.05, 0.06],
         }
     }
@@ -172,6 +180,42 @@ struct Globals {
     /// x: 1 = highlight the draws flagged in the draw group's
     /// `highlighted` buffer, y: 1 = draw call colours.
     debug: [u32; 4],
+}
+
+/// One of the file's lights in world space, as the shader reads it.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable, Debug, PartialEq)]
+pub struct GpuLight {
+    /// xyz position; w: 0 directional, 1 point, 2 spot.
+    position: [f32; 4],
+    /// xyz the direction the light shines; w: range (0: none).
+    direction: [f32; 4],
+    /// rgb colour times intensity.
+    color: [f32; 4],
+    /// Spot cone: x scale, y offset (KHR_lights_punctual's formula).
+    cone: [f32; 4],
+}
+
+impl GpuLight {
+    /// A light placed by its node's world transform `world`.
+    fn new(light: &mv_core::Light, world: Mat4) -> GpuLight {
+        let position = world.transform_point3(Vec3::ZERO);
+        let direction = (-world.transform_vector3(Vec3::Z)).normalize_or(Vec3::NEG_Z);
+        let (kind, cone) = match light.kind {
+            mv_core::LightKind::Directional => (0.0, [0.0; 4]),
+            mv_core::LightKind::Point => (1.0, [0.0; 4]),
+            mv_core::LightKind::Spot { inner, outer } => {
+                let scale = 1.0 / (inner.cos() - outer.cos()).max(1e-3);
+                (2.0, [scale, -outer.cos() * scale, 0.0, 0.0])
+            }
+        };
+        GpuLight {
+            position: position.extend(kind).into(),
+            direction: direction.extend(light.range.unwrap_or(0.0)).into(),
+            color: (light.color * light.intensity).extend(0.0).into(),
+            cone,
+        }
+    }
 }
 
 #[repr(C)]
@@ -240,6 +284,8 @@ pub struct Renderer {
     material_layout: wgpu::BindGroupLayout,
     draw_layout: wgpu::BindGroupLayout,
     globals_buf: wgpu::Buffer,
+    /// The file's lights, [`MAX_LIGHTS`] slots.
+    lights_buf: wgpu::Buffer,
     globals_bg: wgpu::BindGroup,
     grid_pipeline: wgpu::RenderPipeline,
     /// The model's shadow on the ground plane.
@@ -302,6 +348,8 @@ pub struct GpuScene {
     highlight_buf: wgpu::Buffer,
     /// Index of each skin's first matrix in `joint_buf`.
     skin_bases: Vec<u32>,
+    /// The file's lights in the current pose.
+    pub lights: Vec<GpuLight>,
     pub bounds: mv_core::Aabb,
 }
 
@@ -324,7 +372,19 @@ impl Renderer {
         };
         let globals_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("globals"),
-            entries: &[uniform_entry(0, false)],
+            entries: &[
+                uniform_entry(0, false),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
         });
         let draw_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("draw"),
@@ -530,13 +590,25 @@ impl Renderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let lights_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("file lights"),
+            size: (MAX_LIGHTS * std::mem::size_of::<GpuLight>()) as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let globals_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("globals"),
             layout: &globals_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: globals_buf.as_entire_binding(),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: globals_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: lights_buf.as_entire_binding(),
+                },
+            ],
         });
 
         let grid_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -595,6 +667,7 @@ impl Renderer {
             material_layout,
             draw_layout,
             globals_buf,
+            lights_buf,
             globals_bg,
             grid_pipeline,
             ground_pipeline,
@@ -930,6 +1003,7 @@ impl Renderer {
             joint_buf,
             highlight_buf,
             skin_bases,
+            lights: Vec::new(),
             bounds: scene.bounds,
         };
         gpu.update(queue, scene, &Pose::rest(scene));
@@ -995,10 +1069,20 @@ impl Renderer {
         let radius = bounds.radius().max(1e-3);
         let cell = 10f32.powf((radius * 0.25).log10().round());
 
+        // The file's lights replace the key light (and its shadow).
+        let file_lights = match scene {
+            Some(s) if settings.file_lights && settings.lighting && !s.lights.is_empty() => {
+                let n = s.lights.len().min(MAX_LIGHTS);
+                queue.write_buffer(&self.lights_buf, 0, bytemuck::cast_slice(&s.lights[..n]));
+                n as u32
+            }
+            _ => 0,
+        };
         // Shadows follow the key light. Its view is an orthographic box
         // around the model's bounding sphere, with some room for animation
         // to move outside the rest-pose bounds.
         let shadows = scene.is_some()
+            && file_lights == 0
             && settings.shadows
             && settings.lighting
             && settings.debug != DebugView::DrawCalls
@@ -1024,10 +1108,11 @@ impl Renderer {
                     Shading::Shaded => 0,
                     Shading::BaseColor => 1,
                     Shading::Normals => 2,
+                    Shading::UvChecker => 3,
                 },
                 settings.lighting as u32,
                 shadows as u32,
-                0,
+                file_lights,
             ],
             grid: [bounds.min.y, cell, radius * 4.0, 0.0],
             grid_color: [0.55, 0.58, 0.62, 1.0],
@@ -1308,6 +1393,12 @@ impl GpuScene {
         }
         queue.write_buffer(&self.draw_buf, 0, &bytes);
 
+        self.lights = scene
+            .lights
+            .iter()
+            .map(|l| GpuLight::new(l, pose.world.get(l.node).copied().unwrap_or(Mat4::IDENTITY)))
+            .collect();
+
         // Morph targets: rebuild a primitive's vertices when its weights
         // change. A mesh shared by several nodes takes the first one's.
         let mut done = vec![false; self.primitives.len()];
@@ -1472,6 +1563,35 @@ mod tests {
     }
 
     #[test]
+    fn places_file_lights() {
+        use glam::{Mat4, Vec3};
+        let light = mv_core::Light {
+            name: None,
+            node: 0,
+            kind: mv_core::LightKind::Spot {
+                inner: 0.0,
+                outer: std::f32::consts::FRAC_PI_4,
+            },
+            color: Vec3::new(1.0, 0.5, 0.25),
+            intensity: 2.0,
+            range: Some(10.0),
+        };
+        // Pointing straight down from 3 up.
+        let world = Mat4::from_translation(Vec3::Y * 3.0)
+            * Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2);
+        let g = super::GpuLight::new(&light, world);
+        assert_eq!(g.position[3], 2.0);
+        assert!((Vec3::from_slice(&g.position[..3]) - Vec3::Y * 3.0).length() < 1e-5);
+        assert!((Vec3::from_slice(&g.direction[..3]) - Vec3::NEG_Y).length() < 1e-5);
+        assert_eq!(g.direction[3], 10.0);
+        assert_eq!(&g.color[..3], &[2.0, 1.0, 0.5]);
+        // Full strength on the axis, none at the outer cone.
+        let at = |cos: f32| (cos * g.cone[0] + g.cone[1]).clamp(0.0, 1.0);
+        assert!((at(1.0) - 1.0).abs() < 1e-5);
+        assert!(at(std::f32::consts::FRAC_PI_4.cos()).abs() < 1e-5);
+    }
+
+    #[test]
     fn skeleton_modes_cycle() {
         use super::SkeletonMode::*;
         assert_eq!(Off.next(true), Bones);
@@ -1504,5 +1624,6 @@ mod tests {
         assert_eq!(std::mem::size_of::<super::Globals>() % 16, 0);
         assert_eq!(std::mem::size_of::<super::MaterialUniform>() % 16, 0);
         assert_eq!(std::mem::size_of::<super::DrawUniform>(), 144);
+        assert_eq!(std::mem::size_of::<super::GpuLight>(), 64);
     }
 }

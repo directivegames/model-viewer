@@ -59,7 +59,9 @@ Usage:
 Screenshot options:
   --size <W>x<H>        Image size (default 1280x800)
   --no-ui               Leave out the toolbar and panel
-  --shading <mode>      shaded, base or normals
+  --shading <mode>      shaded, base, normals or uv (UV checker)
+  --camera <n>          View from the file's camera n (from 0)
+  --file-lights         Light the model with the file's own lights
   --draw-calls          Colour each draw call differently
   --wireframe           Draw the wireframe overlay
   --materials           Show the materials list
@@ -254,6 +256,7 @@ fn parse_args() -> Result<Command, String> {
                     "shaded" => Shading::Shaded,
                     "base" => Shading::BaseColor,
                     "normals" => Shading::Normals,
+                    "uv" => Shading::UvChecker,
                     other => return Err(format!("--shading: unknown mode `{other}`")),
                 }
             }
@@ -271,6 +274,14 @@ fn parse_args() -> Result<Command, String> {
             }
             "--time" => opts.time = parse_f32(&value(&flag)?, &flag)?,
             "--uv" => opts.uv = true,
+            "--file-lights" => opts.file_lights = true,
+            "--camera" => {
+                let v = value(&flag)?;
+                opts.camera = Some(
+                    v.parse()
+                        .map_err(|_| format!("--camera: expected a number, got `{v}`"))?,
+                );
+            }
             "--transparent" => {
                 opts.transparent = true;
                 opts.ui = false;
