@@ -30,6 +30,9 @@ pub struct ShotOptions {
     pub click: Option<(f32, f32)>,
     /// Select this node (as if picked in the hierarchy).
     pub node: Option<usize>,
+    /// The picked texture's channel and UV layout (textures view).
+    pub channel: crate::ui::textures::Channel,
+    pub uv: bool,
 }
 
 impl Default for ShotOptions {
@@ -49,6 +52,8 @@ impl Default for ShotOptions {
             time: 0.0,
             click: None,
             node: None,
+            channel: Default::default(),
+            uv: false,
         }
     }
 }
@@ -82,6 +87,8 @@ pub fn run(model: &Path, out: &Path, opts: &ShotOptions) -> Result<(), String> {
     viewer.settings.wireframe = opts.wireframe;
     viewer.settings.skeleton = opts.skeleton;
     viewer.settings.debug = opts.debug;
+    viewer.texture_view.channel = opts.channel;
+    viewer.texture_view.uv = opts.uv;
 
     let input = || egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(

@@ -59,7 +59,7 @@ ModelViewer --screenshot out.png [--size 1280x800] [--no-ui] \
     [--materials] [--material <n>] [--textures] [--texture <n>] \
     [--skeleton bones|names] \
     [--yaw 35] [--pitch 20] [--animation <n|none>] [--time <s>] \
-    [--click <x>,<y>] [--node <n>] model.glb
+    [--click <x>,<y>] [--node <n>] [--channel rgba|rgb|r|g|b|a] [--uv]     model.glb
 ```
 
 The README images are 1440×810:

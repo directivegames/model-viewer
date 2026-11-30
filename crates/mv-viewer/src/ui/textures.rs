@@ -1,11 +1,14 @@
 //! The textures list over the 3D view (T): each image the model's
 //! materials use, with a thumbnail, its size and what it is used for.
-//! Clicking one, or moving to it with Up / Down, shows it large beside the
-//! at the bottom left of the view and highlights the parts whose materials
-//! use it (drawn by the renderer).
+//! Clicking one, or moving to it with Up / Down, shows it large at the
+//! bottom left of the view and highlights the parts whose materials use it
+//! (drawn by the renderer). Buttons under the picture show one channel at a
+//! time and the model's UV layout over it.
+
+use std::sync::Arc;
 
 use egui::text::{LayoutJob, TextWrapping};
-use egui::{Color32, CornerRadius, FontId, Pos2, Rect, Stroke, StrokeKind, vec2};
+use egui::{Color32, CornerRadius, FontId, Pos2, Rect, RichText, Stroke, StrokeKind, vec2};
 use mv_core::Scene;
 
 use super::list::{self, ListPick, plural};
@@ -20,8 +23,9 @@ const THUMB_PIXELS: u32 = 64;
 const PREVIEW_PIXELS: u32 = 512;
 /// Largest side of the picked texture's view, in points.
 const VIEW_SIZE: f32 = 256.0;
-/// What the view adds around the picture: margins and three lines of text.
-const VIEW_EXTRA: f32 = 84.0;
+/// What the view adds around the picture: margins, the channel buttons and
+/// three lines of text.
+const VIEW_EXTRA: f32 = 112.0;
 /// Rows of the list kept visible above the view, at least.
 const MIN_LIST: f32 = 40.0 + 3.0 * ROW;
 
@@ -37,9 +41,79 @@ pub struct TextureEntry {
     pub materials: Vec<usize>,
     /// Draw calls whose material uses it.
     pub draws: usize,
+    /// GPU memory of its mip chain, in bytes.
+    pub bytes: u64,
     /// Small and larger previews, uploaded to egui.
     pub thumb: Option<egui::TextureHandle>,
     pub preview: Option<egui::TextureHandle>,
+    /// The preview's pixels (RGBA8), for the channel views.
+    pub pixels: Option<Preview>,
+}
+
+/// A preview level's pixels.
+#[derive(Clone)]
+pub struct Preview {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Arc<Vec<u8>>,
+}
+
+/// Which channels the picked texture's view shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Channel {
+    /// Colour and transparency (over a checkerboard).
+    #[default]
+    Rgba,
+    /// Colour only, opaque.
+    Rgb,
+    R,
+    G,
+    B,
+    /// Transparency as grey.
+    A,
+}
+
+impl Channel {
+    const ALL: [(Channel, &'static str, &'static str); 6] = [
+        (Channel::Rgba, "RGBA", "Colour and transparency"),
+        (Channel::Rgb, "RGB", "Colour only, ignoring transparency"),
+        (Channel::R, "R", "Red channel (occlusion in packed maps)"),
+        (Channel::G, "G", "Green channel (roughness in packed maps)"),
+        (Channel::B, "B", "Blue channel (metallic in packed maps)"),
+        (Channel::A, "A", "Alpha channel"),
+    ];
+
+    /// `rgba` shown as this channel: one opaque grey per texel for R, G, B
+    /// and A, or the colour without alpha for RGB. `None` for RGBA (the
+    /// texture as it is).
+    pub fn apply(self, rgba: &[u8]) -> Option<Vec<u8>> {
+        let pick =
+            |f: fn(&[u8; 4]) -> [u8; 4]| Some(rgba.as_chunks::<4>().0.iter().flat_map(f).collect());
+        match self {
+            Channel::Rgba => None,
+            Channel::Rgb => pick(|p| [p[0], p[1], p[2], 255]),
+            Channel::R => pick(|p| [p[0], p[0], p[0], 255]),
+            Channel::G => pick(|p| [p[1], p[1], p[1], 255]),
+            Channel::B => pick(|p| [p[2], p[2], p[2], 255]),
+            Channel::A => pick(|p| [p[3], p[3], p[3], 255]),
+        }
+    }
+}
+
+/// The picked texture's view: its options, and the images the viewer makes
+/// for them (the channel shown, the UV layout).
+#[derive(Default)]
+pub struct TextureView {
+    pub channel: Channel,
+    /// Draw the UV layout of the parts using the texture over it.
+    pub uv: bool,
+    /// The picked texture in `channel` (`None`: the preview as it is), and
+    /// which texture and channel it was made for.
+    pub picture: Option<egui::TextureHandle>,
+    pub picture_for: Option<(usize, Channel)>,
+    /// The UV layout (white lines on transparent), and for which texture.
+    pub uv_image: Option<egui::TextureHandle>,
+    pub uv_for: Option<usize>,
 }
 
 /// What each of `scene`'s images is used for: per image, its slots and
@@ -47,14 +121,7 @@ pub struct TextureEntry {
 pub fn usage(scene: &Scene) -> Vec<(Vec<&'static str>, Vec<usize>)> {
     let mut usage = vec![(Vec::new(), Vec::new()); scene.images.len()];
     for (mi, m) in scene.materials.iter().enumerate() {
-        let slots = [
-            (&m.base_color_texture, "base colour"),
-            (&m.metallic_roughness_texture, "metallic-roughness"),
-            (&m.normal_texture, "normal"),
-            (&m.occlusion_texture, "occlusion"),
-            (&m.emissive_texture, "emissive"),
-        ];
-        for (tex, slot) in slots {
+        for (tex, slot) in slots(m) {
             let image = tex
                 .as_ref()
                 .and_then(|t| scene.textures.get(t.texture)?.image);
@@ -72,6 +139,17 @@ pub fn usage(scene: &Scene) -> Vec<(Vec<&'static str>, Vec<usize>)> {
     usage
 }
 
+/// A material's texture slots and their names.
+pub fn slots(m: &mv_core::Material) -> [(&Option<mv_core::TexRef>, &'static str); 5] {
+    [
+        (&m.base_color_texture, "base colour"),
+        (&m.metallic_roughness_texture, "metallic-roughness"),
+        (&m.normal_texture, "normal"),
+        (&m.occlusion_texture, "occlusion"),
+        (&m.emissive_texture, "emissive"),
+    ]
+}
+
 /// The list entries for `scene`, with previews from its mip chains (one
 /// per image) uploaded through `ctx`. `material_draws` is the number of
 /// draw calls per material.
@@ -87,8 +165,9 @@ pub fn entries(
         .map(|(i, (slots, materials))| {
             let image = scene.images.get(i).and_then(Option::as_ref);
             let name = image
-                .and_then(|img| img.name.clone())
-                .filter(|n| !n.trim().is_empty())
+                .and_then(|img| img.name.as_deref())
+                .map(file_name)
+                .filter(|n| !n.is_empty())
                 .unwrap_or_else(|| format!("Image {i}"));
             let chain = mips.get(i).and_then(Option::as_ref);
             let upload = |max: u32, what: &str| {
@@ -102,6 +181,14 @@ pub fn entries(
                     egui::TextureOptions::LINEAR,
                 ))
             };
+            let pixels =
+                chain
+                    .and_then(|c| level_at_most(c, PREVIEW_PIXELS))
+                    .map(|(width, height, px)| Preview {
+                        width,
+                        height,
+                        rgba: Arc::new(px.to_vec()),
+                    });
             TextureEntry {
                 name,
                 size: chain.map(|c| (c.width, c.height)),
@@ -109,13 +196,26 @@ pub fn entries(
                     .iter()
                     .map(|&m| material_draws.get(m).copied().unwrap_or(0))
                     .sum(),
+                bytes: chain.map_or(0, |c| c.levels.iter().map(|l| l.len() as u64).sum()),
                 slots,
                 materials,
                 thumb: upload(THUMB_PIXELS, "thumb"),
                 preview: upload(PREVIEW_PIXELS, "preview"),
+                pixels,
             }
         })
         .collect()
+}
+
+/// The last part of a path or URL: FBX and USD name textures by their
+/// path.
+fn file_name(name: &str) -> String {
+    let name = name.trim();
+    name.rsplit(['/', '\\'])
+        .next()
+        .filter(|n| !n.is_empty())
+        .unwrap_or(name)
+        .to_string()
 }
 
 /// The largest level of `chain` whose sides are at most `max` (the
@@ -146,9 +246,10 @@ pub fn show(
     bottom_left: Pos2,
     entries: &[TextureEntry],
     pick: &mut ListPick,
+    tv: &mut TextureView,
 ) {
     let room = bottom_left.y - corner.y;
-    let picked = pick.selected.and_then(|i| entries.get(i));
+    let picked = pick.selected.and_then(|i| entries.get(i).map(|e| (i, e)));
     // The picture's side: smaller when the view is short, none when tiny.
     let side = VIEW_SIZE.min(room - MIN_LIST - 8.0 - VIEW_EXTRA);
     let view_height = match picked {
@@ -172,22 +273,29 @@ pub fn show(
             response
         },
     );
-    if let Some(e) = picked
+    if let Some((i, e)) = picked
         && view_height > 0.0
     {
-        view(ctx, bottom_left, side, e);
+        view(ctx, bottom_left, side, i, e, tv);
     }
 }
 
-/// The picked texture, at most `side` points wide and tall, with what it
-/// is and what uses it, its bottom-left corner at `at`.
-fn view(ctx: &egui::Context, at: Pos2, side: f32, e: &TextureEntry) {
+/// The picked texture (`index`), at most `side` points wide and tall, with
+/// the channel and UV buttons and what it is and what uses it, its
+/// bottom-left corner at `at`.
+fn view(
+    ctx: &egui::Context,
+    at: Pos2,
+    side: f32,
+    index: usize,
+    e: &TextureEntry,
+    tv: &mut TextureView,
+) {
     egui::Area::new(egui::Id::unique("texture_view"))
         .fade_in(false)
         .pivot(egui::Align2::LEFT_BOTTOM)
         .fixed_pos(at)
         .order(egui::Order::Middle)
-        .interactable(false)
         .show(ctx, |ui| {
             egui::Frame::new()
                 .fill(style::OVERLAY)
@@ -199,18 +307,27 @@ fn view(ctx: &egui::Context, at: Pos2, side: f32, e: &TextureEntry) {
                         let s = t.size_vec2();
                         s * (side / s.x.max(s.y))
                     });
-                    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-                    checker(ui.painter(), rect);
-                    match &e.preview {
+                    // Never narrower than the buttons.
+                    let width = size.x.max(VIEW_SIZE.min(side.max(200.0)));
+                    let (rect, _) =
+                        ui.allocate_exact_size(vec2(width, size.y), egui::Sense::hover());
+                    let rect = Rect::from_min_size(rect.min, size);
+                    let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+                    // The channel image, once the viewer has made it.
+                    let picture = match tv.channel {
+                        Channel::Rgba => e.preview.as_ref(),
+                        c if tv.picture_for == Some((index, c)) => tv.picture.as_ref(),
+                        _ => e.preview.as_ref(),
+                    };
+                    if tv.channel == Channel::Rgba {
+                        checker(ui.painter(), rect);
+                    }
+                    match picture {
                         Some(t) => {
-                            ui.painter().image(
-                                t.id(),
-                                rect,
-                                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                                Color32::WHITE,
-                            );
+                            ui.painter().image(t.id(), rect, uv, Color32::WHITE);
                         }
                         None => {
+                            checker(ui.painter(), rect);
                             ui.painter().text(
                                 rect.center(),
                                 egui::Align2::CENTER_CENTER,
@@ -220,29 +337,160 @@ fn view(ctx: &egui::Context, at: Pos2, side: f32, e: &TextureEntry) {
                             );
                         }
                     }
+                    if tv.uv
+                        && tv.uv_for == Some(index)
+                        && let Some(t) = &tv.uv_image
+                    {
+                        ui.painter().image(t.id(), rect, uv, Color32::WHITE);
+                    }
                     ui.add_space(6.0);
-                    ui.set_max_width(size.x);
+                    ui.set_max_width(width);
+                    buttons(ui, tv);
+                    ui.add_space(4.0);
                     ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(&e.name).strong().color(style::STRONG),
-                        )
-                        .truncate(),
+                        egui::Label::new(RichText::new(&e.name).strong().color(style::STRONG))
+                            .truncate(),
                     );
                     // One line each (truncated), so the height is known.
                     ui.add(
-                        egui::Label::new(egui::RichText::new(summary(e)).color(style::TEXT))
-                            .truncate(),
+                        egui::Label::new(RichText::new(summary(e)).color(style::TEXT)).truncate(),
                     );
                     let used_by = match e.materials.len() {
-                        0 => "No material uses it".to_string(),
-                        n => format!("{} · {}", plural(n, "material"), plural(e.draws, "draw")),
+                        0 => format!("No material uses it · {}", megabytes(e.bytes)),
+                        n => format!(
+                            "{} · {} · {}",
+                            plural(n, "material"),
+                            plural(e.draws, "draw"),
+                            megabytes(e.bytes)
+                        ),
                     };
-                    ui.add(
-                        egui::Label::new(egui::RichText::new(used_by).color(style::MUTED))
-                            .truncate(),
-                    );
+                    ui.add(egui::Label::new(RichText::new(used_by).color(style::MUTED)).truncate());
                 });
         });
+}
+
+/// The channel buttons and the UV toggle.
+fn buttons(ui: &mut egui::Ui, tv: &mut TextureView) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        for (c, label, tip) in Channel::ALL {
+            if small_toggle(ui, label, tv.channel == c)
+                .on_hover_text(tip)
+                .clicked()
+            {
+                tv.channel = c;
+            }
+        }
+        ui.add_space(8.0);
+        if small_toggle(ui, "UV", tv.uv)
+            .on_hover_text("The UV layout of the parts using this texture")
+            .clicked()
+        {
+            tv.uv = !tv.uv;
+        }
+    });
+}
+
+fn small_toggle(ui: &mut egui::Ui, label: &str, on: bool) -> egui::Response {
+    let text = RichText::new(label)
+        .size(11.5)
+        .color(if on { style::STRONG } else { style::MUTED });
+    let fill = if on {
+        style::ACCENT.gamma_multiply(0.55)
+    } else {
+        Color32::from_white_alpha(10)
+    };
+    ui.add(
+        egui::Button::new(text)
+            .fill(fill)
+            .corner_radius(CornerRadius::same(4))
+            .min_size(vec2(26.0, 20.0)),
+    )
+}
+
+/// "5.3 MB".
+pub fn megabytes(bytes: u64) -> String {
+    let mb = bytes as f64 / (1024.0 * 1024.0);
+    if mb >= 10.0 {
+        format!("{mb:.0} MB")
+    } else {
+        format!("{mb:.1} MB")
+    }
+}
+
+/// Draws the UV layout of `scene`'s parts that use image `image` as white
+/// lines on a transparent `width` × `height` RGBA image, each triangle
+/// moved into the 0–1 square (repeating textures). Each material uses the
+/// UV set (and transform) of its first slot showing the image.
+pub fn uv_layout(scene: &Scene, image: usize, width: u32, height: u32) -> Vec<u8> {
+    let (w, h) = (width.max(1) as usize, height.max(1) as usize);
+    let mut px = vec![0u8; w * h * 4];
+    // Each material's reference to the image, if any.
+    let refs: Vec<Option<mv_core::TexRef>> = scene
+        .materials
+        .iter()
+        .map(|m| {
+            slots(m).into_iter().find_map(|(tex, _)| {
+                let t = tex.as_ref()?;
+                (scene.textures.get(t.texture)?.image == Some(image)).then_some(*t)
+            })
+        })
+        .collect();
+    let mut plot = |x: i64, y: i64| {
+        if x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h {
+            let i = (y as usize * w + x as usize) * 4;
+            px[i..i + 4].copy_from_slice(&[255, 255, 255, 220]);
+        }
+    };
+    // Lines (Bresenham) between texel positions.
+    let mut line = |a: glam::Vec2, b: glam::Vec2| {
+        let (mut x0, mut y0) = (a.x.floor() as i64, a.y.floor() as i64);
+        let (x1, y1) = (b.x.floor() as i64, b.y.floor() as i64);
+        let dx = (x1 - x0).abs();
+        let dy = -(y1 - y0).abs();
+        let (sx, sy) = (if x0 < x1 { 1 } else { -1 }, if y0 < y1 { 1 } else { -1 });
+        let mut err = dx + dy;
+        // Long lines are clipped by `plot`; stop runaway ones.
+        for _ in 0..(w + h) * 4 {
+            plot(x0, y0);
+            if x0 == x1 && y0 == y1 {
+                break;
+            }
+            let e2 = 2 * err;
+            if e2 >= dy {
+                err += dy;
+                x0 += sx;
+            }
+            if e2 <= dx {
+                err += dx;
+                y0 += sy;
+            }
+        }
+    };
+    let scale = glam::Vec2::new(w as f32, h as f32);
+    for mesh in &scene.meshes {
+        for p in &mesh.primitives {
+            let Some(r) = p.material.and_then(|m| refs.get(m).copied().flatten()) else {
+                continue;
+            };
+            let Some(uvs) = p.uv(r.tex_coord) else {
+                continue;
+            };
+            for tri in p.indices.as_chunks::<3>().0 {
+                let get = |i: u32| uvs.get(i as usize).map(|&uv| r.apply(uv));
+                let (Some(a), Some(b), Some(c)) = (get(tri[0]), get(tri[1]), get(tri[2])) else {
+                    continue;
+                };
+                // Into the 0–1 square by the triangle's centre.
+                let shift = ((a + b + c) / 3.0).floor();
+                let [a, b, c] = [a, b, c].map(|v| (v - shift) * scale);
+                line(a, b);
+                line(b, c);
+                line(c, a);
+            }
+        }
+    }
+    px
 }
 
 fn paint_row(painter: &egui::Painter, rect: Rect, e: &TextureEntry, selected: bool) {
@@ -330,15 +578,19 @@ fn checker(painter: &egui::Painter, rect: Rect) {
 mod tests {
     use super::*;
 
-    #[test]
-    fn finds_what_each_image_is_for() {
+    fn helmet() -> Scene {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/models/DamagedHelmet/glTF-Binary/DamagedHelmet.glb");
         let options = mv_core::LoadOptions {
             images: mv_core::ImageSelection::None,
             ..Default::default()
         };
-        let scene = mv_core::load_path(&path, &options).unwrap();
+        mv_core::load_path(&path, &options).unwrap()
+    }
+
+    #[test]
+    fn finds_what_each_image_is_for() {
+        let scene = helmet();
         let usage = usage(&scene);
         assert_eq!(usage.len(), scene.images.len());
         // Every image is used by the one material, each for its own slot.
@@ -346,6 +598,43 @@ mod tests {
         let mut slots: Vec<&str> = usage.iter().flat_map(|(s, _)| s.clone()).collect();
         slots.sort_unstable();
         assert!(slots.contains(&"base colour") && slots.contains(&"normal"));
+    }
+
+    #[test]
+    fn draws_the_uv_layout() {
+        let scene = helmet();
+        let px = uv_layout(&scene, 0, 64, 64);
+        assert_eq!(px.len(), 64 * 64 * 4);
+        let lit = px.as_chunks::<4>().0.iter().filter(|p| p[3] > 0).count();
+        // Lines over a good part of the square, not all of it.
+        assert!(lit > 200 && lit < 64 * 64, "{lit}");
+        // An image no material uses: nothing.
+        assert!(uv_layout(&scene, 99, 8, 8).iter().all(|&b| b == 0));
+    }
+
+    #[test]
+    fn channels() {
+        let px = [10, 20, 30, 40, 50, 60, 70, 80];
+        assert_eq!(Channel::Rgba.apply(&px), None);
+        assert_eq!(
+            Channel::G.apply(&px).unwrap(),
+            [20, 20, 20, 255, 60, 60, 60, 255]
+        );
+        assert_eq!(
+            Channel::A.apply(&px).unwrap(),
+            [40, 40, 40, 255, 80, 80, 80, 255]
+        );
+        assert_eq!(
+            Channel::Rgb.apply(&px).unwrap(),
+            [10, 20, 30, 255, 50, 60, 70, 255]
+        );
+    }
+
+    #[test]
+    fn names_from_paths() {
+        assert_eq!(file_name("C:\\art\\wood.png"), "wood.png");
+        assert_eq!(file_name("textures/metal.jpg"), "metal.jpg");
+        assert_eq!(file_name("plain"), "plain");
     }
 
     #[test]
@@ -374,8 +663,10 @@ mod tests {
             slots: vec!["base colour", "emissive"],
             materials: vec![0],
             draws: 1,
+            bytes: 0,
             thumb: None,
             preview: None,
+            pixels: None,
         };
         assert_eq!(summary(&e), "1024 × 512 · base colour, emissive");
         let unused = TextureEntry {
@@ -384,5 +675,7 @@ mod tests {
             ..e
         };
         assert_eq!(summary(&unused), "not loaded · unused");
+        assert_eq!(megabytes(5 * 1024 * 1024 + 300_000), "5.3 MB");
+        assert_eq!(megabytes(85 * 1024 * 1024), "85 MB");
     }
 }

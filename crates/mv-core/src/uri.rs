@@ -35,6 +35,22 @@ pub fn read(uri: &str, base_dir: Option<&Path>) -> Result<Vec<u8>, String> {
     std::fs::read(&path).map_err(|e| format!("cannot read `{}`: {e}", path.display()))
 }
 
+/// The file name a URI points to ("textures/wood%20base.png" →
+/// "wood base.png"); `None` for a `data:` URI.
+pub fn file_name(uri: &str) -> Option<String> {
+    if uri.starts_with("data:") {
+        return None;
+    }
+    let path = uri.split(['?', '#']).next().unwrap_or(uri);
+    let decoded = String::from_utf8_lossy(&percent_decode(path)).into_owned();
+    let name = decoded
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(&decoded)
+        .trim();
+    (!name.is_empty()).then(|| name.to_string())
+}
+
 /// Decodes `%XX` escapes. Invalid escapes are kept as they are.
 fn percent_decode(s: &str) -> Vec<u8> {
     let bytes = s.as_bytes();
@@ -70,6 +86,17 @@ mod tests {
     #[test]
     fn decodes_unpadded_base64() {
         assert_eq!(read("data:;base64,AQI", None).unwrap(), vec![1, 2]);
+    }
+
+    #[test]
+    fn file_names() {
+        assert_eq!(
+            file_name("tex/wood%20base.png").as_deref(),
+            Some("wood base.png")
+        );
+        assert_eq!(file_name("a.jpg?x=1").as_deref(), Some("a.jpg"));
+        assert_eq!(file_name("data:image/png;base64,AAAA"), None);
+        assert_eq!(file_name("dir/"), None);
     }
 
     #[test]

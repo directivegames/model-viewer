@@ -92,6 +92,11 @@ colour, normal, …). Click one, or step through them with **Up** and **Down**,
 to see it at the lower left of the view and which parts use it. Clicking a
 part of the model picks one of its textures.
 
+Under the picture, **R**, **G**, **B** and **A** show one channel at a time
+(handy for packed maps such as metallic-roughness), **RGB** hides
+transparency, and **UV** draws the model's UV layout over it. The stats box
+shows how much memory the textures take.
+
 ![The textures list with one texture highlighted](docs/images/textures.png)
 
 ### Draw calls: `D`

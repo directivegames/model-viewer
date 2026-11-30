@@ -25,7 +25,7 @@ pub use list::ListPick;
 pub use materials::MaterialEntry;
 pub use nodes::{NodeTree, TreeKeys};
 pub use open_url::UrlPrompt;
-pub use textures::TextureEntry;
+pub use textures::{TextureEntry, TextureView};
 pub use updates::UpdateView;
 
 use crate::camera::Axis;
@@ -46,6 +46,8 @@ pub struct ModelSummary {
     pub textures: Vec<TextureEntry>,
     /// The node hierarchy (details panel).
     pub nodes: NodeTree,
+    /// GPU memory of all textures, in bytes.
+    pub texture_bytes: u64,
     /// Opened from a link (it is not watched for changes).
     pub remote: bool,
 }
@@ -114,6 +116,8 @@ pub struct UiModel<'a> {
     /// The rows picked in the materials and textures lists.
     pub material_pick: &'a mut ListPick,
     pub texture_pick: &'a mut ListPick,
+    /// The picked texture's view options and images.
+    pub texture_view: &'a mut TextureView,
     /// The part clicked in the view (or node picked), described.
     pub inspect: Option<&'a InspectView>,
     /// The selected node (of the part clicked, or picked in the tree).
@@ -198,6 +202,7 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
         bones_forced,
         material_pick,
         texture_pick,
+        texture_view,
         inspect,
         selected_node,
         tree_inactive,
@@ -264,7 +269,8 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
         below_bar = corner.y;
     }
     if let Some(stats) = stats {
-        let rect = stats_overlay(ui.ctx(), corner, stats);
+        let texture_bytes = model.map_or(0, |m| m.texture_bytes);
+        let rect = stats_overlay(ui.ctx(), corner, stats, texture_bytes);
         corner.y = rect.bottom() + 8.0;
     }
     // The update button at the top right, while an update needs the user.
@@ -292,7 +298,14 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
             }
             DebugView::Textures if !model.textures.is_empty() => {
                 let bottom_left = egui::pos2(corner.x, corner.y + height);
-                textures::show(ui.ctx(), corner, bottom_left, &model.textures, texture_pick);
+                textures::show(
+                    ui.ctx(),
+                    corner,
+                    bottom_left,
+                    &model.textures,
+                    texture_pick,
+                    texture_view,
+                );
             }
             _ => {}
         }
@@ -387,7 +400,12 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
     actions
 }
 
-fn stats_overlay(ctx: &egui::Context, corner: egui::Pos2, s: &StatsView) -> egui::Rect {
+fn stats_overlay(
+    ctx: &egui::Context,
+    corner: egui::Pos2,
+    s: &StatsView,
+    texture_bytes: u64,
+) -> egui::Rect {
     egui::Area::new(egui::Id::unique("stats_overlay"))
         .fade_in(false)
         .fixed_pos(corner)
@@ -404,12 +422,15 @@ fn stats_overlay(ctx: &egui::Context, corner: egui::Pos2, s: &StatsView) -> egui
                         Some((fps, ms)) => format!("{fps:>4.0} fps {ms:>5.1} ms"),
                         None => format!("{:<17}", "-"),
                     };
-                    let rows = [
+                    let mut rows = vec![
                         ("FPS", rate),
                         ("Triangles", thousands(s.frame.triangles as usize)),
                         ("Vertices", thousands(s.frame.vertices as usize)),
                         ("Draw calls", s.frame.draw_calls.to_string()),
                     ];
+                    if texture_bytes > 0 {
+                        rows.push(("Textures", textures::megabytes(texture_bytes)));
+                    }
                     egui::Grid::new("stats_rows")
                         .num_columns(2)
                         .spacing([12.0, 2.0])

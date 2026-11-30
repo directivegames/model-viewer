@@ -74,7 +74,9 @@ Screenshot options:
   --time <s>            Seconds into the animation (default 0)
   --click <x>,<y>       Click that pixel of the image: select the part there
                         (and its material or texture in the list shown)
-  --node <n>            Select node n (from 0), as if picked in the hierarchy";
+  --node <n>            Select node n (from 0), as if picked in the hierarchy
+  --channel <c>         The picked texture's channel: rgba, rgb, r, g, b or a
+  --uv                  Draw the UV layout over the picked texture";
 
 enum Command {
     Window(Option<PathBuf>),
@@ -265,6 +267,19 @@ fn parse_args() -> Result<Command, String> {
                 });
             }
             "--time" => opts.time = parse_f32(&value(&flag)?, &flag)?,
+            "--uv" => opts.uv = true,
+            "--channel" => {
+                use ui::textures::Channel;
+                opts.channel = match value(&flag)?.as_str() {
+                    "rgba" => Channel::Rgba,
+                    "rgb" => Channel::Rgb,
+                    "r" => Channel::R,
+                    "g" => Channel::G,
+                    "b" => Channel::B,
+                    "a" => Channel::A,
+                    other => return Err(format!("--channel: unknown channel `{other}`")),
+                }
+            }
             "--node" => {
                 let v = value(&flag)?;
                 opts.node = Some(

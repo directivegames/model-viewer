@@ -458,19 +458,29 @@ fn load_images(
             };
             match encoded.and_then(|bytes| decode_image(&bytes)) {
                 Ok((width, height, rgba)) => Some(Image {
-                    name: image.name().map(str::to_owned),
+                    name: image_name(&image),
                     width,
                     height,
                     rgba,
                 }),
                 Err(e) => {
-                    let label = image.name().map_or(String::new(), |n| format!(" `{n}`"));
+                    let label = image_name(&image).map_or(String::new(), |n| format!(" `{n}`"));
                     warnings.push(Warning(format!("image {}{label}: {e}", image.index())));
                     None
                 }
             }
         })
         .collect()
+}
+
+/// An image's name, or else the file name of its URI.
+fn image_name(image: &gltf::Image) -> Option<String> {
+    let named = image.name().map(str::trim).filter(|n| !n.is_empty());
+    match (named, image.source()) {
+        (Some(n), _) => Some(n.to_string()),
+        (None, gltf::image::Source::Uri { uri, .. }) => uri::file_name(uri),
+        (None, gltf::image::Source::View { .. }) => None,
+    }
 }
 
 /// Decodes PNG, JPEG, WebP, BMP or KTX2 (Basis Universal) to RGBA8.

@@ -105,6 +105,8 @@ pub struct Viewer {
     /// (materials list)
     /// while the list is on.
     pub material_pick: ListPick,
+    /// The picked texture's view: channel, UV layout and their images.
+    pub texture_view: ui::TextureView,
     /// The part or node selected by clicking the view or the hierarchy.
     pub selection: Option<Selection>,
     /// Where Up / Down go.
@@ -170,6 +172,7 @@ impl Viewer {
             settings: Settings::default(),
             material_pick: ListPick::default(),
             texture_pick: ListPick::default(),
+            texture_view: ui::TextureView::default(),
             selection: None,
             arrow_focus: ArrowFocus::default(),
             tree_keys: ui::TreeKeys::default(),
@@ -265,7 +268,17 @@ impl Viewer {
             textures,
             nodes: ui::NodeTree::new(&prepared.scene),
             remote: crate::remote::as_url(&prepared.path).is_some(),
+            texture_bytes: prepared
+                .mips
+                .iter()
+                .flatten()
+                .flat_map(|c| &c.levels)
+                .map(|l| l.len() as u64)
+                .sum(),
         });
+        // Made again for the new model when needed.
+        self.texture_view.picture_for = None;
+        self.texture_view.uv_for = None;
         let draws = draw_infos(&prepared.scene);
         let animations = prepared.scene.animations.len();
         let summary = self.summary.as_ref();
@@ -506,6 +519,56 @@ impl Viewer {
         })
     }
 
+    /// Makes the images the picked texture's view needs: the channel shown
+    /// and the UV layout, when they are not made yet.
+    fn prepare_texture_view(&mut self) {
+        if self.settings.debug != DebugView::Textures {
+            return;
+        }
+        let (Some(i), Some(summary), Some(model)) =
+            (self.texture_pick.selected, &self.summary, &self.model)
+        else {
+            return;
+        };
+        let Some(entry) = summary.textures.get(i) else {
+            return;
+        };
+        let tv = &mut self.texture_view;
+        let channel = tv.channel;
+        if channel != ui::textures::Channel::Rgba && tv.picture_for != Some((i, channel)) {
+            tv.picture = entry.pixels.as_ref().and_then(|p| {
+                let rgba = channel.apply(&p.rgba)?;
+                let image = egui::ColorImage::from_rgba_unmultiplied(
+                    [p.width as usize, p.height as usize],
+                    &rgba,
+                );
+                Some(self.egui_ctx.load_texture(
+                    "texture channel",
+                    image,
+                    egui::TextureOptions::LINEAR,
+                ))
+            });
+            tv.picture_for = Some((i, channel));
+        }
+        if tv.uv && tv.uv_for != Some(i) {
+            // Sharp lines: at least 512 texels on the long side.
+            let (w, h) = entry.size.unwrap_or((512, 512));
+            let scale = 512.0 / w.max(h).max(1) as f32;
+            let (w, h) = (
+                ((w as f32 * scale).round() as u32).max(1),
+                ((h as f32 * scale).round() as u32).max(1),
+            );
+            let rgba = ui::textures::uv_layout(model, i, w, h);
+            let image = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
+            tv.uv_image = Some(self.egui_ctx.load_texture(
+                "texture uv layout",
+                image,
+                egui::TextureOptions::LINEAR,
+            ));
+            tv.uv_for = Some(i);
+        }
+    }
+
     /// Moves the shown list's selection `delta` rows (Up / Down).
     /// Up / Down go to the list last used: the materials or textures list
     /// (while shown) or the node tree.
@@ -739,6 +802,7 @@ impl Viewer {
             },
             frame: self.frame_stats,
         });
+        self.prepare_texture_view();
         let inspect = self.inspect();
         let picks_before = (
             self.material_pick.selected,
@@ -799,6 +863,7 @@ impl Viewer {
                     bones_forced,
                     material_pick: &mut self.material_pick,
                     texture_pick: &mut self.texture_pick,
+                    texture_view: &mut self.texture_view,
                     inspect: inspect.as_ref(),
                     selected_node: self.selection.map(|s| s.node),
                     tree_inactive,
