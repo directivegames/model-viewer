@@ -100,7 +100,6 @@ pub struct UiModel<'a> {
     /// The Open URL dialog.
     pub url_prompt: &'a mut UrlPrompt,
     pub error: Option<&'a str>,
-    pub wireframe_supported: bool,
     pub integration: Option<&'a Integration>,
     /// The stats overlay, shown whenever a model is.
     pub stats: Option<&'a StatsView>,
@@ -218,7 +217,6 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
         download,
         url_prompt,
         error,
-        wireframe_supported,
         integration,
         stats,
         anim,
@@ -307,7 +305,6 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
             env,
             &mut actions,
             settings,
-            wireframe_supported,
             bones,
             lists,
         );

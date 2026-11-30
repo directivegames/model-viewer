@@ -48,7 +48,6 @@ pub fn show(
     env: Env,
     actions: &mut Vec<UiAction>,
     s: &mut Settings,
-    wireframe_supported: bool,
     bones: Bones,
     lists: Lists,
 ) -> Rect {
@@ -84,11 +83,7 @@ pub fn show(
                             "Shadows need lighting, in the Shaded view"
                         });
                         wrap_for(ui, "Wireframe", "W");
-                        ui.add_enabled_ui(wireframe_supported, |ui| {
-                            key_toggle(ui, "Wireframe", "W", &mut s.wireframe)
-                        })
-                        .response
-                        .on_disabled_hover_text("This GPU does not support line rendering");
+                        key_toggle(ui, "Wireframe", "W", &mut s.wireframe);
                         key_toggle(ui, "Grid", "G", &mut s.grid);
                         // One debug view at a time: each turns the others off.
                         let views = [

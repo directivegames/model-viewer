@@ -978,7 +978,6 @@ impl Viewer {
                     download: self.download,
                     url_prompt: &mut self.url_prompt,
                     error: self.error.as_deref(),
-                    wireframe_supported: self.renderer.wireframe_supported,
                     integration: self.integration.as_ref(),
                     stats: stats.as_ref(),
                     anim: &mut self.anim,

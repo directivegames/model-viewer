@@ -330,7 +330,10 @@ pub struct Renderer {
     targets: Option<Targets>,
     white: wgpu::Texture,
     flat_normal: wgpu::Texture,
-    pub wireframe_supported: bool,
+    /// The GPU draws triangles as outlines (`POLYGON_MODE_LINE`) for the
+    /// wireframe; without it (WebGPU), each primitive gets a line list of
+    /// its triangles' edges instead.
+    polygon_lines: bool,
 }
 
 /// One primitive's GPU buffers.
@@ -338,6 +341,9 @@ struct GpuPrimitive {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     index_count: u32,
+    /// The triangles' edges as a line list, for the wireframe where the
+    /// GPU cannot draw outlines (see `Renderer::polygon_lines`).
+    edges: Option<wgpu::Buffer>,
     vertex_count: u32,
     /// Stored vertices of a primitive with morph targets, to rebuild the
     /// buffer from when the weights change; and the weights last applied.
@@ -770,7 +776,7 @@ impl Renderer {
             targets: None,
             white,
             flat_normal,
-            wireframe_supported: device
+            polygon_lines: device
                 .features()
                 .contains(wgpu::Features::POLYGON_MODE_LINE),
         }
@@ -805,13 +811,16 @@ impl Renderer {
     }
 
     fn pipeline(&mut self, device: &wgpu::Device, key: PipelineKey) -> &wgpu::RenderPipeline {
+        // The wireframe as a line list (no depth bias on lines: the vertex
+        // shader pulls them forward instead).
+        let lines = key.wire && !self.polygon_lines;
         self.pipelines.entry(key).or_insert_with(|| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("model"),
                 layout: Some(&self.pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: &self.shader,
-                    entry_point: Some("vs_main"),
+                    entry_point: Some(if lines { "vs_wire_lines" } else { "vs_main" }),
                     compilation_options: Default::default(),
                     buffers: &[Some(wgpu::VertexBufferLayout {
                         array_stride: std::mem::size_of::<Vertex>() as u64,
@@ -820,14 +829,18 @@ impl Renderer {
                     })],
                 },
                 primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    topology: if lines {
+                        wgpu::PrimitiveTopology::LineList
+                    } else {
+                        wgpu::PrimitiveTopology::TriangleList
+                    },
                     front_face: if key.clockwise {
                         wgpu::FrontFace::Cw
                     } else {
                         wgpu::FrontFace::Ccw
                     },
                     cull_mode: (key.cull && !key.xray).then_some(wgpu::Face::Back),
-                    polygon_mode: if key.wire {
+                    polygon_mode: if key.wire && !lines {
                         wgpu::PolygonMode::Line
                     } else {
                         wgpu::PolygonMode::Fill
@@ -846,7 +859,7 @@ impl Renderer {
                         wgpu::CompareFunction::Less
                     }),
                     stencil: Default::default(),
-                    bias: if key.wire {
+                    bias: if key.wire && !lines {
                         wgpu::DepthBiasState {
                             constant: -4,
                             slope_scale: -1.0,
@@ -1029,6 +1042,13 @@ impl Renderer {
                         usage: wgpu::BufferUsages::INDEX,
                     }),
                     index_count: p.indices.len() as u32,
+                    edges: (!self.polygon_lines).then(|| {
+                        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                            label: Some("edges"),
+                            contents: bytemuck::cast_slice(&edge_list(&p.indices)),
+                            usage: wgpu::BufferUsages::INDEX,
+                        })
+                    }),
                     vertex_count: p.positions.len() as u32,
                     morph_base: morphs.then_some(vertices),
                     morph_applied: Vec::new(),
@@ -1275,7 +1295,7 @@ impl Renderer {
                 xray: false,
             })
             .collect();
-        let wire = settings.wireframe && self.wireframe_supported;
+        let wire = settings.wireframe;
         if wire {
             keys.push(WIRE);
         }
@@ -1421,7 +1441,18 @@ impl Renderer {
         if wire {
             let pipeline = &self.pipelines[&WIRE];
             for d in order.iter().chain(blended.iter().map(|(d, _)| d)) {
-                draw_one(&mut pass, d, pipeline);
+                let p = &scene.primitives[d.primitive];
+                match &p.edges {
+                    Some(edges) => {
+                        pass.set_pipeline(pipeline);
+                        pass.set_bind_group(1, &scene.draw_bg, &[d.offset]);
+                        pass.set_bind_group(2, &scene.materials[d.material], &[]);
+                        pass.set_vertex_buffer(0, p.vertices.slice(..));
+                        pass.set_index_buffer(edges.slice(..), wgpu::IndexFormat::Uint32);
+                        pass.draw_indexed(0..p.index_count * 2, 0, 0..1);
+                    }
+                    None => draw_one(&mut pass, d, pipeline),
+                }
             }
         }
         if !xray.is_empty() {
@@ -1502,6 +1533,17 @@ fn group3(
 
 /// The environment's reflection levels as one Rgba16Float texture, a level
 /// per mip.
+/// The edges of a triangle list as a line list: each triangle's three
+/// edges (shared edges twice, which draws the same).
+fn edge_list(indices: &[u32]) -> Vec<u32> {
+    indices
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .flat_map(|&[a, b, c]| [a, b, b, c, c, a])
+        .collect()
+}
+
 fn upload_env(
     device: &wgpu::Device,
     queue: &wgpu::Queue,

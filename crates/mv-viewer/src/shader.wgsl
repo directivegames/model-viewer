@@ -136,6 +136,18 @@ fn vs_main(v: VsIn) -> VsOut {
 }
 
 // The shadow pass: the same geometry seen from the key light.
+// The wireframe as a line list of triangle edges, where the GPU cannot
+// draw triangles as outlines (WebGPU). Lines take no depth bias, so each
+// vertex is pulled a little towards the eye to stay in front of its own
+// surface.
+@vertex
+fn vs_wire_lines(v: VsIn) -> VsOut {
+    var o = transform(v, g.view_proj);
+    let pulled = mix(o.world, g.eye.xyz, 0.002);
+    o.clip = g.view_proj * vec4<f32>(pulled, 1.0);
+    return o;
+}
+
 @vertex
 fn vs_shadow(v: VsIn) -> VsOut {
     return transform(v, g.light_view_proj);
