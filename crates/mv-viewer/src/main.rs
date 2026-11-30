@@ -72,7 +72,8 @@ Screenshot options:
   --animation <n|none>  Pose of animation n (from 0), or the rest pose
   --time <s>            Seconds into the animation (default 0)
   --click <x>,<y>       Click that pixel of the image: select the part there
-                        (and its material or texture in the list shown)";
+                        (and its material or texture in the list shown)
+  --node <n>            Select node n (from 0), as if picked in the hierarchy";
 
 enum Command {
     Window(Option<PathBuf>),
@@ -263,6 +264,13 @@ fn parse_args() -> Result<Command, String> {
                 });
             }
             "--time" => opts.time = parse_f32(&value(&flag)?, &flag)?,
+            "--node" => {
+                let v = value(&flag)?;
+                opts.node = Some(
+                    v.parse()
+                        .map_err(|_| format!("--node: expected a number, got `{v}`"))?,
+                );
+            }
             "--click" => {
                 let v = value(&flag)?;
                 opts.click = Some(

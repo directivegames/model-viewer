@@ -28,6 +28,8 @@ pub struct ShotOptions {
     pub time: f32,
     /// A click at this pixel of the image, selecting what is under it.
     pub click: Option<(f32, f32)>,
+    /// Select this node (as if picked in the hierarchy).
+    pub node: Option<usize>,
 }
 
 impl Default for ShotOptions {
@@ -46,6 +48,7 @@ impl Default for ShotOptions {
             animation: None,
             time: 0.0,
             click: None,
+            node: None,
         }
     }
 }
@@ -129,6 +132,11 @@ pub fn run(model: &Path, out: &Path, opts: &ShotOptions) -> Result<(), String> {
             1.0 - (y - vy) / vh.max(1.0) * 2.0,
         );
         viewer.click(ndc);
+    }
+    if let Some(node) = opts.node {
+        viewer.selection = Some(crate::viewer::Selection { node, draw: None });
+    }
+    if opts.click.is_some() || opts.node.is_some() {
         for _ in 0..2 {
             viewer.frame(device, queue, &view, size, input());
         }

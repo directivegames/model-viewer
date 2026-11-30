@@ -14,6 +14,9 @@ pub struct ListPick {
     pub selected: Option<usize>,
     /// Scroll the list to the selection (it moved by key).
     pub scroll: bool,
+    /// The selection is not what the view highlights (the node tree was
+    /// used last): drawn grey. Set by the viewer every frame.
+    pub inactive: bool,
 }
 
 impl ListPick {
@@ -86,7 +89,9 @@ pub fn show(
                                 let (rect, response) =
                                     ui.allocate_exact_size(vec2(width, row_height), Sense::click());
                                 if ui.is_rect_visible(rect) {
-                                    let fill = if selected {
+                                    let fill = if selected && pick.inactive {
+                                        style::INACTIVE_SELECTION
+                                    } else if selected {
                                         style::ACCENT.gamma_multiply(0.55)
                                     } else if response.hovered() {
                                         Color32::from_white_alpha(14)

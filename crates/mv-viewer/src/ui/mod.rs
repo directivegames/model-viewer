@@ -6,6 +6,7 @@ mod gizmo;
 mod inspect;
 mod list;
 pub mod materials;
+pub mod nodes;
 mod open_url;
 mod panel;
 pub mod skeleton;
@@ -22,6 +23,7 @@ pub use gizmo::GizmoView;
 pub use inspect::InspectView;
 pub use list::ListPick;
 pub use materials::MaterialEntry;
+pub use nodes::{NodeTree, TreeKeys};
 pub use open_url::UrlPrompt;
 pub use textures::TextureEntry;
 pub use updates::UpdateView;
@@ -42,6 +44,8 @@ pub struct ModelSummary {
     pub materials: Vec<MaterialEntry>,
     /// The textures list (T).
     pub textures: Vec<TextureEntry>,
+    /// The node hierarchy (details panel).
+    pub nodes: NodeTree,
 }
 
 /// One animation, as the timeline shows it.
@@ -110,6 +114,12 @@ pub struct UiModel<'a> {
     pub texture_pick: &'a mut ListPick,
     /// The part clicked in the view (or node picked), described.
     pub inspect: Option<&'a InspectView>,
+    /// The selected node (of the part clicked, or picked in the tree).
+    pub selected_node: Option<usize>,
+    /// The view follows a list's pick, not the node selection (drawn grey).
+    pub tree_inactive: bool,
+    /// Arrow keys pressed for the node tree.
+    pub tree_keys: TreeKeys,
 }
 
 /// What the stats overlay shows.
@@ -142,6 +152,8 @@ pub enum UiAction {
     SetAutoCheck(bool),
     /// Open the link typed in the Open URL dialog.
     OpenUrl,
+    /// Select a node in the hierarchy (`None`: clear the selection).
+    SelectNode(Option<usize>),
 }
 
 /// The panel's Explorer section (Windows: file association and thumbnail
@@ -185,6 +197,9 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
         material_pick,
         texture_pick,
         inspect,
+        selected_node,
+        tree_inactive,
+        tree_keys,
     } = m;
 
     if let Some(u) = updates {
@@ -205,7 +220,16 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    panel::show(ui, settings, model, integration, &mut actions);
+                    panel::show(
+                        ui,
+                        settings,
+                        model,
+                        selected_node,
+                        tree_inactive,
+                        tree_keys,
+                        integration,
+                        &mut actions,
+                    );
                 });
         });
 

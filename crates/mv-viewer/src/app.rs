@@ -511,11 +511,11 @@ impl App {
             Command::Wireframe => v.settings.wireframe ^= true,
             Command::Grid => v.settings.grid ^= true,
             Command::Gizmo => v.settings.gizmo ^= true,
-            Command::Materials => v.settings.debug = v.settings.debug.toggle(DebugView::Materials),
-            Command::Textures => v.settings.debug = v.settings.debug.toggle(DebugView::Textures),
+            Command::Materials => v.toggle_debug(DebugView::Materials),
+            Command::Textures => v.toggle_debug(DebugView::Textures),
             Command::PrevMaterial => v.step_list(-1),
             Command::NextMaterial => v.step_list(1),
-            Command::DrawCalls => v.settings.debug = v.settings.debug.toggle(DebugView::DrawCalls),
+            Command::DrawCalls => v.toggle_debug(DebugView::DrawCalls),
             // Off, bones, bones and names; never off for an animation-only
             // file.
             Command::Skeleton => {
@@ -523,8 +523,8 @@ impl App {
                 v.settings.skeleton = v.settings.skeleton.shown(forced).next(!forced);
             }
             Command::Vsync => v.settings.vsync ^= true,
-            Command::PrevFrame => v.step_frame(-1),
-            Command::NextFrame => v.step_frame(1),
+            Command::PrevFrame => v.left_right(-1),
+            Command::NextFrame => v.left_right(1),
             _ => {}
         }
         state.window.request_redraw();

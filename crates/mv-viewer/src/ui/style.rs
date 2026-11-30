@@ -3,6 +3,8 @@
 
 use egui::{Color32, CornerRadius, FontFamily, FontId, Stroke, TextStyle};
 
+/// A selection that is not the one the view follows.
+pub const INACTIVE_SELECTION: Color32 = Color32::from_rgb(0x3a, 0x40, 0x48);
 pub const ACCENT: Color32 = Color32::from_rgb(38, 166, 186);
 pub const ACCENT_STRONG: Color32 = Color32::from_rgb(70, 200, 218);
 /// Labels next to values, section titles, hints.

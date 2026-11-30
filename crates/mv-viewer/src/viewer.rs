@@ -65,6 +65,16 @@ pub struct Selection {
     pub draw: Option<usize>,
 }
 
+/// Which list Up / Down move in: the one last used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ArrowFocus {
+    /// The materials or textures list over the view.
+    #[default]
+    List,
+    /// The node hierarchy in the details panel.
+    Nodes,
+}
+
 /// One draw of the model: which instance and mesh primitive it draws, and
 /// its material (the renderer's index: one past the scene's materials for
 /// the default material).
@@ -97,6 +107,10 @@ pub struct Viewer {
     pub material_pick: ListPick,
     /// The part or node selected by clicking the view or the hierarchy.
     pub selection: Option<Selection>,
+    /// Where Up / Down go.
+    pub arrow_focus: ArrowFocus,
+    /// Arrow keys pressed for the node tree, applied in the next frame.
+    tree_keys: ui::TreeKeys,
     /// The model's draws, in the renderer's order.
     draws: Vec<DrawInfo>,
     /// The pose shown (for picking).
@@ -157,6 +171,8 @@ impl Viewer {
             material_pick: ListPick::default(),
             texture_pick: ListPick::default(),
             selection: None,
+            arrow_focus: ArrowFocus::default(),
+            tree_keys: ui::TreeKeys::default(),
             draws: Vec::new(),
             pose: None,
             ui_visible: true,
@@ -234,6 +250,7 @@ impl Viewer {
                 .collect(),
             materials,
             textures,
+            nodes: ui::NodeTree::new(&prepared.scene),
         });
         self.material_pick = ListPick::default();
         self.texture_pick = ListPick::default();
@@ -267,18 +284,20 @@ impl Viewer {
 
     /// What stands out in the 3D view, one flag per draw: the parts using
     /// the material picked in the materials list, or the texture picked in
-    /// the textures list; otherwise the selected part or node.
+    /// the textures list, while that list was used last; otherwise the
+    /// selected part or node.
     fn highlight(&self) -> Option<Vec<u32>> {
         let model = self.model.as_ref()?;
         let flag = |hit: &dyn Fn(&DrawInfo) -> bool| -> Vec<u32> {
             self.draws.iter().map(|d| hit(d) as u32).collect()
         };
+        let list = self.list_drives();
         match self.settings.debug {
-            DebugView::Materials if self.material_pick.selected.is_some() => {
+            DebugView::Materials if list => {
                 let m = self.material_pick.selected?;
                 return Some(flag(&|d| d.material == m));
             }
-            DebugView::Textures if self.texture_pick.selected.is_some() => {
+            DebugView::Textures if list => {
                 let picked = self.texture_pick.selected?;
                 let materials = &self.summary.as_ref()?.textures.get(picked)?.materials;
                 return Some(flag(&|d| materials.contains(&d.material)));
@@ -300,6 +319,17 @@ impl Viewer {
         })
     }
 
+    /// The view highlights the pick of the materials or textures list (it
+    /// was used last and has a pick), not the node selection.
+    fn list_drives(&self) -> bool {
+        self.arrow_focus == ArrowFocus::List
+            && match self.settings.debug {
+                DebugView::Materials => self.material_pick.selected.is_some(),
+                DebugView::Textures => self.texture_pick.selected.is_some(),
+                _ => false,
+            }
+    }
+
     /// Selects what is under `ndc` (-1..1 in the 3D view, y up): the part
     /// clicked, and its material or texture in the list shown. Clicking
     /// empty space clears the selection.
@@ -309,6 +339,12 @@ impl Viewer {
         };
         let view_proj = self.camera.proj(self.aspect()) * self.camera.view();
         let (origin, dir) = crate::pick::ray(view_proj, ndc);
+        // The arrow keys follow the click: to the list it picks in, if
+        // shown, else to the node tree.
+        self.arrow_focus = match self.settings.debug {
+            DebugView::Materials | DebugView::Textures => ArrowFocus::List,
+            _ => ArrowFocus::Nodes,
+        };
         let Some(hit) = crate::pick::pick(model, pose, origin, dir) else {
             self.selection = None;
             match self.settings.debug {
@@ -432,12 +468,43 @@ impl Viewer {
     }
 
     /// Moves the shown list's selection `delta` rows (Up / Down).
+    /// Up / Down go to the list last used: the materials or textures list
+    /// (while shown) or the node tree.
     pub fn step_list(&mut self, delta: i32) {
         let Some(summary) = &self.summary else { return };
-        match self.settings.debug {
-            DebugView::Materials => self.material_pick.step(summary.materials.len(), delta),
-            DebugView::Textures => self.texture_pick.step(summary.textures.len(), delta),
-            _ => {}
+        if self.arrow_focus == ArrowFocus::List {
+            match self.settings.debug {
+                DebugView::Materials if !summary.materials.is_empty() => {
+                    return self.material_pick.step(summary.materials.len(), delta);
+                }
+                DebugView::Textures if !summary.textures.is_empty() => {
+                    return self.texture_pick.step(summary.textures.len(), delta);
+                }
+                _ => {}
+            }
+        }
+        self.tree_keys.step += delta;
+    }
+
+    /// Left / Right: fold or open the selected node while the tree has the
+    /// arrow keys and a node is selected; otherwise step a paused animation.
+    pub fn left_right(&mut self, delta: i32) {
+        if self.arrow_focus == ArrowFocus::Nodes && self.selection.is_some() {
+            self.tree_keys.fold += delta;
+        } else {
+            self.step_frame(delta);
+        }
+    }
+
+    /// Turns a debug view on or off (M, T, D); a list turned on gets the
+    /// arrow keys.
+    pub fn toggle_debug(&mut self, view: DebugView) {
+        self.settings.debug = self.settings.debug.toggle(view);
+        if matches!(
+            self.settings.debug,
+            DebugView::Materials | DebugView::Textures
+        ) {
+            self.arrow_focus = ArrowFocus::List;
         }
     }
 
@@ -634,6 +701,17 @@ impl Viewer {
             frame: self.frame_stats,
         });
         let inspect = self.inspect();
+        let picks_before = (
+            self.material_pick.selected,
+            self.texture_pick.selected,
+            self.settings.debug,
+        );
+        let tree_keys = std::mem::take(&mut self.tree_keys);
+        // The selection the view does not follow is drawn grey.
+        let list_inactive = self.arrow_focus != ArrowFocus::List;
+        self.material_pick.inactive = list_inactive;
+        self.texture_pick.inactive = list_inactive;
+        let tree_inactive = self.list_drives();
         let (right, up) = self.camera.basis();
         let view = GizmoView {
             right,
@@ -683,6 +761,9 @@ impl Viewer {
                     material_pick: &mut self.material_pick,
                     texture_pick: &mut self.texture_pick,
                     inspect: inspect.as_ref(),
+                    selected_node: self.selection.map(|s| s.node),
+                    tree_inactive,
+                    tree_keys,
                 },
             );
             central = ui.available_rect_before_wrap();
@@ -706,12 +787,30 @@ impl Viewer {
             }
         }
 
+        // A row clicked in the materials or textures list, or a list turned
+        // on from the view bar, takes the arrow keys back from the node tree.
+        let picks_after = (
+            self.material_pick.selected,
+            self.texture_pick.selected,
+            self.settings.debug,
+        );
+        if picks_after != picks_before {
+            self.arrow_focus = ArrowFocus::List;
+        }
+
         // The other actions are handled by the window.
         for action in &actions {
-            if let UiAction::LookFrom(axis, positive) = action {
-                let mut to = self.camera_move.map_or(self.camera, |m| m.to);
-                to.look_from(*axis, *positive);
-                self.move_camera(to);
+            match *action {
+                UiAction::LookFrom(axis, positive) => {
+                    let mut to = self.camera_move.map_or(self.camera, |m| m.to);
+                    to.look_from(axis, positive);
+                    self.move_camera(to);
+                }
+                UiAction::SelectNode(node) => {
+                    self.selection = node.map(|node| Selection { node, draw: None });
+                    self.arrow_focus = ArrowFocus::Nodes;
+                }
+                _ => {}
             }
         }
 

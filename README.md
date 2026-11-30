@@ -37,6 +37,11 @@ Click a part of the model to see what it is: it's highlighted, and a card
 at the top right shows its node, mesh, material and triangle count. Press
 **Esc**, or click empty space, to clear it.
 
+The **Nodes** card in the side panel shows the model's node hierarchy.
+Click a node to highlight everything under it; clicking a part in the view
+selects its node there. **Up** and **Down** then move through the tree, and
+**Left** and **Right** close and open the selected node.
+
 ![A clicked part with its details](docs/images/inspect.png)
 
 If double-clicking a model opens a different app, make Model Viewer the
@@ -104,11 +109,11 @@ calls can be on at a time.
 | `A` | Axis gizmo |
 | `B` | Skeleton: off, bones, bones and names |
 | `M`, `T` | Materials list, textures list |
-| Up, Down | Previous or next entry in the list |
+| Up, Down | Previous or next entry in the list or node tree (the one used last) |
 | `D` | Draw call colours |
 | `V` | Vsync |
 | Space | Play or pause the animation |
-| Left, Right | Step one frame (while paused) |
+| Left, Right | Close or open the selected node; else step one frame (while paused) |
 | Ctrl+O (Cmd+O) | Open a file |
 | Ctrl+L (Cmd+L) | Open a link |
 | Ctrl+C (Cmd+C) | Copy the view as an image |

@@ -7,10 +7,14 @@ use super::widgets::{card, chip, keycap, property, segmented};
 use super::{Integration, ModelSummary, UiAction, short, style};
 use crate::renderer::{Settings, Shading};
 
+#[allow(clippy::too_many_arguments)]
 pub fn show(
     ui: &mut Ui,
     settings: &mut Settings,
     model: Option<&ModelSummary>,
+    selected_node: Option<usize>,
+    tree_inactive: bool,
+    tree_keys: super::TreeKeys,
     integration: Option<&Integration>,
     actions: &mut Vec<UiAction>,
 ) {
@@ -18,6 +22,14 @@ pub fn show(
     view_card(ui, settings);
     if let Some(model) = model {
         model_card(ui, model);
+        super::nodes::show(
+            ui,
+            &model.nodes,
+            selected_node,
+            tree_inactive,
+            tree_keys,
+            actions,
+        );
     }
     if let Some(integration) = integration {
         integration_card(ui, integration, actions);
@@ -277,11 +289,11 @@ fn controls_card(ui: &mut Ui) {
             (&["S"][..], "Shadows"),
             (&["A", "V"][..], "Axis gizmo, vsync"),
             (&["M", "T"][..], "Materials, textures list"),
-            (&["Up", "Down"][..], "Pick in the list"),
+            (&["Up", "Down"][..], "Move in the list or tree"),
             (&["D"][..], "Draw call colours"),
             (&["B"][..], "Skeleton: bones, names"),
             (&["Space"][..], "Play / pause"),
-            (&["Left", "Right"][..], "Step a frame (paused)"),
+            (&["Left", "Right"][..], "Fold node / step a frame"),
             (&[open_key][..], "Open file"),
             (&[copy_key][..], "Copy view as image"),
         ] {

@@ -29,6 +29,9 @@ Controls
                                  with the materials or textures list shown,
                                  its material or texture is picked there
   Esc                            clear the selection
+  (Nodes card)                   click a node to highlight everything under
+                                 it; then Up / Down move through the tree and
+                                 Left / Right close and open the selected node
   Double-click, F                frame the model
   R, Home                        reset the view
   1 / 2 / 3                      shaded / base colour / normals
