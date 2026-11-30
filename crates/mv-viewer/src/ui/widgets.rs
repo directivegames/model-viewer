@@ -107,6 +107,23 @@ pub fn key_state(ui: &mut Ui, label: &str, key: &str, on: bool) -> Response {
     key_button(ui, label, key, on, 0.0, Color32::TRANSPARENT)
 }
 
+/// The width of a [`key_toggle`] / [`key_state`] button.
+pub fn key_button_width(ui: &Ui, label: &str, key: &str) -> f32 {
+    let painter = ui.painter();
+    let label = painter.layout_no_wrap(
+        label.to_string(),
+        egui::FontId::proportional(13.0),
+        Color32::WHITE,
+    );
+    let key = painter.layout_no_wrap(
+        key.to_string(),
+        egui::FontId::monospace(11.0),
+        Color32::WHITE,
+    );
+    // As in `key_button`: padding, gap, keycap padding.
+    9.0 * 2.0 + label.size().x + 7.0 + key.size().x + 4.0 * 2.0
+}
+
 /// A button showing `label` and its hotkey as a keycap, centred in at least
 /// `min_width`; filled with the accent colour when `on`, else with
 /// `off_fill`. One measured widget with an ID from `label` (not egui's

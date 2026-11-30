@@ -14,6 +14,8 @@ mod app;
 mod camera;
 mod clipboard;
 mod command;
+#[cfg(windows)]
+mod drop_win;
 mod gpu;
 mod integration;
 #[cfg(target_os = "macos")]
@@ -76,7 +78,8 @@ Screenshot options:
                         (and its material or texture in the list shown)
   --node <n>            Select node n (from 0), as if picked in the hierarchy
   --channel <c>         The picked texture's channel: rgba, rgb, r, g, b or a
-  --uv                  Draw the UV layout over the picked texture";
+  --uv                  Draw the UV layout over the picked texture
+  --transparent         Only the 3D view, with a transparent background";
 
 enum Command {
     Window(Option<PathBuf>),
@@ -268,6 +271,10 @@ fn parse_args() -> Result<Command, String> {
             }
             "--time" => opts.time = parse_f32(&value(&flag)?, &flag)?,
             "--uv" => opts.uv = true,
+            "--transparent" => {
+                opts.transparent = true;
+                opts.ui = false;
+            }
             "--channel" => {
                 use ui::textures::Channel;
                 opts.channel = match value(&flag)?.as_str() {

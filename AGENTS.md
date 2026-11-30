@@ -57,8 +57,10 @@ screenshots (`docs/images/`, made with `--screenshot`, commands in
   the `.ico` through `crates/mv-viewer/build.rs` (winresource, rc.exe).
 - UI code is in `crates/mv-viewer/src/ui/` (`style.rs` colours and spacing,
   `widgets.rs` cards/switches/key toggles/chips, `panel.rs`, `viewbar.rs`,
-  `timeline.rs`, `gizmo.rs`). The native menu bar is `src/menu.rs` (muda);
-  keyboard shortcuts and menu items both go through `command.rs` and
+  `timeline.rs`, `gizmo.rs`). The native menu bar is `src/menu.rs` (muda).
+  On Windows `drop_win.rs` replaces winit's drop target on the window
+  (files and links dragged from a browser arrive as `UserEvent::Open`).
+  Keyboard shortcuts and menu items both go through `command.rs` and
   `App::run_command`, so add a new command there, not in one of them. On
   Windows the menu only displays shortcuts (the app handles keys); on macOS
   menu shortcuts act by themselves, so the app must not also handle them

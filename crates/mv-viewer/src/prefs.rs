@@ -103,6 +103,62 @@ fn placement_to_json(p: &Placement) -> Value {
     })
 }
 
+/// How many recent files and links are kept.
+pub const RECENT_MAX: usize = 10;
+
+/// Recently opened files and links, newest first.
+pub fn load_recent() -> Vec<String> {
+    recent_from_json(&read()["recent"])
+}
+
+/// Puts `entry` first in the recent list (once) and returns the list.
+pub fn add_recent(entry: &str) -> Vec<String> {
+    let mut list = Vec::new();
+    edit(|m| {
+        list = with_recent(
+            recent_from_json(m.get("recent").unwrap_or(&Value::Null)),
+            entry,
+        );
+        m.insert("recent".into(), json!(list));
+    });
+    list
+}
+
+pub fn clear_recent() {
+    edit(|m| {
+        m.insert("recent".into(), json!([]));
+    });
+}
+
+fn recent_from_json(v: &Value) -> Vec<String> {
+    v.as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .take(RECENT_MAX)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// `list` with `entry` moved (or added) to the front, at most
+/// [`RECENT_MAX`] long. Paths compare without regard to case on Windows.
+fn with_recent(mut list: Vec<String>, entry: &str) -> Vec<String> {
+    let same = |a: &str| {
+        if cfg!(windows) {
+            a.eq_ignore_ascii_case(entry)
+        } else {
+            a == entry
+        }
+    };
+    list.retain(|e| !same(e));
+    list.insert(0, entry.to_string());
+    list.truncate(RECENT_MAX);
+    list
+}
+
 /// The view settings saved by the window, or the defaults.
 pub fn load_view() -> Settings {
     view_from_json(&read()["view"])
@@ -297,6 +353,18 @@ mod tests {
         assert_eq!(s.debug, DebugView::Materials);
         let s = view_from_json(&parse(r#"{"draw_calls": true}"#));
         assert_eq!(s.debug, DebugView::DrawCalls);
+    }
+
+    #[test]
+    fn recent_list() {
+        let list = with_recent(vec!["a".into(), "b".into()], "b");
+        assert_eq!(list, ["b", "a"]);
+        let mut long: Vec<String> = (0..RECENT_MAX).map(|i| i.to_string()).collect();
+        long = with_recent(long, "new");
+        assert_eq!(long.len(), RECENT_MAX);
+        assert_eq!(long[0], "new");
+        assert_eq!(recent_from_json(&parse(r#"["x", 3, "", "y"]"#)), ["x", "y"]);
+        assert!(recent_from_json(&Value::Null).is_empty());
     }
 
     #[test]

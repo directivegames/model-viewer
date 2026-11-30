@@ -15,7 +15,13 @@ use crate::command::Command;
 
 pub struct MenuBar {
     menu: Menu,
+    /// File > Open Recent, rebuilt by [`MenuBar::set_recent`].
+    recent: Submenu,
 }
+
+/// Menu item IDs of the recent entries ("recent-0", …) and of Clear Recent.
+pub const RECENT_PREFIX: &str = "recent-";
+pub const CLEAR_RECENT: &str = "recent-clear";
 
 /// Ctrl on Windows, Cmd on macOS.
 const PRIMARY: Modifiers = if cfg!(target_os = "macos") {
@@ -45,7 +51,18 @@ impl MenuBar {
             "&Reload",
             Some(Accelerator::new(Modifiers::empty(), Code::F5)),
         );
+        let save = item(
+            Command::SaveView,
+            "&Save View As…",
+            Some(Accelerator::new(PRIMARY, Code::KeyS)),
+        );
+        let save_transparent = item(
+            Command::SaveViewTransparent,
+            "Save View with &Transparent Background…",
+            Some(Accelerator::new(PRIMARY | Modifiers::SHIFT, Code::KeyS)),
+        );
         let sep = PredefinedMenuItem::separator;
+        let recent = Submenu::new("Open &Recent", true);
 
         let menu = Menu::new();
         let about = PredefinedMenuItem::about(
@@ -81,7 +98,16 @@ impl MenuBar {
         menu.append(&Submenu::with_items(
             "&File",
             true,
-            &[&open, &open_url, &sep(), &reload],
+            &[
+                &open,
+                &open_url,
+                &recent,
+                &sep(),
+                &reload,
+                &sep(),
+                &save,
+                &save_transparent,
+            ],
         )?)?;
         #[cfg(not(target_os = "macos"))]
         menu.append(&Submenu::with_items(
@@ -90,8 +116,12 @@ impl MenuBar {
             &[
                 &open,
                 &open_url,
+                &recent,
                 &sep(),
                 &reload,
+                &sep(),
+                &save,
+                &save_transparent,
                 &sep(),
                 &item(
                     Command::Quit,
@@ -134,7 +164,45 @@ impl MenuBar {
             &[&updates, &notes, &sep(), &about],
         )?)?;
 
-        Ok(MenuBar { menu })
+        let bar = MenuBar { menu, recent };
+        bar.set_recent(&[]);
+        Ok(bar)
+    }
+
+    /// Lists `entries` (newest first) under File > Open Recent.
+    pub fn set_recent(&self, entries: &[String]) {
+        for _ in 0..self.recent.items().len() {
+            let _ = self.recent.remove_at(0);
+        }
+        if entries.is_empty() {
+            let _ = self
+                .recent
+                .append(&MenuItem::new("No recent files", false, None));
+            return;
+        }
+        for (i, entry) in entries.iter().enumerate() {
+            let (name, place) = crate::ui::recent_label(entry);
+            let text = if place.is_empty() {
+                name
+            } else {
+                format!("{name}  ({place})")
+            };
+            // "&" marks a mnemonic in menu text.
+            let text = text.replace('&', "&&");
+            let _ = self.recent.append(&MenuItem::with_id(
+                format!("{RECENT_PREFIX}{i}"),
+                text,
+                true,
+                None,
+            ));
+        }
+        let _ = self.recent.append(&PredefinedMenuItem::separator());
+        let _ = self.recent.append(&MenuItem::with_id(
+            CLEAR_RECENT,
+            "&Clear Recent",
+            true,
+            None,
+        ));
     }
 
     /// Shows the menu bar on `window` (Windows) or as the app's menu

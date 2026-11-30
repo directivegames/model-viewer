@@ -49,6 +49,8 @@ Controls
   Space                          play / pause the animation
   Left, Right                    step the paused animation one frame
   Cmd+C                          copy the 3D view to the clipboard (as an image)
+  Cmd+S, Cmd+Shift+S             save the 3D view as a PNG (with Shift: with a
+                                 transparent background)
   Cmd+O                          open a file
   Cmd+L                          open a model from a link (.glb, .gltf,
                                  .fbx or .usdz)

@@ -117,6 +117,8 @@ pub struct Viewer {
     draws: Vec<DrawInfo>,
     /// The pose shown (for picking).
     pose: Option<Pose>,
+    /// Recently opened files and links, newest first.
+    pub recent: Vec<String>,
     /// `false` hides the toolbar and panel entirely (screenshots).
     pub ui_visible: bool,
     /// File name being loaded, if any.
@@ -178,6 +180,7 @@ impl Viewer {
             tree_keys: ui::TreeKeys::default(),
             draws: Vec::new(),
             pose: None,
+            recent: Vec::new(),
             ui_visible: true,
             loading: None,
             download: None,
@@ -663,11 +666,41 @@ impl Viewer {
     }
 
     /// Renders the 3D view alone (no overlays) at its size in pixels and
-    /// returns it as RGBA8: what Copy View puts on the clipboard.
+    /// returns it as RGBA8: what Copy View puts on the clipboard and Save
+    /// View writes. With `transparent`, the background (and grid) is left
+    /// out: the view is drawn on black and on white, and each pixel's
+    /// opacity is how much of the background it hides.
     pub fn capture_view(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
+        transparent: bool,
+    ) -> Result<(u32, u32, Vec<u8>), String> {
+        if !transparent {
+            let settings = self.settings;
+            let (w, h, mut px) = self.render_view(device, queue, &settings)?;
+            for p in px.as_chunks_mut::<4>().0 {
+                p[3] = 255;
+            }
+            return Ok((w, h, px));
+        }
+        let settings = self.settings;
+        let on = |background| Settings {
+            background,
+            grid: false,
+            ..settings
+        };
+        let (w, h, black) = self.render_view(device, queue, &on([0.0; 3]))?;
+        let (_, _, white) = self.render_view(device, queue, &on([1.0; 3]))?;
+        Ok((w, h, unblend(&black, &white)))
+    }
+
+    /// One frame of the 3D view with `settings`, as RGBA8 (alpha as drawn).
+    fn render_view(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        settings: &Settings,
     ) -> Result<(u32, u32, Vec<u8>), String> {
         let [_, _, w, h] = self.viewport;
         let size = (w.round().max(1.0) as u32, h.round().max(1.0) as u32);
@@ -699,20 +732,18 @@ impl Viewer {
             viewport,
             self.scene.as_ref(),
             &self.camera,
-            &self.settings,
+            settings,
             highlight.as_deref(),
         );
         queue.submit(Some(encoder.finish()));
         let mut pixels = crate::screenshot::read_texture(device, queue, &texture, size)?;
-        let bgra = matches!(
+        if matches!(
             format,
             wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
-        );
-        for px in pixels.as_chunks_mut::<4>().0 {
-            if bgra {
+        ) {
+            for px in pixels.as_chunks_mut::<4>().0 {
                 px.swap(0, 2);
             }
-            px[3] = 255;
         }
         Ok((size.0, size.1, pixels))
     }
@@ -868,6 +899,7 @@ impl Viewer {
                     selected_node: self.selection.map(|s| s.node),
                     tree_inactive,
                     tree_keys,
+                    recent: &self.recent,
                 },
             );
             central = ui.available_rect_before_wrap();
@@ -984,6 +1016,37 @@ impl Viewer {
     }
 }
 
+/// Recovers colour and opacity from the same image drawn over black and
+/// over white (sRGB bytes): opacity is 1 − (white − black), in linear light,
+/// and the colour is the black image divided by it.
+fn unblend(black: &[u8], white: &[u8]) -> Vec<u8> {
+    use egui::ecolor::{gamma_u8_from_linear_f32, linear_f32_from_gamma_u8};
+    let mut out = Vec::with_capacity(black.len());
+    for (b, w) in black
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(white.as_chunks::<4>().0)
+    {
+        let lb = [0, 1, 2].map(|c| linear_f32_from_gamma_u8(b[c]));
+        let lw = [0, 1, 2].map(|c| linear_f32_from_gamma_u8(w[c]));
+        let alpha = (0..3)
+            .map(|c| 1.0 - (lw[c] - lb[c]))
+            .sum::<f32>()
+            .clamp(0.0, 3.0)
+            / 3.0;
+        if alpha <= 1.0 / 512.0 {
+            out.extend_from_slice(&[0, 0, 0, 0]);
+            continue;
+        }
+        for c in lb {
+            out.push(gamma_u8_from_linear_f32((c / alpha).min(1.0)));
+        }
+        out.push((alpha * 255.0).round() as u8);
+    }
+    out
+}
+
 /// The model's draws in the renderer's order: every instance's mesh
 /// primitives.
 fn draw_infos(scene: &mv_core::Scene) -> Vec<DrawInfo> {
@@ -1030,4 +1093,22 @@ fn average_color(chain: &crate::prepare::MipChain) -> Option<[f32; 3]> {
         }
     }
     Some(sum.map(|s| s / texels.len() as f32))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unblends_black_and_white() {
+        // Opaque red; nothing; half-covering black (a shadow).
+        let black = [255, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255];
+        let half = egui::ecolor::gamma_u8_from_linear_f32(0.5);
+        let white = [255, 0, 0, 255, 255, 255, 255, 255, half, half, half, 255];
+        let out = unblend(&black, &white);
+        assert_eq!(&out[0..4], &[255, 0, 0, 255]);
+        assert_eq!(&out[4..8], &[0, 0, 0, 0]);
+        assert_eq!(&out[8..11], &[0, 0, 0]);
+        assert!((i32::from(out[11]) - 128).abs() <= 1, "{}", out[11]);
+    }
 }

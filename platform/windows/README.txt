@@ -58,6 +58,8 @@ Controls
   Space                          play / pause the animation
   Left, Right                    step the paused animation one frame
   Ctrl+C                         copy the 3D view to the clipboard (as an image)
+  Ctrl+S, Ctrl+Shift+S           save the 3D view as a PNG (with Shift: with a
+                                 transparent background)
   Ctrl+L                         open a model from a link
   F5                             reload the model (it also reloads by itself
                                  when the file changes; switch that off with

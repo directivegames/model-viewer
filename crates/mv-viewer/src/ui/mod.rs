@@ -126,6 +126,9 @@ pub struct UiModel<'a> {
     pub tree_inactive: bool,
     /// Arrow keys pressed for the node tree.
     pub tree_keys: TreeKeys,
+    /// Recently opened files and links, newest first (shown while no
+    /// model is open).
+    pub recent: &'a [String],
 }
 
 /// What the stats overlay shows.
@@ -160,6 +163,8 @@ pub enum UiAction {
     OpenUrl,
     /// Select a node in the hierarchy (`None`: clear the selection).
     SelectNode(Option<usize>),
+    /// Open the recent file or link at this index.
+    OpenRecent(usize),
 }
 
 /// The panel's Explorer section (Windows: file association and thumbnail
@@ -207,6 +212,7 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
         selected_node,
         tree_inactive,
         tree_keys,
+        recent,
     } = m;
 
     if let Some(u) = updates {
@@ -260,6 +266,7 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
         let bar = viewbar::show(
             ui.ctx(),
             corner,
+            view_rect.width() - 24.0,
             settings,
             wireframe_supported,
             bones,
@@ -385,19 +392,88 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
                     });
             });
     }
+    // The recent list, while nothing is open or loading.
+    let recent = if model.is_none() && loading.is_none() {
+        recent
+    } else {
+        &[]
+    };
     if let Some((text, color)) = message {
         egui::Area::new(egui::Id::unique("status"))
             .fade_in(false)
             .pivot(egui::Align2::CENTER_CENTER)
             .fixed_pos(view_rect.center())
-            .interactable(false)
+            .interactable(!recent.is_empty())
             .show(ui.ctx(), |ui| {
                 ui.set_max_width(view_rect.width() * 0.8);
-                ui.add(egui::Label::new(RichText::new(text).size(17.0).color(color)).wrap());
+                ui.vertical_centered(|ui| {
+                    ui.add(egui::Label::new(RichText::new(text).size(17.0).color(color)).wrap());
+                    if !recent.is_empty() {
+                        ui.add_space(18.0);
+                        recent_list(ui, recent, &mut actions);
+                    }
+                });
             });
     }
 
     actions
+}
+
+/// The recent files and links as buttons: the name, and where it is.
+fn recent_list(ui: &mut egui::Ui, recent: &[String], actions: &mut Vec<UiAction>) {
+    ui.label(
+        RichText::new("RECENT")
+            .size(11.5)
+            .strong()
+            .color(style::MUTED),
+    );
+    ui.add_space(2.0);
+    ui.spacing_mut().item_spacing.y = 2.0;
+    for (i, entry) in recent.iter().enumerate() {
+        let (name, place) = recent_label(entry);
+        let mut job = egui::text::LayoutJob::default();
+        job.append(
+            &name,
+            0.0,
+            egui::TextFormat::simple(egui::FontId::proportional(14.0), style::TEXT),
+        );
+        job.append(
+            &place,
+            10.0,
+            egui::TextFormat::simple(egui::FontId::proportional(12.0), style::MUTED),
+        );
+        let button = egui::Button::new(job)
+            .frame_when_inactive(false)
+            .truncate()
+            .min_size(egui::vec2(0.0, 24.0));
+        if ui.add(button).on_hover_text(entry).clicked() {
+            actions.push(UiAction::OpenRecent(i));
+        }
+    }
+}
+
+/// A recent entry as its name and where it is: the file name and its
+/// folder, or the link's file name and its site.
+pub(crate) fn recent_label(entry: &str) -> (String, String) {
+    let path = std::path::Path::new(entry);
+    if crate::remote::as_url(path).is_some() {
+        let host = entry
+            .split_once("://")
+            .map_or(entry, |(_, rest)| rest)
+            .split('/')
+            .next()
+            .unwrap_or_default()
+            .to_string();
+        return (crate::remote::model_name(path), host);
+    }
+    let name = path
+        .file_name()
+        .map_or_else(|| entry.to_string(), |n| n.to_string_lossy().into_owned());
+    let folder = path
+        .parent()
+        .map(|p| p.display().to_string())
+        .unwrap_or_default();
+    (name, folder)
 }
 
 fn stats_overlay(
@@ -489,6 +565,14 @@ mod tests {
         assert_eq!(download_progress(300, Some(200)), "100%");
         assert_eq!(download_progress(3 << 20, None), "3.0 MB");
         assert_eq!(download_progress(0, Some(0)), "0.0 MB");
+    }
+
+    #[test]
+    fn recent_labels() {
+        let (name, place) = recent_label("https://example.com/models/duck.glb");
+        assert_eq!((name.as_str(), place.as_str()), ("duck.glb", "example.com"));
+        let (name, _) = recent_label("models/helmet.glb");
+        assert_eq!(name, "helmet.glb");
     }
 
     #[test]

@@ -30,6 +30,11 @@ and paste a link to a `.glb`, `.gltf`, `.fbx` or `.usdz` file. A link
 already on the clipboard is filled in for you, and links to a file page
 on GitHub work too.
 
+**File → Open Recent** lists the files and links you opened last; with
+nothing open, they're also listed in the middle of the window. On Windows
+you can drag a link straight from your browser onto the window, and on any
+system you can drop a `.url` or `.webloc` shortcut.
+
 Drag to orbit, right-drag to pan, scroll to zoom. Press **F** to frame the
 model and **R** to reset the view.
 
@@ -106,6 +111,13 @@ calls can be on at a time.
 
 ![Each draw call in its own colour](docs/images/draw-calls.png)
 
+## Save the view
+
+**Edit → Copy View** (Ctrl+C) puts the 3D view on the clipboard. **File →
+Save View As** (Ctrl+S) saves it as a PNG, and **Save View with Transparent
+Background** (Ctrl+Shift+S) leaves out the background and grid, keeping the
+shadow, for use in documents and slides.
+
 ## Keyboard shortcuts
 
 | Key | Action |
@@ -128,6 +140,8 @@ calls can be on at a time.
 | Ctrl+L (Cmd+L) | Open a link |
 | F5 | Reload the model |
 | Ctrl+C (Cmd+C) | Copy the view as an image |
+| Ctrl+S (Cmd+S) | Save the view as a PNG |
+| Ctrl+Shift+S (Cmd+Shift+S) | Save the view with a transparent background |
 
 Click an end of the axis gizmo (bottom right) to look along that axis.
 

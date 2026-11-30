@@ -7,7 +7,7 @@
 use egui::{CornerRadius, Pos2, Rect};
 
 use super::style;
-use super::widgets::{key_state, key_toggle};
+use super::widgets::{key_button_width, key_state, key_toggle};
 use crate::renderer::{DebugView, Settings, Shading, SkeletonMode};
 
 /// What the Bones toggle can do for the current model.
@@ -27,10 +27,14 @@ pub struct Lists {
     pub textures: bool,
 }
 
-/// Draws the bar with its top-left corner at `corner`; returns where it is.
+/// Draws the bar with its top-left corner at `corner`, at most
+/// `max_width` wide (it wraps onto more rows when narrower); returns where
+/// it is.
+#[allow(clippy::too_many_arguments)]
 pub fn show(
     ctx: &egui::Context,
     corner: Pos2,
+    max_width: f32,
     s: &mut Settings,
     wireframe_supported: bool,
     bones: Bones,
@@ -46,20 +50,24 @@ pub fn show(
                 .corner_radius(CornerRadius::same(9))
                 .inner_margin(egui::Margin::same(4))
                 .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 2.0;
+                    ui.set_max_width(max_width - 8.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(2.0, 4.0);
                         let shaded =
                             s.shading == Shading::Shaded && s.debug != DebugView::DrawCalls;
+                        wrap_for(ui, "Lighting", "L");
                         ui.add_enabled_ui(shaded, |ui| {
                             key_toggle(ui, "Lighting", "L", &mut s.lighting)
                         })
                         .response
                         .on_disabled_hover_text("Lighting applies to the Shaded view");
+                        wrap_for(ui, "Shadows", "S");
                         ui.add_enabled_ui(shaded && s.lighting, |ui| {
                             key_toggle(ui, "Shadows", "S", &mut s.shadows)
                         })
                         .response
                         .on_disabled_hover_text("Shadows need lighting, in the Shaded view");
+                        wrap_for(ui, "Wireframe", "W");
                         ui.add_enabled_ui(wireframe_supported, |ui| {
                             key_toggle(ui, "Wireframe", "W", &mut s.wireframe)
                         })
@@ -97,6 +105,7 @@ pub fn show(
                             ),
                         ];
                         for (view, label, key, enabled, hover, disabled) in views {
+                            wrap_for(ui, label, key);
                             ui.add_enabled_ui(enabled, |ui| {
                                 let r =
                                     key_state(ui, label, key, s.debug == view).on_hover_text(hover);
@@ -108,6 +117,7 @@ pub fn show(
                             .on_disabled_hover_text(disabled);
                         }
                         if bones == Bones::Unavailable {
+                            wrap_for(ui, "Bones", "B");
                             ui.add_enabled_ui(false, |ui| key_state(ui, "Bones", "B", false))
                                 .response
                                 .on_disabled_hover_text("This model has no skeleton");
@@ -149,4 +159,12 @@ pub fn show(
         })
         .response
         .rect
+}
+
+/// Starts a new row of the bar unless a button of `label` and `key` fits on
+/// this one. Buttons inside `add_enabled_ui` do not wrap by themselves.
+fn wrap_for(ui: &mut egui::Ui, label: &str, key: &str) {
+    if ui.available_size_before_wrap().x < key_button_width(ui, label, key) {
+        ui.end_row();
+    }
 }

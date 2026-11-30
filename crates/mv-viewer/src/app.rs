@@ -25,8 +25,8 @@ const APP_NAME: &str = "Model Viewer";
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 
 pub enum UserEvent {
-    /// A file to open (from Finder on macOS).
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    /// A file or link to open (from Finder on macOS, dropped on Windows).
+    #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
     Open(PathBuf),
     Loaded(PathBuf, Result<Box<Prepared>, String>),
     /// The open model loaded again (F5, or its file changed).
@@ -195,7 +195,21 @@ impl ApplicationHandler<UserEvent> for App {
                     Err(e) => eprintln!("ModelViewer: cannot build the menu bar: {e}"),
                 }
                 state.show();
+                // Links dragged from a browser, as well as files.
+                #[cfg(windows)]
+                {
+                    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+                    if let Ok(handle) = state.window.window_handle()
+                        && let RawWindowHandle::Win32(w) = handle.as_raw()
+                    {
+                        let proxy = self.proxy.clone();
+                        crate::drop_win::install(w.hwnd.get(), move |path| {
+                            let _ = proxy.send_event(UserEvent::Open(path));
+                        });
+                    }
+                }
                 self.state = Some(state);
+                self.set_recent(crate::prefs::load_recent());
                 self.refresh_updates();
                 self.updater.start();
                 if let Some(path) = self.initial.take() {
@@ -217,6 +231,20 @@ impl ApplicationHandler<UserEvent> for App {
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
         if let UserEvent::Menu(id) = &event {
+            #[cfg(any(windows, target_os = "macos"))]
+            if id == crate::menu::CLEAR_RECENT {
+                crate::prefs::clear_recent();
+                self.set_recent(Vec::new());
+                return;
+            }
+            #[cfg(any(windows, target_os = "macos"))]
+            if let Some(i) = id
+                .strip_prefix(crate::menu::RECENT_PREFIX)
+                .and_then(|i| i.parse().ok())
+            {
+                self.open_recent(i);
+                return;
+            }
             if let Some(command) = Command::from_id(id) {
                 self.run_command(command, event_loop);
             }
@@ -263,6 +291,10 @@ impl ApplicationHandler<UserEvent> for App {
                     }
                 }
                 state.window.request_redraw();
+                if self.current.as_ref() == Some(&path) {
+                    let recent = crate::prefs::add_recent(&path.to_string_lossy());
+                    self.set_recent(recent);
+                }
             }
             UserEvent::Reloaded(path, result) => {
                 self.reloading = false;
@@ -350,6 +382,7 @@ impl ApplicationHandler<UserEvent> for App {
                             }
                         }
                         UiAction::RestartForUpdate => self.restart_for_update(event_loop),
+                        UiAction::OpenRecent(i) => self.open_recent(i),
                         UiAction::OpenUrl => {
                             if let Some(state) = &self.state {
                                 let url = state.viewer.url_prompt.text.trim().to_string();
@@ -486,6 +519,15 @@ impl ApplicationHandler<UserEvent> for App {
                     {
                         Command::OpenUrl
                     }
+                    Key::Character("s") | Key::Character("S")
+                        if ctrl && !cfg!(target_os = "macos") =>
+                    {
+                        if state.modifiers.shift_key() {
+                            Command::SaveViewTransparent
+                        } else {
+                            Command::SaveView
+                        }
+                    }
                     Key::Character(c) if !ctrl => {
                         match Command::from_key(&c.to_ascii_lowercase()) {
                             Some(command) => command,
@@ -528,6 +570,8 @@ impl App {
                 return;
             }
             Command::CopyView => return self.copy_view(),
+            Command::SaveView => return self.save_view(false),
+            Command::SaveViewTransparent => return self.save_view(true),
             Command::Reload => return self.reload(),
             Command::Quit => return event_loop.exit(),
             Command::ReleaseNotes => {
@@ -583,7 +627,7 @@ impl App {
         let Gpu { device, queue, .. } = &state.gpu;
         let result = state
             .viewer
-            .capture_view(device, queue)
+            .capture_view(device, queue, false)
             .and_then(|(w, h, rgba)| crate::clipboard::copy_image(w, h, rgba).map(|()| (w, h)));
         let text = match result {
             Ok((w, h)) => {
@@ -591,6 +635,64 @@ impl App {
                 format!("Copied the view to the clipboard ({w} × {h})")
             }
             Err(e) => format!("Cannot copy the view: {e}"),
+        };
+        state.viewer.notice = Some((text, Instant::now()));
+        state.window.request_redraw();
+    }
+
+    /// Writes an image of the 3D view to a PNG file the user picks, with
+    /// the background or (`transparent`) without it.
+    fn save_view(&mut self, transparent: bool) {
+        let Some(state) = &mut self.state else { return };
+        if state.viewer.scene.is_none() {
+            return;
+        }
+        let stem = self
+            .current
+            .as_deref()
+            .map(model_name)
+            .and_then(|n| {
+                std::path::Path::new(&n)
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+            })
+            .unwrap_or_else(|| "view".to_string());
+        let Some(path) = rfd::FileDialog::new()
+            .set_title(if transparent {
+                "Save view (transparent background)"
+            } else {
+                "Save view"
+            })
+            .set_file_name(format!("{stem}.png"))
+            .add_filter("PNG image", &["png"])
+            .save_file()
+        else {
+            return;
+        };
+        let path = if path.extension().is_none() {
+            path.with_extension("png")
+        } else {
+            path
+        };
+        let Gpu { device, queue, .. } = &state.gpu;
+        let result = state
+            .viewer
+            .capture_view(device, queue, transparent)
+            .and_then(|(w, h, rgba)| {
+                image::save_buffer(&path, &rgba, w, h, image::ExtendedColorType::Rgba8)
+                    .map(|()| (w, h))
+                    .map_err(|e| e.to_string())
+            });
+        let name = path.file_name().map_or_else(
+            || path.display().to_string(),
+            |n| n.to_string_lossy().into_owned(),
+        );
+        let text = match result {
+            Ok((w, h)) => {
+                state.viewer.flash = Some(Instant::now());
+                format!("Saved the view to {name} ({w} × {h})")
+            }
+            Err(e) => format!("Cannot save the view: {e}"),
         };
         state.viewer.notice = Some((text, Instant::now()));
         state.window.request_redraw();
@@ -638,6 +740,29 @@ impl App {
         }
     }
 
+    /// Shows the recent list in the menu and on the empty view.
+    fn set_recent(&mut self, recent: Vec<String>) {
+        #[cfg(any(windows, target_os = "macos"))]
+        if let Some(menu) = &self.menu {
+            menu.set_recent(&recent);
+        }
+        if let Some(state) = &mut self.state {
+            state.viewer.recent = recent;
+            state.window.request_redraw();
+        }
+    }
+
+    /// Opens the recent file or link at `i`.
+    fn open_recent(&mut self, i: usize) {
+        let entry = self
+            .state
+            .as_ref()
+            .and_then(|s| s.viewer.recent.get(i).cloned());
+        if let Some(entry) = entry {
+            self.open(PathBuf::from(entry));
+        }
+    }
+
     /// Loads the shown model again, keeping the view; says how it went
     /// over the view.
     fn reload(&mut self) {
@@ -658,6 +783,8 @@ impl App {
     }
 
     fn open(&mut self, path: PathBuf) {
+        // An internet shortcut (.url, .webloc) opens its link.
+        let path = crate::remote::shortcut_link(&path).map_or(path, PathBuf::from);
         let Some(state) = &mut self.state else { return };
         state.viewer.loading = Some(model_name(&path));
         state.viewer.download = None;

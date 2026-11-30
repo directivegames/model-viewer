@@ -29,6 +29,35 @@ pub fn as_url(path: &Path) -> Option<&str> {
 }
 
 /// Whether `text` (typed or pasted) is a link this can open.
+/// The link in an internet shortcut file: `URL=` in a Windows `.url`
+/// file, the `URL` string of a macOS `.webloc`. `None` for other files.
+pub fn shortcut_link(path: &Path) -> Option<String> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    if ext != "url" && ext != "webloc" {
+        return None;
+    }
+    let meta = std::fs::metadata(path).ok()?;
+    if meta.len() > 64 * 1024 {
+        return None;
+    }
+    shortcut_text_link(&ext, &std::fs::read_to_string(path).ok()?)
+}
+
+fn shortcut_text_link(ext: &str, text: &str) -> Option<String> {
+    let link = if ext == "url" {
+        text.lines()
+            .find_map(|l| l.trim().strip_prefix("URL="))?
+            .trim()
+            .to_string()
+    } else {
+        let after = text.split_once("<key>URL</key>")?.1;
+        let start = after.find("<string>")? + "<string>".len();
+        let end = after[start..].find("</string>")? + start;
+        after[start..end].trim().replace("&amp;", "&")
+    };
+    is_url(&link).then_some(link)
+}
+
 pub fn is_url(text: &str) -> bool {
     as_url(Path::new(text.trim())).is_some() && !text.trim().contains(char::is_whitespace)
 }
@@ -483,6 +512,23 @@ fn remove_stale(root: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn links_in_shortcut_files() {
+        let url = "[InternetShortcut]
+URL=https://example.com/a.glb
+";
+        assert_eq!(
+            shortcut_text_link("url", url).as_deref(),
+            Some("https://example.com/a.glb")
+        );
+        let webloc = "<plist><dict><key>URL</key><string>https://x.org/b.glb?a=1&amp;b=2</string></dict></plist>";
+        assert_eq!(
+            shortcut_text_link("webloc", webloc).as_deref(),
+            Some("https://x.org/b.glb?a=1&b=2")
+        );
+        assert_eq!(shortcut_text_link("url", "URL=file:///c:/x.glb"), None);
+    }
 
     #[test]
     fn tells_urls_from_paths() {

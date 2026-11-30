@@ -33,6 +33,9 @@ pub struct ShotOptions {
     /// The picked texture's channel and UV layout (textures view).
     pub channel: crate::ui::textures::Channel,
     pub uv: bool,
+    /// Only the 3D view, with a transparent background (as Save View with
+    /// Transparent Background writes it).
+    pub transparent: bool,
 }
 
 impl Default for ShotOptions {
@@ -54,6 +57,7 @@ impl Default for ShotOptions {
             node: None,
             channel: Default::default(),
             uv: false,
+            transparent: false,
         }
     }
 }
@@ -149,7 +153,11 @@ pub fn run(model: &Path, out: &Path, opts: &ShotOptions) -> Result<(), String> {
         }
     }
 
-    let pixels = read_texture(device, queue, &texture, size)?;
+    let pixels = if opts.transparent {
+        viewer.capture_view(device, queue, true)?.2
+    } else {
+        read_texture(device, queue, &texture, size)?
+    };
     image::save_buffer(
         out,
         &pixels,

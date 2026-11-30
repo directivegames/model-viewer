@@ -13,6 +13,10 @@ pub enum Command {
     Quit,
     /// Put an image of the 3D view on the clipboard (Ctrl/Cmd+C).
     CopyView,
+    /// Save an image of the 3D view to a PNG file (Ctrl/Cmd+S), or one
+    /// with a transparent background (Ctrl/Cmd+Shift+S).
+    SaveView,
+    SaveViewTransparent,
     Frame,
     Reset,
     Shading(Shading),
@@ -40,12 +44,14 @@ pub enum Command {
     ReleaseNotes,
 }
 
-pub const ALL: [Command; 26] = [
+pub const ALL: [Command; 28] = [
     Command::Open,
     Command::OpenUrl,
     Command::Reload,
     Command::Quit,
     Command::CopyView,
+    Command::SaveView,
+    Command::SaveViewTransparent,
     Command::Frame,
     Command::Reset,
     Command::Shading(Shading::Shaded),
@@ -77,6 +83,8 @@ impl Command {
             Command::OpenUrl => "open-url",
             Command::Reload => "reload",
             Command::CopyView => "copy-view",
+            Command::SaveView => "save-view",
+            Command::SaveViewTransparent => "save-view-transparent",
             Command::Quit => "quit",
             Command::Frame => "frame",
             Command::Reset => "reset",
