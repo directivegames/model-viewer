@@ -22,6 +22,6 @@ zip = { version = "9.9", default-features = false }
 # with UFBX_NO_LIBC (see `.cargo/config.toml` and `ufbx_libc.rs`), and
 # mv-basisu switches to a pure-Rust transcoder.
 meshopt = "0.7.0"
-mv-basisu = { version = "0.6.0", path = "../mv-basisu" }
+mv-basisu = { version = "0.7.0", path = "../mv-basisu" }
 # FBX (binary and ASCII): the ufbx C library, compiled by its build script.
 ufbx = { version = "0.11.5", default-features = false }

@@ -14,5 +14,5 @@ name = "mv_quicklook"
 crate-type = ["staticlib", "rlib"]
 
 [dependencies]
-mv-core = { version = "0.6.0", path = "../mv-core" }
-mv-thumb = { version = "0.6.0", path = "../mv-thumb" }
+mv-core = { version = "0.7.0", path = "../mv-core" }
+mv-thumb = { version = "0.7.0", path = "../mv-thumb" }

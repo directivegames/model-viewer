@@ -3,6 +3,32 @@
 What changed in each release of Model Viewer, newest first. Each
 section is published as the release's notes on GitHub.
 
+## 0.7.0 (2026-11-30)
+
+Model Viewer in your browser, and dropping models on Linux.
+
+### New
+
+- **Model Viewer on the web** (preview): open
+  <https://directivegames.github.io/model-viewer/> in a browser with
+  WebGPU (current Chrome, Edge or Safari) to look at a model without
+  installing anything. Drop a model or its whole folder on the page, open
+  files with Ctrl+O, or a link with Ctrl+L. glTF (with Draco, meshopt and
+  KTX2), FBX and USD open as in the app, with their textures. Copy View
+  puts the view on the clipboard and Save View downloads it. Add
+  `?url=<link>` to the page's address to open a model straight away and
+  share it.
+
+### Changes
+
+- The axis gizmo is always shown in the corner; its toggle is gone from
+  the view bar.
+
+### Fixes
+
+- **Linux:** models dropped on the window on a Wayland desktop now open
+  (the window opens through XWayland when it can).
+
 ## 0.6.0 (2026-11-30)
 
 Linux support, click-to-inspect, image-based lighting and a batch of tools
