@@ -3,6 +3,7 @@
 
 use crate::camera::OrbitCamera;
 use crate::prepare::Prepared;
+use crate::readback::Readback;
 use web_time::Instant;
 
 use mv_core::anim::Pose;
@@ -718,8 +719,7 @@ impl Viewer {
     /// Renders the 3D view alone (no overlays) at its size in pixels and
     /// returns it as RGBA8: what Copy View puts on the clipboard and Save
     /// View writes. With `transparent`, the background (and grid) is left
-    /// out: the view is drawn on black and on white, and each pixel's
-    /// opacity is how much of the background it hides.
+    /// out (see [`Capture`]).
     #[cfg(not(target_arch = "wasm32"))]
     pub fn capture_view(
         &mut self,
@@ -727,37 +727,52 @@ impl Viewer {
         queue: &wgpu::Queue,
         transparent: bool,
     ) -> Result<(u32, u32, Vec<u8>), String> {
-        if !transparent {
-            let settings = self.settings;
-            let (w, h, mut px) = self.render_view(device, queue, &settings)?;
-            for p in px.as_chunks_mut::<4>().0 {
-                p[3] = 255;
-            }
-            return Ok((w, h, px));
-        }
-        let settings = self.settings;
-        let on = |background| Settings {
-            background,
-            grid: false,
-            environment_background: false,
-            ..settings
-        };
-        let (w, h, black) = self.render_view(device, queue, &on([0.0; 3]))?;
-        let (_, _, white) = self.render_view(device, queue, &on([1.0; 3]))?;
-        Ok((w, h, unblend(&black, &white)))
+        let capture = self.start_capture(device, queue, transparent);
+        let frames = capture
+            .frames
+            .into_iter()
+            .map(|f| f.wait(device))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Capture::finish(capture.size, frames))
     }
 
-    /// One frame of the 3D view with `settings`, as RGBA8 (alpha as drawn).
-    #[cfg(not(target_arch = "wasm32"))]
+    /// Draws the 3D view for [`capture_view`](Self::capture_view) and
+    /// starts reading it back; the browser awaits [`Capture::read`].
+    pub fn start_capture(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        transparent: bool,
+    ) -> Capture {
+        let settings = self.settings;
+        let [_, _, w, h] = self.viewport;
+        let size = (w.round().max(1.0) as u32, h.round().max(1.0) as u32);
+        let frames = if transparent {
+            let on = |background| Settings {
+                background,
+                grid: false,
+                environment_background: false,
+                ..settings
+            };
+            vec![
+                self.render_view(device, queue, size, &on([0.0; 3])),
+                self.render_view(device, queue, size, &on([1.0; 3])),
+            ]
+        } else {
+            vec![self.render_view(device, queue, size, &settings)]
+        };
+        Capture { size, frames }
+    }
+
+    /// Draws one frame of the 3D view with `settings` and starts reading it
+    /// back (RGBA8, alpha as drawn).
     fn render_view(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
+        size: (u32, u32),
         settings: &Settings,
-    ) -> Result<(u32, u32, Vec<u8>), String> {
-        let [_, _, w, h] = self.viewport;
-        let size = (w.round().max(1.0) as u32, h.round().max(1.0) as u32);
-        let format = self.renderer.format();
+    ) -> Readback {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("copy view"),
             size: wgpu::Extent3d {
@@ -768,7 +783,7 @@ impl Viewer {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format,
+            format: self.renderer.format(),
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
@@ -789,16 +804,7 @@ impl Viewer {
             highlight.as_deref(),
         );
         queue.submit(Some(encoder.finish()));
-        let mut pixels = crate::screenshot::read_texture(device, queue, &texture, size)?;
-        if matches!(
-            format,
-            wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
-        ) {
-            for px in pixels.as_chunks_mut::<4>().0 {
-                px.swap(0, 2);
-            }
-        }
-        Ok((size.0, size.1, pixels))
+        Readback::start(device, queue, &texture, size)
     }
 
     /// Glides to the view of the file's camera `i`, as posed now.
@@ -1117,10 +1123,44 @@ impl Viewer {
     }
 }
 
+/// The 3D view being read back for Copy View or Save View
+/// ([`Viewer::start_capture`]): one frame, or for a transparent background
+/// the view drawn on black and on white, where each pixel's opacity is how
+/// much of the background it hides.
+pub struct Capture {
+    size: (u32, u32),
+    frames: Vec<Readback>,
+}
+
+impl Capture {
+    /// The view as RGBA8, once the browser has read it back.
+    #[cfg(target_arch = "wasm32")]
+    pub async fn read(self) -> Result<(u32, u32, Vec<u8>), String> {
+        let mut frames = Vec::new();
+        for f in self.frames {
+            frames.push(f.read().await?);
+        }
+        Ok(Capture::finish(self.size, frames))
+    }
+
+    fn finish(size: (u32, u32), mut frames: Vec<Vec<u8>>) -> (u32, u32, Vec<u8>) {
+        let pixels = match frames.as_mut_slice() {
+            [black, white] => unblend(black, white),
+            [frame] => {
+                for p in frame.as_chunks_mut::<4>().0 {
+                    p[3] = 255;
+                }
+                std::mem::take(frame)
+            }
+            _ => Vec::new(),
+        };
+        (size.0, size.1, pixels)
+    }
+}
+
 /// Recovers colour and opacity from the same image drawn over black and
 /// over white (sRGB bytes): opacity is 1 − (white − black), in linear light,
 /// and the colour is the black image divided by it.
-#[cfg(not(target_arch = "wasm32"))]
 fn unblend(black: &[u8], white: &[u8]) -> Vec<u8> {
     use egui::ecolor::{gamma_u8_from_linear_f32, linear_f32_from_gamma_u8};
     let mut out = Vec::with_capacity(black.len());

@@ -38,8 +38,9 @@ Usage:
       Build the web version into target/web/: the viewer for
       wasm32-unknown-unknown, wasm-bindgen's ModelViewer.js and
       ModelViewer_bg.wasm, and platform/web/index.html. Needs the wasm32
-      target (rustup target add wasm32-unknown-unknown) and wasm-bindgen-cli
-      of the version in Cargo.lock. Serve the folder over HTTP, e.g.
+      target (rustup target add wasm32-unknown-unknown), wasm-bindgen-cli
+      of the version in Cargo.lock, and clang with llvm-ar (LLVM) for the
+      C/C++ libraries. Serve the folder over HTTP, e.g.
       python -m http.server -d target/web, and open it in a browser with
       WebGPU.
 
@@ -172,6 +173,16 @@ fn web(args: &[String]) -> Result<(), String> {
                  cargo install wasm-bindgen-cli --version {bindgen_version} --locked"
             ));
         }
+    }
+
+    // ufbx and meshoptimizer are compiled for wasm32 by clang (cc-rs's
+    // default there, which finds llvm-ar beside it).
+    let clang = std::env::var("CC_wasm32_unknown_unknown").unwrap_or_else(|_| "clang".into());
+    if Command::new(&clang).arg("--version").output().is_err() {
+        return Err(format!(
+            "{clang} is not installed: the web version compiles its C/C++ libraries with \
+             clang (LLVM, with llvm-ar); set CC_wasm32_unknown_unknown to use another"
+        ));
     }
 
     const TARGET: &str = "wasm32-unknown-unknown";

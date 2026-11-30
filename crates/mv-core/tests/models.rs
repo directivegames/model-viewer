@@ -2,7 +2,10 @@
 
 use std::path::{Path, PathBuf};
 
-use mv_core::{AlphaMode, Error, ImageSelection, LoadOptions, load_path, load_slice};
+use mv_core::{
+    AlphaMode, Error, ImageSelection, LoadOptions, load_path, load_slice, load_slice_with_files,
+    referenced_files,
+};
 
 fn model(rel: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -238,6 +241,49 @@ fn fbx_from_memory() {
     let s = load_slice(&bytes, None, &LoadOptions::default()).unwrap();
     assert_eq!(s.info.triangles, 12);
     assert_eq!(s.warnings.len(), 1, "{:?}", s.warnings);
+}
+
+/// The web version: a model and the files beside it, all in memory.
+#[test]
+fn files_in_memory() {
+    let file = |rel: &str| std::fs::read(model(rel)).unwrap();
+    let gltf = file("BoxTextured/glTF/BoxTextured.gltf");
+    assert_eq!(
+        referenced_files(&gltf),
+        ["BoxTextured0.bin", "CesiumLogoFlat.png"]
+    );
+    let files = [
+        (
+            "BoxTextured0.bin".to_string(),
+            file("BoxTextured/glTF/BoxTextured0.bin"),
+        ),
+        // A file given without its folder is found by its name.
+        (
+            "x/CesiumLogoFlat.png".to_string(),
+            file("BoxTextured/glTF/CesiumLogoFlat.png"),
+        ),
+    ];
+    let s = load_slice_with_files(&gltf, &files, &LoadOptions::default()).unwrap();
+    assert_eq!(s.info.triangles, 12);
+    assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+    assert!(s.missing_files.is_empty());
+    // Without the image: listed as missing.
+    let s = load_slice_with_files(&gltf, &files[..1], &LoadOptions::default()).unwrap();
+    assert_eq!(s.missing_files, ["CesiumLogoFlat.png"]);
+
+    for (rel, texture) in [
+        ("Cube/fbx/Cube.fbx", "Cube/fbx/checker.png"),
+        ("Cube/usda/Cube.usda", "Cube/usda/checker.png"),
+    ] {
+        let bytes = file(rel);
+        assert!(referenced_files(&bytes).is_empty());
+        let s = load_slice_with_files(&bytes, &[], &LoadOptions::default()).unwrap();
+        assert_eq!(s.missing_files, ["checker.png"], "{rel}");
+        let files = [("checker.png".to_string(), file(texture))];
+        let s = load_slice_with_files(&bytes, &files, &LoadOptions::default()).unwrap();
+        assert!(s.missing_files.is_empty(), "{rel}: {:?}", s.missing_files);
+        assert!(s.images.iter().any(Option::is_some), "{rel}");
+    }
 }
 
 #[test]

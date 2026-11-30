@@ -10,9 +10,72 @@ const BASE64: GeneralPurpose = GeneralPurpose::new(
     GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent),
 );
 
+/// Where the files a model refers to (glTF buffers and images, FBX and USD
+/// textures) are read from.
+#[derive(Clone, Copy)]
+pub enum Folder<'a> {
+    /// Nowhere: only what is inside the model file.
+    None,
+    /// The model's folder on disk.
+    Disk(&'a Path),
+    /// Files held in memory (the web version), by path relative to the
+    /// model's folder, '/' separators. A path not among them is looked up
+    /// by its file name alone, for files given without their folders.
+    Memory(&'a [(String, Vec<u8>)]),
+}
+
+impl<'a> Folder<'a> {
+    pub fn from_dir(dir: Option<&'a Path>) -> Folder<'a> {
+        dir.map_or(Folder::None, Folder::Disk)
+    }
+
+    pub fn is_none(&self) -> bool {
+        matches!(self, Folder::None)
+    }
+
+    /// Reads `rel`, a path relative to the model's folder.
+    pub fn read(&self, rel: &str) -> Result<Vec<u8>, String> {
+        match self {
+            Folder::None => Err(format!("external file `{rel}` but no base folder")),
+            Folder::Disk(dir) => {
+                let path = dir.join(rel);
+                std::fs::read(&path).map_err(|e| format!("cannot read `{}`: {e}", path.display()))
+            }
+            Folder::Memory(files) => {
+                let rel = clean(rel);
+                let name = |p: &str| p.rsplit('/').next().unwrap_or(p).to_lowercase();
+                files
+                    .iter()
+                    .find(|(p, _)| clean(p) == rel)
+                    .or_else(|| files.iter().find(|(p, _)| name(p) == name(&rel)))
+                    .map(|(_, bytes)| bytes.clone())
+                    .ok_or_else(|| format!("`{rel}` was not found"))
+            }
+        }
+    }
+}
+
+/// A relative path with '/' separators and no `.` or empty parts.
+fn clean(path: &str) -> String {
+    path.replace('\\', "/")
+        .split('/')
+        .filter(|s| !s.is_empty() && *s != ".")
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// The relative path an external (not `data:`, not remote) URI names,
+/// percent-decoded: what to fetch when it is missing.
+pub fn relative_path(uri: &str) -> Option<String> {
+    if uri.starts_with("data:") || uri.contains("://") {
+        return None;
+    }
+    String::from_utf8(percent_decode(uri)).ok()
+}
+
 /// Reads the bytes a URI points to: a `data:` URI, or a path relative to
-/// `base_dir`. Returns a human-readable reason on failure.
-pub fn read(uri: &str, base_dir: Option<&Path>) -> Result<Vec<u8>, String> {
+/// the model's folder. Returns a human-readable reason on failure.
+pub fn read(uri: &str, folder: Folder) -> Result<Vec<u8>, String> {
     if let Some(rest) = uri.strip_prefix("data:") {
         let (header, payload) = rest
             .split_once(',')
@@ -28,11 +91,12 @@ pub fn read(uri: &str, base_dir: Option<&Path>) -> Result<Vec<u8>, String> {
     if uri.contains("://") {
         return Err(format!("remote URI not supported: {uri}"));
     }
-    let base = base_dir.ok_or_else(|| format!("external file `{uri}` but no base folder"))?;
+    if folder.is_none() {
+        return Err(format!("external file `{uri}` but no base folder"));
+    }
     let rel = percent_decode(uri);
     let rel = String::from_utf8(rel).map_err(|_| format!("URI is not UTF-8: {uri}"))?;
-    let path = base.join(rel);
-    std::fs::read(&path).map_err(|e| format!("cannot read `{}`: {e}", path.display()))
+    folder.read(&rel)
 }
 
 /// The file name a URI points to ("textures/wood%20base.png" →
@@ -78,14 +142,14 @@ mod tests {
     #[test]
     fn decodes_base64_data_uri() {
         assert_eq!(
-            read("data:application/octet-stream;base64,AQID", None).unwrap(),
+            read("data:application/octet-stream;base64,AQID", Folder::None).unwrap(),
             vec![1, 2, 3]
         );
     }
 
     #[test]
     fn decodes_unpadded_base64() {
-        assert_eq!(read("data:;base64,AQI", None).unwrap(), vec![1, 2]);
+        assert_eq!(read("data:;base64,AQI", Folder::None).unwrap(), vec![1, 2]);
     }
 
     #[test]
@@ -107,7 +171,23 @@ mod tests {
 
     #[test]
     fn rejects_external_without_base() {
-        assert!(read("model.bin", None).is_err());
-        assert!(read("https://example.com/a.bin", None).is_err());
+        assert!(read("model.bin", Folder::None).is_err());
+        assert!(read("https://example.com/a.bin", Folder::None).is_err());
+    }
+
+    #[test]
+    fn reads_files_in_memory() {
+        let files = [
+            ("scene.bin".to_string(), vec![1]),
+            ("textures/Wood Base.png".to_string(), vec![2]),
+        ];
+        let folder = Folder::Memory(&files);
+        assert_eq!(read("./scene.bin", folder).unwrap(), vec![1]);
+        assert_eq!(read("textures/Wood%20Base.png", folder).unwrap(), vec![2]);
+        // By file name: given without its folder, or under another.
+        assert_eq!(read("maps/wood%20base.png", folder).unwrap(), vec![2]);
+        assert!(read("other.png", folder).is_err());
+        assert_eq!(relative_path("a%20b.png").as_deref(), Some("a b.png"));
+        assert_eq!(relative_path("data:,x"), None);
     }
 }

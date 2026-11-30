@@ -11,7 +11,8 @@ use crate::data::Data;
 use crate::draco;
 use crate::extensions::{Support, support};
 use crate::scene::*;
-use crate::{Error, Result, uri};
+use crate::uri::{self, Folder};
+use crate::{Error, Result};
 
 /// Which images to decode. Decoding large textures dominates load time, and a
 /// thumbnail does not need normal or occlusion maps.
@@ -98,7 +99,7 @@ pub fn load_path(path: &Path, options: &LoadOptions) -> Result<Scene> {
         Some(Format::Usd) => crate::usd::load_path(path, options),
         Some(Format::Gltf) => {
             let bytes = std::fs::read(path)?;
-            load_gltf(&bytes, path.parent(), options)
+            load_gltf(&bytes, Folder::from_dir(path.parent()), options)
         }
         None => {
             let bytes = std::fs::read(path)?;
@@ -112,10 +113,55 @@ pub fn load_path(path: &Path, options: &LoadOptions) -> Result<Scene> {
 /// `base_dir` is the folder used to resolve external files; with `None`, only
 /// embedded data can be used.
 pub fn load_slice(bytes: &[u8], base_dir: Option<&Path>, options: &LoadOptions) -> Result<Scene> {
+    load_in(bytes, Folder::from_dir(base_dir), options)
+}
+
+/// Loads a model from memory with the files it refers to also in memory
+/// (the web version): `files` are paths relative to the model's folder
+/// ('/' separators) and their contents. A file the model refers to that
+/// is not among them is also looked up by its name alone. Those still
+/// missing are listed in [`Scene::missing_files`].
+pub fn load_slice_with_files(
+    bytes: &[u8],
+    files: &[(String, Vec<u8>)],
+    options: &LoadOptions,
+) -> Result<Scene> {
+    load_in(bytes, Folder::Memory(files), options)
+}
+
+/// The separate files a glTF file refers to (buffers and images, as
+/// paths relative to it), to fetch before loading it from memory; nothing
+/// for other formats, whose missing files loading reports instead (see
+/// [`Scene::missing_files`]).
+pub fn referenced_files(bytes: &[u8]) -> Vec<String> {
+    if Format::sniff(bytes) != Format::Gltf {
+        return Vec::new();
+    }
+    let Ok(gltf) = gltf::Gltf::from_slice_without_validation(bytes) else {
+        return Vec::new();
+    };
+    let buffers = gltf.buffers().filter_map(|b| match b.source() {
+        gltf::buffer::Source::Uri(u) => Some(u),
+        gltf::buffer::Source::Bin => None,
+    });
+    let images = gltf.images().filter_map(|i| match i.source() {
+        gltf::image::Source::Uri { uri, .. } => Some(uri),
+        gltf::image::Source::View { .. } => None,
+    });
+    let mut files: Vec<String> = Vec::new();
+    for rel in buffers.chain(images).filter_map(uri::relative_path) {
+        if !files.contains(&rel) {
+            files.push(rel);
+        }
+    }
+    files
+}
+
+fn load_in(bytes: &[u8], folder: Folder, options: &LoadOptions) -> Result<Scene> {
     let scene = match Format::sniff(bytes) {
-        Format::Fbx => crate::fbx::load_slice(bytes, base_dir, options),
-        Format::Usd => crate::usd::load_slice(bytes, base_dir, options),
-        Format::Gltf => load_gltf(bytes, base_dir, options),
+        Format::Fbx => crate::fbx::load_slice(bytes, folder, options),
+        Format::Usd => crate::usd::load_slice(bytes, folder, options),
+        Format::Gltf => load_gltf(bytes, folder, options),
     };
     accept(scene, options)
 }
@@ -130,14 +176,22 @@ fn accept(scene: Result<Scene>, options: &LoadOptions) -> Result<Scene> {
     }
 }
 
-fn load_gltf(bytes: &[u8], base_dir: Option<&Path>, options: &LoadOptions) -> Result<Scene> {
+fn load_gltf(bytes: &[u8], folder: Folder, options: &LoadOptions) -> Result<Scene> {
     let (document, blob, mut warnings) = parse(bytes)?;
 
-    let buffers = load_buffers(&document, blob, base_dir, &mut warnings);
+    let mut missing_files = Vec::new();
+    let buffers = load_buffers(&document, blob, folder, &mut warnings, &mut missing_files);
     let data = Data::new(&document, &buffers, &mut warnings);
     let materials: Vec<Material> = document.materials().map(convert_material).collect();
     let wanted = wanted_images(&document, options.images);
-    let images = load_images(&document, &data, base_dir, &wanted, &mut warnings);
+    let images = load_images(
+        &document,
+        &data,
+        folder,
+        &wanted,
+        &mut warnings,
+        &mut missing_files,
+    );
     let textures = document
         .textures()
         .map(|t| convert_texture(&document, t))
@@ -205,7 +259,7 @@ fn load_gltf(bytes: &[u8], base_dir: Option<&Path>, options: &LoadOptions) -> Re
         bounds: Aabb::EMPTY,
         info,
         warnings,
-        missing_files: Vec::new(),
+        missing_files,
     })
 }
 
@@ -369,8 +423,9 @@ fn texture_image(document: &gltf::Document, texture: usize) -> Option<usize> {
 fn load_buffers(
     document: &gltf::Document,
     mut blob: Option<Vec<u8>>,
-    base_dir: Option<&Path>,
+    folder: Folder,
     warnings: &mut Vec<Warning>,
+    missing: &mut Vec<String>,
 ) -> Vec<Option<Vec<u8>>> {
     document
         .buffers()
@@ -387,7 +442,7 @@ fn load_buffers(
                     .take()
                     .ok_or_else(|| "GLB binary chunk is missing".to_string()),
                 gltf::buffer::Source::Uri(_) if fallback => return None,
-                gltf::buffer::Source::Uri(u) => uri::read(u, base_dir),
+                gltf::buffer::Source::Uri(u) => read_external(u, folder, missing),
             };
             match data {
                 Ok(d) if d.len() >= buffer.length() => Some(d),
@@ -407,6 +462,23 @@ fn load_buffers(
             }
         })
         .collect()
+}
+
+/// Reads a buffer or image URI, noting a separate file that cannot be read
+/// in `missing`.
+fn read_external(
+    u: &str,
+    folder: Folder,
+    missing: &mut Vec<String>,
+) -> std::result::Result<Vec<u8>, String> {
+    let read = uri::read(u, folder);
+    if read.is_err()
+        && let Some(rel) = uri::relative_path(u)
+        && !missing.contains(&rel)
+    {
+        missing.push(rel);
+    }
+    read
 }
 
 /// Marks which images to decode for the given selection.
@@ -440,9 +512,10 @@ fn wanted_images(document: &gltf::Document, selection: ImageSelection) -> Vec<bo
 fn load_images(
     document: &gltf::Document,
     data: &Data,
-    base_dir: Option<&Path>,
+    folder: Folder,
     wanted: &[bool],
     warnings: &mut Vec<Warning>,
+    missing: &mut Vec<String>,
 ) -> Vec<Option<Image>> {
     document
         .images()
@@ -457,7 +530,7 @@ fn load_images(
                     .map(std::borrow::Cow::Borrowed)
                     .ok_or_else(|| "its buffer view is missing".to_string()),
                 gltf::image::Source::Uri { uri: u, .. } => {
-                    uri::read(u, base_dir).map(std::borrow::Cow::Owned)
+                    read_external(u, folder, missing).map(std::borrow::Cow::Owned)
                 }
             };
             match encoded.and_then(|bytes| decode_image(&bytes)) {
@@ -498,15 +571,9 @@ pub(crate) fn decode_image_named(
     bytes: &[u8],
     name: Option<&str>,
 ) -> std::result::Result<(u32, u32, Vec<u8>), String> {
-    #[cfg(not(target_arch = "wasm32"))]
     if mv_basisu::is_ktx2(bytes) {
         let img = mv_basisu::decode(bytes).map_err(|e| e.to_string())?;
         return Ok((img.width, img.height, img.pixels));
-    }
-    // The Basis Universal transcoder is C++, not built for the web.
-    #[cfg(target_arch = "wasm32")]
-    if bytes.starts_with(b"\xABKTX 20\xBB\r\n\x1A\n") {
-        return Err("KTX2 textures are not supported in the web version".into());
     }
     let named = name.and_then(|n| image::ImageFormat::from_path(n).ok());
     let img = match image::guess_format(bytes) {

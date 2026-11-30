@@ -24,16 +24,17 @@ mod data;
 mod draco;
 mod error;
 pub mod extensions;
-#[cfg(not(target_arch = "wasm32"))]
-mod fbx;
-#[cfg(target_arch = "wasm32")]
-#[path = "fbx_web.rs"]
 mod fbx;
 mod load;
 mod scene;
+#[cfg(target_arch = "wasm32")]
+mod ufbx_libc;
 mod uri;
 mod usd;
 
 pub use error::{Error, Result};
-pub use load::{FILE_EXTENSIONS, Format, ImageSelection, LoadOptions, load_path, load_slice};
+pub use load::{
+    FILE_EXTENSIONS, Format, ImageSelection, LoadOptions, load_path, load_slice,
+    load_slice_with_files, referenced_files,
+};
 pub use scene::*;

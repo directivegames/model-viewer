@@ -32,6 +32,7 @@ mod menu;
 mod pick;
 mod prefs;
 mod prepare;
+mod readback;
 mod remote;
 mod renderer;
 #[cfg(not(target_arch = "wasm32"))]

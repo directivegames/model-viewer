@@ -170,7 +170,14 @@ pub fn fetch_missing(download: &Download, files: &[String], progress: Progress) 
 }
 
 /// At most this many extra files are fetched for one model.
-const MAX_EXTRA_FILES: usize = 256;
+pub const MAX_EXTRA_FILES: usize = 256;
+
+/// The link of `rel`, a file a model refers to by a path relative to it,
+/// beside the model at `base`; `None` for an absolute path.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub fn beside(base: &str, rel: &str) -> Option<String> {
+    safe_relative(rel).map(|rel| join(base, &rel))
+}
 
 /// A relative path that stays inside the download folder ('/'
 /// separators, no `.` or `..`): the path itself if it does, else its file

@@ -385,15 +385,14 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
     } else if let Some(err) = error {
         Some((err.to_string(), style::ERROR))
     } else if model.is_none() {
-        // The web version reads one file: no FBX (ufbx is C) and nothing
-        // beside it.
-        let formats = if cfg!(target_arch = "wasm32") {
-            "a .glb, .gltf, .usdz or .usda file"
+        // A model's textures come with it when its folder is dropped.
+        let what = if cfg!(target_arch = "wasm32") {
+            "a glTF, FBX or USD file (or its folder)"
         } else {
             "a glTF, FBX or USD file"
         };
         Some((
-            format!("Drop {formats} here, press {open_key}, or {url_key} to open a link"),
+            format!("Drop {what} here, press {open_key}, or {url_key} to open a link"),
             style::MUTED,
         ))
     } else {

@@ -3,6 +3,11 @@
 //! Windows, Xcode command line tools on macOS); no libclang/bindgen.
 
 fn main() {
+    // The web version decodes with the pure-Rust `basisu` crate instead
+    // (there is no C++ library for wasm32).
+    if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32") {
+        return;
+    }
     let vendor = "vendor/basis_universal";
     println!("cargo:rerun-if-changed=src/shim.cpp");
     println!("cargo:rerun-if-changed={vendor}");

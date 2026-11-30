@@ -448,11 +448,9 @@ fn controls_card(ui: &mut Ui) {
             (&[save_key][..], "Save view as PNG"),
         ]
         .into_iter()
-        // What the web version does not have.
-        .filter(|(_, action)| {
-            !cfg!(target_arch = "wasm32")
-                || !matches!(*action, "Vsync" | "Copy view as image" | "Save view as PNG")
-        }) {
+        // The browser paces the web version's frames.
+        .filter(|(_, action)| !cfg!(target_arch = "wasm32") || *action != "Vsync")
+        {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 3.0;
                 for k in keys {

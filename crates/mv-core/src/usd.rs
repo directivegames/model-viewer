@@ -26,7 +26,7 @@
 
 use std::collections::HashMap;
 use std::io::{Cursor, Read};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 use openusd::usd::SchemaBase;
@@ -39,6 +39,7 @@ use openusd_schemas::skel;
 
 use crate::load::{ImageSelection, LoadOptions, compute_flat_normals, decode_image_named, finish};
 use crate::scene::*;
+use crate::uri::Folder;
 use crate::{Error, Result};
 
 fn parse_error(e: impl std::fmt::Display) -> Error {
@@ -60,12 +61,12 @@ pub fn load_path(path: &Path, options: &LoadOptions) -> Result<Scene> {
         .map_err(parse_error)?;
     let assets = Assets::Files {
         resolver: ar::DefaultResolver::new(),
-        dir: path.parent().map(Path::to_path_buf),
+        folder: Folder::from_dir(path.parent()),
     };
     convert(&stage, &assets, options)
 }
 
-pub fn load_slice(bytes: &[u8], base_dir: Option<&Path>, options: &LoadOptions) -> Result<Scene> {
+pub fn load_slice(bytes: &[u8], folder: Folder, options: &LoadOptions) -> Result<Scene> {
     let (layer_bytes, assets) = if bytes.starts_with(b"PK\x03\x04") {
         let package = Package::read(bytes)?;
         let root = package
@@ -77,7 +78,7 @@ pub fn load_slice(bytes: &[u8], base_dir: Option<&Path>, options: &LoadOptions) 
             bytes.to_vec(),
             Assets::Files {
                 resolver: ar::DefaultResolver::new(),
-                dir: base_dir.map(Path::to_path_buf),
+                folder,
             },
         )
     };
@@ -140,18 +141,18 @@ fn clean(path: &str) -> String {
 }
 
 /// Where texture files come from.
-enum Assets {
+enum Assets<'a> {
     /// Resolved by openusd (files, and files inside `.usdz` on disk), else
     /// relative to the model's folder.
     Files {
         resolver: ar::DefaultResolver,
-        dir: Option<PathBuf>,
+        folder: Folder<'a>,
     },
     /// Inside an in-memory `.usdz`.
     Package(Package),
 }
 
-impl Assets {
+impl Assets<'_> {
     fn read(&self, asset: &sdf::AssetPath) -> std::result::Result<Vec<u8>, String> {
         let authored = asset.asset_path();
         match self {
@@ -162,7 +163,7 @@ impl Assets {
                 p.get(&inner)
                     .ok_or_else(|| "file not found in the archive".into())
             }
-            Assets::Files { resolver, dir } => {
+            Assets::Files { resolver, folder } => {
                 use ar::Resolver;
                 if let Some(resolved) = asset.resolved_path().filter(|r| !r.is_empty()) {
                     let mut data = Vec::new();
@@ -172,12 +173,12 @@ impl Assets {
                         return Ok(data);
                     }
                 }
-                match dir {
-                    Some(d) => {
-                        std::fs::read(d.join(clean(authored))).map_err(|_| "file not found".into())
-                    }
-                    None => Err("external file (no folder to look in)".into()),
+                if folder.is_none() {
+                    return Err("external file (no folder to look in)".into());
                 }
+                folder
+                    .read(&clean(authored))
+                    .map_err(|_| "file not found".into())
             }
         }
     }
@@ -249,7 +250,7 @@ where
 /// which USD sets on the mesh).
 struct Materials<'a> {
     stage: &'a usd::Stage,
-    assets: &'a Assets,
+    assets: &'a Assets<'a>,
     selection: ImageSelection,
     materials: Vec<Material>,
     by_path: HashMap<(String, bool), usize>,

@@ -23,20 +23,21 @@
 //!   used (factors only).
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use glam::{Mat3, Mat4, Quat, Vec2, Vec3, Vec4};
 
 use crate::load::{ImageSelection, LoadOptions, compute_flat_normals, decode_image_named, finish};
 use crate::scene::*;
+use crate::uri::Folder;
 use crate::{Error, Result};
 
 pub fn load_path(path: &Path, options: &LoadOptions) -> Result<Scene> {
     let bytes = std::fs::read(path)?;
-    load_slice(&bytes, path.parent(), options)
+    load_slice(&bytes, Folder::from_dir(path.parent()), options)
 }
 
-pub fn load_slice(bytes: &[u8], base_dir: Option<&Path>, options: &LoadOptions) -> Result<Scene> {
+pub fn load_slice(bytes: &[u8], folder: Folder, options: &LoadOptions) -> Result<Scene> {
     let opts = ufbx::LoadOpts {
         target_axes: ufbx::CoordinateAxes {
             right: ufbx::CoordinateAxis::PositiveX,
@@ -67,7 +68,7 @@ pub fn load_slice(bytes: &[u8], base_dir: Option<&Path>, options: &LoadOptions) 
     let wanted = wanted_textures(&fbx, options.images);
     let mut missing_files = Vec::new();
     let (textures, images) =
-        convert_textures(&fbx, &wanted, base_dir, &mut warnings, &mut missing_files);
+        convert_textures(&fbx, &wanted, folder, &mut warnings, &mut missing_files);
     let materials: Vec<Material> = fbx.materials.iter().map(|m| convert_material(m)).collect();
 
     let nodes: Vec<Node> = fbx.nodes.iter().map(|n| convert_node(n)).collect();
@@ -250,7 +251,7 @@ fn wanted_textures(fbx: &ufbx::Scene, selection: ImageSelection) -> Vec<bool> {
 fn convert_textures(
     fbx: &ufbx::Scene,
     wanted: &[bool],
-    base_dir: Option<&Path>,
+    folder: Folder,
     warnings: &mut Vec<Warning>,
     missing: &mut Vec<String>,
 ) -> (Vec<Texture>, Vec<Option<Image>>) {
@@ -283,7 +284,7 @@ fn convert_textures(
         } else if let Some(&index) = by_file.get(&key) {
             Some(index)
         } else {
-            let decoded = texture_bytes(file, base_dir)
+            let decoded = texture_bytes(file, folder)
                 .and_then(|bytes| decode_image_named(&bytes, Some(&file.filename)));
             let image = match decoded {
                 Ok((width, height, rgba)) => Some(Image {
@@ -318,43 +319,43 @@ fn convert_textures(
 }
 
 /// The image file of a texture: embedded in the FBX, or found next to it.
-fn texture_bytes(
-    t: &ufbx::Texture,
-    base_dir: Option<&Path>,
-) -> std::result::Result<Vec<u8>, String> {
+fn texture_bytes(t: &ufbx::Texture, folder: Folder) -> std::result::Result<Vec<u8>, String> {
     if !t.content.is_empty() {
         return Ok(t.content.to_vec());
     }
     if t.filename.is_empty() && t.relative_filename.is_empty() {
         return Err("no file name".into());
     }
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Some(dir) = base_dir {
-        if !t.relative_filename.is_empty() {
-            candidates.push(dir.join(normalise(&t.relative_filename)));
-        }
-        // The file name alone, beside the model or in a textures folder:
-        // paths in FBX files often point to the author's machine.
-        let name = Path::new(&normalise(&t.filename))
-            .file_name()
-            .map(PathBuf::from)
-            .unwrap_or_default();
-        if !name.as_os_str().is_empty() {
-            for sub in ["", "textures", "Textures", "tex", "images"] {
-                candidates.push(dir.join(sub).join(&name));
-            }
-        }
-    }
-    if !t.absolute_filename.is_empty() {
-        candidates.push(PathBuf::from(normalise(&t.absolute_filename)));
-    }
-    if base_dir.is_none() {
+    if folder.is_none() {
         return Err("external file (no folder to look in)".into());
     }
-    candidates
-        .iter()
-        .find_map(|p| std::fs::read(p).ok())
-        .ok_or_else(|| NOT_FOUND.into())
+    // Paths relative to the model's folder.
+    let mut candidates: Vec<String> = Vec::new();
+    if !t.relative_filename.is_empty() {
+        candidates.push(normalise(&t.relative_filename));
+    }
+    // The file name alone, beside the model or in a textures folder:
+    // paths in FBX files often point to the author's machine.
+    let name = Path::new(&normalise(&t.filename))
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if !name.is_empty() {
+        for sub in ["", "textures", "Textures", "tex", "images"] {
+            candidates.push(Path::new(sub).join(&name).to_string_lossy().into_owned());
+        }
+    }
+    if let Some(bytes) = candidates.iter().find_map(|p| folder.read(p).ok()) {
+        return Ok(bytes);
+    }
+    // Where the author had it, on this machine.
+    if let Folder::Disk(_) = folder
+        && !t.absolute_filename.is_empty()
+        && let Ok(bytes) = std::fs::read(normalise(&t.absolute_filename))
+    {
+        return Ok(bytes);
+    }
+    Err(NOT_FOUND.into())
 }
 
 /// What [`texture_bytes`] says when no candidate file exists.

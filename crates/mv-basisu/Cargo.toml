@@ -9,3 +9,12 @@ repository.workspace = true
 
 [build-dependencies]
 cc = "1.2"
+
+# The web version cannot build the C++ transcoder (wasm32 has no C++
+# library); there, a pure-Rust port of the same transcoder decodes.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+basisu = "0.1.0"
+
+[dev-dependencies]
+# Checks the pure-Rust port against the official transcoder.
+basisu = "0.1.0"

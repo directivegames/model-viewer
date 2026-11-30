@@ -3,19 +3,23 @@
 //! with its page, `platform/web/index.html`.
 //!
 //! What differs from the desktop window (`app.rs`):
-//! - Models arrive as bytes: dropped on the page, picked with Ctrl+O, or
-//!   downloaded with the browser's `fetch` (Ctrl+L, a link dropped from
-//!   another tab, or `?url=` in the page's address). Only what is in that
-//!   one file loads: a `.glb`, a `.gltf` with embedded data, a `.usdz`.
-//!   FBX, meshopt compression and KTX2 textures need C libraries that are
-//!   not built for wasm32 (see `mv-core`).
+//! - Models arrive as bytes: dropped on the page (files or a folder),
+//!   picked with Ctrl+O, or downloaded with the browser's `fetch` (Ctrl+L,
+//!   a link dropped from another tab, or `?url=` in the page's address).
+//!   The files a model refers to (a `.gltf`'s buffers and images, FBX and
+//!   USD textures) come from the files dropped or picked with it, or from
+//!   beside its link ([`Beside`]), and are handed to `mv-core` in memory.
 //! - The page has one thread: loading and preparing the environment run
 //!   between frames, after "Loading…" has been drawn.
+//! - Copy View writes to the browser's clipboard and Save View downloads
+//!   the image; both read the view back from the GPU asynchronously.
 //! - Settings and recent links are kept in the browser's local storage
-//!   (`prefs.rs`). No updates, clipboard, or saving the view yet.
+//!   (`prefs.rs`). No updates.
 
+use std::cell::Cell;
 use std::future::Future;
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use wasm_bindgen::JsCast;
@@ -44,8 +48,9 @@ const SAVE_AFTER: Duration = Duration::from_millis(500);
 pub enum WebEvent {
     /// The GPU was set up for the page's canvas (or not).
     GpuReady(wgpu::Surface<'static>, Result<Gpu, String>),
-    /// A file was dropped or picked: its name and contents.
-    Open(String, Vec<u8>),
+    /// A model was dropped or picked: its name, its contents and where the
+    /// files it refers to come from.
+    Open(String, Vec<u8>, Beside),
     /// A link to open (dropped from another tab).
     OpenLink(String),
     /// An `.hdr` image to light the model with, dropped or picked.
@@ -54,8 +59,11 @@ pub enum WebEvent {
     Loaded(String, Result<Box<Prepared>, String>),
     /// An environment was prepared; `None`: the built-in studio.
     EnvironmentReady(Option<String>, Result<Box<crate::env::Prepared>, String>),
-    /// Something failed outside the view's own loading (reading a file).
+    /// Something to tell the user (a file that cannot be read, a saved
+    /// view).
     Notice(String),
+    /// The view was copied to the clipboard (or not).
+    Copied(Result<String, String>),
     /// Text pasted with Ctrl+V (Cmd+V).
     Paste(String),
 }
@@ -77,6 +85,7 @@ pub fn start() {
         window: None,
         state: None,
         current: None,
+        model: None,
     });
 }
 
@@ -87,6 +96,8 @@ struct WebApp {
     state: Option<State>,
     /// The link shown, for Reload (a dropped file cannot be read again).
     current: Option<String>,
+    /// The name of the model shown, for the name of a saved view.
+    model: Option<String>,
 }
 
 struct State {
@@ -142,7 +153,7 @@ impl ApplicationHandler<WebEvent> for WebApp {
         let Some(state) = &mut self.state else { return };
         match event {
             WebEvent::GpuReady(..) => unreachable!("handled above"),
-            WebEvent::Open(name, bytes) => self.load(name, async { Ok(bytes) }),
+            WebEvent::Open(name, bytes, beside) => self.load(name, async { Ok((bytes, beside)) }),
             WebEvent::OpenLink(link) => self.open_link(link),
             WebEvent::OpenEnvironment(name, bytes) => {
                 state.viewer.settings.environment = true;
@@ -165,6 +176,7 @@ impl ApplicationHandler<WebEvent> for WebApp {
                         }
                         show_link(link.as_deref());
                         self.current = link;
+                        self.model = Some(name);
                     }
                     Err(e) => {
                         state.viewer.loading = None;
@@ -190,6 +202,16 @@ impl ApplicationHandler<WebEvent> for WebApp {
                 }
             }
             WebEvent::Notice(text) => state.viewer.notice = Some((text, Instant::now())),
+            WebEvent::Copied(result) => {
+                let text = match result {
+                    Ok(text) => {
+                        state.viewer.flash = Some(Instant::now());
+                        text
+                    }
+                    Err(e) => format!("Cannot copy the view: {e}"),
+                };
+                state.viewer.notice = Some((text, Instant::now()));
+            }
             // Into the focused text field, else a pasted link opens.
             WebEvent::Paste(text) => {
                 if state.viewer.egui_ctx.egui_wants_keyboard_input() {
@@ -348,14 +370,11 @@ impl WebApp {
     fn run_command(&mut self, command: Command) {
         match command {
             Command::Open => {
+                // Any files: a model with its buffers and textures.
                 let proxy = self.proxy.clone();
-                let accept: Vec<String> = mv_core::FILE_EXTENSIONS
-                    .iter()
-                    .filter(|e| **e != "fbx")
-                    .map(|e| format!(".{e}"))
-                    .collect();
-                pick_file(&accept.join(","), move |name, bytes| {
-                    let _ = proxy.send_event(WebEvent::Open(name, bytes));
+                pick_files("", true, move |files| {
+                    let files = files.into_iter().map(|f| (f.name(), f)).collect();
+                    open_files(files, proxy);
                 });
                 return;
             }
@@ -374,12 +393,23 @@ impl WebApp {
         let Some(state) = &mut self.state else { return };
         match command {
             Command::OpenUrl => state.viewer.url_prompt.show(None),
-            Command::CopyView | Command::SaveView | Command::SaveViewTransparent => {
-                state.viewer.notice = Some((
-                    "Copying and saving the view are not in the web version yet".into(),
-                    Instant::now(),
-                ));
+            Command::CopyView if state.viewer.scene.is_some() => {
+                let Gpu { device, queue, .. } = &state.gpu;
+                let capture = state.viewer.start_capture(device, queue, false);
+                copy_view(capture, self.proxy.clone());
             }
+            Command::SaveView | Command::SaveViewTransparent if state.viewer.scene.is_some() => {
+                let transparent = command == Command::SaveViewTransparent;
+                let Gpu { device, queue, .. } = &state.gpu;
+                let capture = state.viewer.start_capture(device, queue, transparent);
+                let stem = self
+                    .model
+                    .as_deref()
+                    .and_then(|n| Path::new(n).file_stem())
+                    .map_or_else(|| "view".into(), |s| s.to_string_lossy().into_owned());
+                save_view(capture, format!("{stem}.png"), self.proxy.clone());
+            }
+            Command::CopyView | Command::SaveView | Command::SaveViewTransparent => {}
             _ => state.viewer.run_command(command),
         }
         state.window.request_redraw();
@@ -395,7 +425,10 @@ impl WebApp {
             return;
         }
         let url = remote::rewrite(link.trim());
-        self.load(link, async move { fetch(&url).await });
+        self.load(link, async move {
+            let (url, bytes) = fetch(&url).await?;
+            Ok((bytes, Beside::Link(url)))
+        });
     }
 
     /// Shows "Loading" for `source` (a file name or link), then waits for
@@ -403,7 +436,7 @@ impl WebApp {
     fn load(
         &mut self,
         source: String,
-        bytes: impl Future<Output = Result<Vec<u8>, String>> + 'static,
+        bytes: impl Future<Output = Result<(Vec<u8>, Beside), String>> + 'static,
     ) {
         let Some(state) = &mut self.state else { return };
         state.viewer.loading = Some(model_name(Path::new(&source)));
@@ -413,12 +446,7 @@ impl WebApp {
         let proxy = self.proxy.clone();
         spawn_local(async move {
             let result = match bytes.await {
-                Ok(bytes) => {
-                    next_frame().await;
-                    crate::prepare::prepare_bytes(&source, &bytes)
-                        .map(Box::new)
-                        .map_err(|e| e.to_string())
-                }
+                Ok((bytes, beside)) => prepare(&source, &bytes, &beside).await.map(Box::new),
                 Err(e) => Err(e),
             };
             let _ = proxy.send_event(WebEvent::Loaded(source, result));
@@ -498,6 +526,216 @@ impl State {
     }
 }
 
+/// Where the files a model refers to come from.
+pub enum Beside {
+    /// The files dropped or picked with it, by path relative to its folder.
+    Files(Vec<(String, web_sys::File)>),
+    /// Beside its link (after redirects).
+    Link(String),
+}
+
+impl Beside {
+    /// The file at `rel`, relative to the model, if there is one.
+    async fn get(&self, rel: &str) -> Option<Vec<u8>> {
+        match self {
+            Beside::Files(files) => {
+                let clean = |p: &str| p.replace('\\', "/").trim_start_matches("./").to_lowercase();
+                let name = |p: &str| clean(p).rsplit('/').next().unwrap_or("").to_string();
+                let file = files
+                    .iter()
+                    .find(|(p, _)| clean(p) == clean(rel))
+                    .or_else(|| files.iter().find(|(p, _)| name(p) == name(rel)))?;
+                read_file(&file.1).await.ok()
+            }
+            Beside::Link(base) => {
+                let url = remote::beside(base, rel)?;
+                fetch(&url).await.ok().map(|(_, bytes)| bytes)
+            }
+        }
+    }
+}
+
+/// Loads a model from its bytes and the files beside it that it refers to:
+/// a glTF file lists them, FBX and USD report those missing after a first
+/// load. Runs between frames.
+async fn prepare(source: &str, bytes: &[u8], beside: &Beside) -> Result<Prepared, String> {
+    let mut files = Vec::new();
+    let mut tried = Vec::new();
+    for rel in mv_core::referenced_files(bytes)
+        .into_iter()
+        .take(remote::MAX_EXTRA_FILES)
+    {
+        if let Some(data) = beside.get(&rel).await {
+            files.push((rel.clone(), data));
+        }
+        tried.push(rel);
+    }
+    next_frame().await;
+    let load = |files: &[(String, Vec<u8>)]| {
+        crate::prepare::prepare_bytes(source, bytes, files).map_err(|e| e.to_string())
+    };
+    let mut prepared = load(&files)?;
+    let missing = std::mem::take(&mut prepared.scene.missing_files);
+    let before = files.len();
+    for rel in missing.into_iter().filter(|r| !tried.contains(r)) {
+        if files.len() >= remote::MAX_EXTRA_FILES {
+            break;
+        }
+        if let Some(data) = beside.get(&rel).await {
+            files.push((rel, data));
+        }
+    }
+    if files.len() > before {
+        next_frame().await;
+        prepared = load(&files)?;
+    }
+    Ok(prepared)
+}
+
+/// Opens a model among dropped or picked files (paths relative to what
+/// was dropped): the one least deep in folders, with the files beside it;
+/// else lights the view with an `.hdr` image.
+fn open_files(files: Vec<(String, web_sys::File)>, proxy: EventLoopProxy<WebEvent>) {
+    let depth = |p: &str| p.matches('/').count();
+    let model = files
+        .iter()
+        .filter(|(p, _)| mv_core::FILE_EXTENSIONS.contains(&extension(p).as_str()))
+        .min_by_key(|(p, _)| depth(p))
+        .cloned();
+    let Some((path, file)) = model else {
+        match files.iter().find(|(p, _)| extension(p) == "hdr") {
+            Some((_, file)) => {
+                let file = file.clone();
+                spawn_local(async move {
+                    let event = match read_file(&file).await {
+                        Ok(bytes) => WebEvent::OpenEnvironment(file.name(), bytes),
+                        Err(e) => WebEvent::Notice(e),
+                    };
+                    let _ = proxy.send_event(event);
+                });
+            }
+            None => {
+                if let Some((p, _)) = files.first() {
+                    let _ = proxy.send_event(WebEvent::Notice(format!("Cannot open {p}")));
+                }
+            }
+        }
+        return;
+    };
+    // The others, relative to the model's folder.
+    let dir = path.rsplit_once('/').map_or("", |(d, _)| d).to_string();
+    let beside = files
+        .into_iter()
+        .filter(|(p, _)| *p != path)
+        .map(|(p, f)| {
+            let rel = match p.strip_prefix(&dir).and_then(|r| r.strip_prefix('/')) {
+                Some(rel) if !dir.is_empty() => rel.to_string(),
+                _ => p,
+            };
+            (rel, f)
+        })
+        .collect();
+    spawn_local(async move {
+        let event = match read_file(&file).await {
+            Ok(bytes) => WebEvent::Open(file.name(), bytes, Beside::Files(beside)),
+            Err(e) => WebEvent::Notice(e),
+        };
+        let _ = proxy.send_event(event);
+    });
+}
+
+/// The captured view as a PNG image, and its size.
+async fn view_png(capture: crate::viewer::Capture) -> Result<(u32, u32, Vec<u8>), String> {
+    use image::ImageEncoder as _;
+    let (w, h, rgba) = capture.read().await?;
+    let mut png = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut png)
+        .write_image(&rgba, w, h, image::ExtendedColorType::Rgba8)
+        .map_err(|e| e.to_string())?;
+    Ok((w, h, png))
+}
+
+fn png_blob(png: &[u8]) -> Result<web_sys::Blob, String> {
+    let options = web_sys::BlobPropertyBag::new();
+    options.set_type("image/png");
+    let parts = js_sys::Array::of1(&js_sys::Uint8Array::from(png));
+    web_sys::Blob::new_with_u8_array_sequence_and_options(&parts, &options)
+        .map_err(|e| js_error(&e))
+}
+
+/// Puts the view on the browser's clipboard as a PNG image. The clipboard
+/// item is handed over at once, with the image to follow: some browsers
+/// allow writing only right after a key press or click.
+fn copy_view(capture: crate::viewer::Capture, proxy: EventLoopProxy<WebEvent>) {
+    let size = Rc::new(Cell::new((0, 0)));
+    let got = size.clone();
+    let blob = wasm_bindgen_futures::future_to_promise(async move {
+        let (w, h, png) = view_png(capture).await.map_err(|e| JsValue::from_str(&e))?;
+        got.set((w, h));
+        png_blob(&png)
+            .map(JsValue::from)
+            .map_err(|e| JsValue::from_str(&e))
+    });
+    let record = js_sys::Object::new();
+    let _ = js_sys::Reflect::set(&record, &"image/png".into(), &blob);
+    let written = web_sys::ClipboardItem::new_with_record_from_str_to_blob_promise(&record)
+        .map_err(|e| js_error(&e))
+        .and_then(|item| {
+            let window = web_sys::window().ok_or("no window")?;
+            Ok(window
+                .navigator()
+                .clipboard()
+                .write(&js_sys::Array::of1(&item)))
+        });
+    spawn_local(async move {
+        let result = match written {
+            Ok(promise) => JsFuture::from(promise)
+                .await
+                .map(|_| {
+                    let (w, h) = size.get();
+                    format!("Copied the view to the clipboard ({w} × {h})")
+                })
+                .map_err(|e| js_error(&e)),
+            Err(e) => Err(e),
+        };
+        let _ = proxy.send_event(WebEvent::Copied(result));
+    });
+}
+
+/// Downloads the view as a PNG image called `name`.
+fn save_view(capture: crate::viewer::Capture, name: String, proxy: EventLoopProxy<WebEvent>) {
+    spawn_local(async move {
+        let result = match view_png(capture).await {
+            Ok((_, _, png)) => download(&name, &png),
+            Err(e) => Err(e),
+        };
+        let text = match result {
+            Ok(()) => format!("Saved the view as {name}"),
+            Err(e) => format!("Cannot save the view: {e}"),
+        };
+        let _ = proxy.send_event(WebEvent::Notice(text));
+    });
+}
+
+/// Hands the browser a PNG image to save as a file called `name`.
+fn download(name: &str, png: &[u8]) -> Result<(), String> {
+    let url =
+        web_sys::Url::create_object_url_with_blob(&png_blob(png)?).map_err(|e| js_error(&e))?;
+    let link = document()
+        .and_then(|d| d.create_element("a").ok())
+        .and_then(|e| e.dyn_into::<web_sys::HtmlAnchorElement>().ok())
+        .ok_or("cannot create a download link")?;
+    link.set_href(&url);
+    link.set_download(name);
+    link.click();
+    // Let the download start before the image is released.
+    spawn_local(async move {
+        next_frame().await;
+        let _ = web_sys::Url::revoke_object_url(&url);
+    });
+    Ok(())
+}
+
 fn document() -> Option<web_sys::Document> {
     web_sys::window()?.document()
 }
@@ -558,9 +796,10 @@ async fn next_frame() {
     let _ = JsFuture::from(promise).await;
 }
 
-/// Downloads `url` with the browser's `fetch`. The site must allow other
-/// pages to read it (CORS), as GitHub's raw files and most model hosts do.
-async fn fetch(url: &str) -> Result<Vec<u8>, String> {
+/// Downloads `url` with the browser's `fetch`, returning where it ended up
+/// (after redirects) and its contents. The site must allow other pages to
+/// read it (CORS), as GitHub's raw files and most model hosts do.
+async fn fetch(url: &str) -> Result<(String, Vec<u8>), String> {
     let window = web_sys::window().ok_or("no window")?;
     let response = JsFuture::from(window.fetch_with_str(url))
         .await
@@ -581,7 +820,9 @@ async fn fetch(url: &str) -> Result<Vec<u8>, String> {
     let buffer = JsFuture::from(response.array_buffer().map_err(|e| js_error(&e))?)
         .await
         .map_err(|e| js_error(&e))?;
-    Ok(js_sys::Uint8Array::new(&buffer).to_vec())
+    let end = Some(response.url()).filter(|u| !u.is_empty());
+    let end = end.unwrap_or_else(|| url.to_string());
+    Ok((end, js_sys::Uint8Array::new(&buffer).to_vec()))
 }
 
 /// Reads a dropped or picked file.
@@ -598,9 +839,9 @@ fn js_error(e: &JsValue) -> String {
         .unwrap_or_else(|| format!("{e:?}"))
 }
 
-/// Asks for a file (`accept`: extensions such as ".glb,.gltf") and calls
-/// `done` with its name and contents.
-fn pick_file(accept: &str, done: impl FnOnce(String, Vec<u8>) + 'static) {
+/// Asks for files (`accept`: extensions such as ".glb,.gltf", or "" for
+/// any; `multiple`: several at once) and calls `done` with them.
+fn pick_files(accept: &str, multiple: bool, done: impl FnOnce(Vec<web_sys::File>) + 'static) {
     let Some(input) = document()
         .and_then(|d| d.create_element("input").ok())
         .and_then(|e| e.dyn_into::<web_sys::HtmlInputElement>().ok())
@@ -609,9 +850,24 @@ fn pick_file(accept: &str, done: impl FnOnce(String, Vec<u8>) + 'static) {
     };
     input.set_type("file");
     input.set_accept(accept);
+    input.set_multiple(multiple);
     let picked = input.clone();
     let on_change = Closure::once(move || {
-        let Some(file) = picked.files().and_then(|f| f.get(0)) else {
+        let files = picked
+            .files()
+            .map(|f| (0..f.length()).filter_map(|i| f.get(i)).collect())
+            .unwrap_or_default();
+        done(files);
+    });
+    input.set_onchange(Some(on_change.as_ref().unchecked_ref()));
+    on_change.forget();
+    input.click();
+}
+
+/// Asks for one file and calls `done` with its name and contents.
+fn pick_file(accept: &str, done: impl FnOnce(String, Vec<u8>) + 'static) {
+    pick_files(accept, false, move |files| {
+        let Some(file) = files.into_iter().next() else {
             return;
         };
         spawn_local(async move {
@@ -621,9 +877,6 @@ fn pick_file(accept: &str, done: impl FnOnce(String, Vec<u8>) + 'static) {
             }
         });
     });
-    input.set_onchange(Some(on_change.as_ref().unchecked_ref()));
-    on_change.forget();
-    input.click();
 }
 
 fn extension(name: &str) -> String {
@@ -686,8 +939,8 @@ fn browser_key(e: &web_sys::KeyboardEvent) -> bool {
     }
 }
 
-/// Files and links dropped anywhere on the page: a model opens, an `.hdr`
-/// image lights it.
+/// Files, folders and links dropped anywhere on the page: a model opens
+/// (with the files dropped beside it), an `.hdr` image lights it.
 fn listen_for_drops(proxy: EventLoopProxy<WebEvent>) {
     let Some(window) = web_sys::window() else {
         return;
@@ -702,29 +955,29 @@ fn listen_for_drops(proxy: EventLoopProxy<WebEvent>) {
         let Some(data) = e.data_transfer() else {
             return;
         };
-        let files: Vec<web_sys::File> = data
-            .files()
-            .map(|f| (0..f.length()).filter_map(|i| f.get(i)).collect())
-            .unwrap_or_default();
-        // The model among the files (what it refers to cannot be read yet),
-        // else an environment image.
-        let model = files
-            .iter()
-            .find(|f| mv_core::FILE_EXTENSIONS.contains(&extension(&f.name()).as_str()));
-        let file = model.or_else(|| files.iter().find(|f| extension(&f.name()) == "hdr"));
-        if let Some(file) = file.cloned() {
+        // What was dropped, as file system entries (which also open
+        // folders); taken now, as they can only be had during the event.
+        let items = data.items();
+        let entries: Vec<web_sys::FileSystemEntry> = (0..items.length())
+            .filter_map(|i| items.get(i)?.webkit_get_as_entry().ok().flatten())
+            .collect();
+        let files = data.files().filter(|f| f.length() > 0);
+        if !entries.is_empty() {
             let proxy = proxy.clone();
-            let is_model = model.is_some();
             spawn_local(async move {
-                let event = match read_file(&file).await {
-                    Ok(bytes) if is_model => WebEvent::Open(file.name(), bytes),
-                    Ok(bytes) => WebEvent::OpenEnvironment(file.name(), bytes),
-                    Err(e) => WebEvent::Notice(e),
-                };
-                let _ = proxy.send_event(event);
+                let files = walk(entries).await;
+                if files.is_empty() {
+                    let _ = proxy.send_event(WebEvent::Notice("Nothing to open there".into()));
+                } else {
+                    open_files(files, proxy);
+                }
             });
-        } else if let Some(name) = files.first().map(|f| f.name()) {
-            let _ = proxy.send_event(WebEvent::Notice(format!("Cannot open {name}")));
+        } else if let Some(files) = files {
+            let files = (0..files.length())
+                .filter_map(|i| files.get(i))
+                .map(|f| (f.name(), f))
+                .collect();
+            open_files(files, proxy.clone());
         } else if let Ok(links) = data.get_data("text/uri-list") {
             // A link dragged from another tab.
             if let Some(link) = links.lines().find(|l| remote::is_url(l)) {
@@ -734,4 +987,65 @@ fn listen_for_drops(proxy: EventLoopProxy<WebEvent>) {
     });
     let _ = window.add_event_listener_with_callback("drop", drop.as_ref().unchecked_ref());
     drop.forget();
+}
+
+/// At most this many files are listed from dropped folders.
+const MAX_DROPPED: usize = 10_000;
+
+/// The files among dropped entries and inside dropped folders, by path
+/// ('/' separators, starting with the dropped item's name).
+async fn walk(entries: Vec<web_sys::FileSystemEntry>) -> Vec<(String, web_sys::File)> {
+    let mut files = Vec::new();
+    let mut stack = entries;
+    while let Some(entry) = stack.pop() {
+        if files.len() >= MAX_DROPPED {
+            break;
+        }
+        if entry.is_directory() {
+            let reader = entry
+                .unchecked_into::<web_sys::FileSystemDirectoryEntry>()
+                .create_reader();
+            // A folder lists its entries in batches, until an empty one.
+            loop {
+                let batch = callback_promise(|done, failed| {
+                    let _ = reader.read_entries_with_callback_and_error_callback(done, failed);
+                })
+                .await;
+                let Ok(batch) = batch.map(|b| js_sys::Array::from(&b)) else {
+                    break;
+                };
+                if batch.length() == 0 {
+                    break;
+                }
+                stack.extend(batch.iter().map(|e| e.unchecked_into()));
+            }
+        } else if entry.is_file() {
+            let path = entry.full_path().trim_start_matches('/').to_string();
+            let file_entry = entry.unchecked_into::<web_sys::FileSystemFileEntry>();
+            let file = callback_promise(|done, failed| {
+                file_entry.file_with_callback_and_error_callback(done, failed);
+            })
+            .await;
+            if let Ok(file) = file {
+                files.push((path, file.unchecked_into()));
+            }
+        }
+    }
+    files
+}
+
+/// Awaits a browser function that reports through callbacks: `call` is
+/// given the success and the error callback.
+async fn callback_promise(
+    call: impl FnOnce(&js_sys::Function, &web_sys::ErrorCallback),
+) -> Result<JsValue, JsValue> {
+    let mut call = Some(call);
+    let promise = js_sys::Promise::new(&mut |resolve, reject| {
+        let failed = web_sys::ErrorCallback::new();
+        failed.set_handle_event(&reject);
+        if let Some(call) = call.take() {
+            call(&resolve, &failed);
+        }
+    });
+    JsFuture::from(promise).await
 }

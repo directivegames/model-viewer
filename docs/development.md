@@ -146,6 +146,21 @@ cargo install wasm-bindgen-cli --version <wasm-bindgen's version in Cargo.lock> 
 cargo xtask web
 ```
 
+It also needs clang and `llvm-ar` (LLVM; on Windows the LLVM installer,
+on Linux the `clang` and `llvm` packages): the C/C++ libraries are compiled
+for wasm32 without a C library.
+
+- **ufbx** (FBX) is compiled with `UFBX_NO_LIBC` and `UFBX_NO_STDIO`
+  (`.cargo/config.toml`). The memory, string and math functions it then
+  calls are in `crates/mv-core/src/ufbx_libc.rs`.
+- **meshoptimizer** (the `meshopt` crate) brings its own stand-in headers.
+  The math functions they lack are mapped to clang builtins in
+  `.cargo/config.toml`.
+- **KTX2** decodes with the pure-Rust port of the Basis Universal
+  transcoder (the `basisu` crate) instead of the vendored C++, which needs
+  a C++ library. A test compares the two on every `.ktx2` file under
+  `MV_KTX2_DIR`; no KTX2 files are checked in.
+
 This writes `target/web/`: `index.html` (from `platform/web/`),
 `ModelViewer.js` and `ModelViewer_bg.wasm`. Serve the folder over HTTP (a
 `file://` page cannot load the WebAssembly), for example with
@@ -153,23 +168,27 @@ This writes `target/web/`: `index.html` (from `platform/web/`),
 page's address opens a model at start, and the page puts the open link
 there, so the address can be shared.
 
-What the web version does not do yet:
+Files arrive as bytes, and `mv-core` takes the files a model refers to from
+memory (`load_slice_with_files`):
 
-- **FBX, meshopt compression and KTX2 textures.** ufbx, meshoptimizer and
-  the Basis Universal transcoder are C/C++ and are not built for wasm32
-  (no C library there); `mv-core` refuses them with a message
-  (`fbx_web.rs`, and `cfg(target_arch = "wasm32")` in `data.rs` and
-  `load.rs`). Building them would need wasi-sdk's C library or Emscripten.
-- **Files beside the model.** A dropped or picked file arrives as bytes
-  without its folder, so only single-file models load completely (`.glb`, a
-  `.gltf` with embedded data, `.usdz`); a link's `.gltf` does not fetch its
-  buffers and images yet.
-- **Copy View, Save View, updates, reload on change**, and file
-  thumbnails. Links download with the browser's `fetch`, so the site must
-  allow other pages to read its files (CORS).
+- A dropped folder is walked (`webkitGetAsEntry`), and the model least
+  deep in it opens with the files beside it.
+- Several picked or dropped files work the same way, matched by name.
+- A link's files are fetched from beside it: a `.gltf`'s buffers and
+  images up front (`referenced_files`), and FBX and USD textures once a
+  first load reports them missing. The site must allow other pages to read
+  its files (CORS).
+
+Copy View writes a PNG to the browser's clipboard. Save View downloads one.
+Both read the view back from the GPU asynchronously (`readback.rs`).
+
+What the web version does not do:
+
+- **Updates, reload on change, file thumbnails.**
 - **Threads.** Loading and preparing the environment run on the page's
   one thread between frames (the environment's GGX blur takes a moment at
-  start).
+  start). Threads would need cross-origin isolation headers, which GitHub
+  Pages cannot send.
 
 Settings and recent links are kept in the browser's local storage. CI runs
 clippy on the wasm32 build, and `.github/workflows/web.yml` builds it and
@@ -185,7 +204,7 @@ that touches the viewer (or by hand from the Actions tab).
 | `mv-thumb` | CPU rasteriser that renders a scene to an RGBA image with an automatic framing camera. |
 | `mv-cli` | `mv-thumb` command: model file → PNG. |
 | `mv-viewer` | `ModelViewer` app: winit window, wgpu renderer, egui overlay, orbit camera, updater, screenshot mode, `--register`. |
-| `mv-basisu` | KTX2 / Basis Universal decoding: the official transcoder (vendored C++, see `crates/mv-basisu/vendor/NOTICE.md`) behind a small C shim. |
+| `mv-basisu` | KTX2 / Basis Universal decoding: the official transcoder (vendored C++, see `crates/mv-basisu/vendor/NOTICE.md`) behind a small C shim; in the web version, its pure-Rust port (the `basisu` crate). |
 | `mv-shell-win` | `ModelViewerShell.dll`: Explorer thumbnail handler (COM `IThumbnailProvider`), plus the registry code the viewer uses for `--register`. |
 | `mv-quicklook` | `libmv_quicklook.a`: C interface to the thumbnail renderer for the macOS Quick Look extension (`platform/macos/quicklook/`). |
 | `xtask` | Packaging commands (`cargo xtask dist`, `cargo xtask notices`, `cargo xtask web`); not shipped. |

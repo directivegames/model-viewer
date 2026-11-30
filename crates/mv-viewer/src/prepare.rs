@@ -71,12 +71,17 @@ pub fn prepare(path: &Path) -> mv_core::Result<Prepared> {
 }
 
 /// Loads a model from memory (the web version: a dropped or picked file,
-/// or a download) and prepares its textures. `name` is shown as its file
-/// name; files it refers to are missing.
+/// or a download) with the files it refers to (paths relative to it, see
+/// [`mv_core::load_slice_with_files`]), and prepares its textures. `name`
+/// is shown as its file name.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-pub fn prepare_bytes(name: &str, bytes: &[u8]) -> mv_core::Result<Prepared> {
+pub fn prepare_bytes(
+    name: &str,
+    bytes: &[u8],
+    files: &[(String, Vec<u8>)],
+) -> mv_core::Result<Prepared> {
     let start = web_time::Instant::now();
-    let scene = mv_core::load_slice(bytes, None, &options())?;
+    let scene = mv_core::load_slice_with_files(bytes, files, &options())?;
     Ok(finish(Path::new(name), scene, start))
 }
 

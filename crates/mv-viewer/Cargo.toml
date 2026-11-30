@@ -48,7 +48,7 @@ wgpu = { version = "30", default-features = false, features = ["webgpu"] }
 wasm-bindgen = "0.2.100"
 wasm-bindgen-futures = "0.4.50"
 js-sys = "0.3.77"
-web-sys = { version = "0.3.77", features = ["Window", "Document", "Element", "HtmlElement", "HtmlCanvasElement", "HtmlInputElement", "History", "KeyboardEvent", "ClipboardEvent", "Storage", "Location", "Url", "Request", "RequestInit", "RequestMode", "Response", "Headers", "DragEvent", "DataTransfer", "FileList", "File", "Blob", "Event", "EventTarget", "console"] }
+web-sys = { version = "0.3.77", features = ["Window", "Document", "Element", "HtmlElement", "HtmlCanvasElement", "HtmlInputElement", "History", "KeyboardEvent", "ClipboardEvent", "Storage", "Location", "Url", "Request", "RequestInit", "RequestMode", "Response", "Headers", "DragEvent", "DataTransfer", "DataTransferItemList", "DataTransferItem", "FileSystemEntry", "FileSystemFileEntry", "FileSystemDirectoryEntry", "FileSystemDirectoryReader", "ErrorCallback", "FileList", "File", "Blob", "BlobPropertyBag", "HtmlAnchorElement", "Navigator", "Clipboard", "ClipboardItem", "Event", "EventTarget", "console"] }
 
 # The native menu bar (Win32 and AppKit backends; no GTK: Linux gets a menu
 # bar drawn with egui).

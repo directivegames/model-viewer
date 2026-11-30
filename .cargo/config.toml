@@ -1,3 +1,17 @@
 [alias]
 # Packaging commands; see xtask/src/main.rs.
 xtask = "run --quiet --package xtask --"
+
+[env]
+# The web version (wasm32) has no C library. ufbx calls the functions in
+# crates/mv-core/src/ufbx_libc.rs instead and reads files only from memory.
+# meshopt brings a stand-in <math.h> with only sqrtf and fabsf; the other
+# math functions its sources use (compiled, mostly never called here) map
+# to clang builtins. Its build script passes C flags to its C++ files on
+# wasm32.
+CFLAGS_wasm32_unknown_unknown = """\
+-DUFBX_NO_LIBC -DUFBX_NO_STDIO \
+-Dfloorf=__builtin_floorf -Dceilf=__builtin_ceilf -Dcosf=__builtin_cosf \
+-Dfrexpf=__builtin_frexpf -Dldexpf=__builtin_ldexpf -Dlog2f=__builtin_log2f \
+-Dsqrt=__builtin_sqrt -Dfloor=__builtin_floor -Dceil=__builtin_ceil \
+-Dsin=__builtin_sin -Dcos=__builtin_cos -Dacos=__builtin_acos -Dldexp=__builtin_ldexp"""

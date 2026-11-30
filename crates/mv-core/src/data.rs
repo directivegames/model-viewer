@@ -223,14 +223,7 @@ fn component(data: &[u8], at: usize, ty: DataType, normalized: bool) -> Option<f
     })
 }
 
-/// meshoptimizer is a C++ library, not built for the web.
-#[cfg(target_arch = "wasm32")]
-fn decode_meshopt(_: &Value, _: &[Option<Vec<u8>>]) -> Result<Vec<u8>, String> {
-    Err("not supported in the web version".into())
-}
-
 /// Decodes one meshopt-compressed buffer view.
-#[cfg(not(target_arch = "wasm32"))]
 fn decode_meshopt(ext: &Value, buffers: &[Option<Vec<u8>>]) -> Result<Vec<u8>, String> {
     let num = |k: &str| ext.get(k).and_then(Value::as_u64).map(|v| v as usize);
     let text = |k: &str| ext.get(k).and_then(Value::as_str);
