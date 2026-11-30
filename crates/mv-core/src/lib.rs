@@ -19,6 +19,7 @@
 //! the CPU (for thumbnails and bounds).
 
 pub mod anim;
+pub mod check;
 mod data;
 mod draco;
 mod error;

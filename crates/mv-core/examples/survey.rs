@@ -1,6 +1,7 @@
 //! Loads every model file under the given folders (every extension in
 //! `mv_core::FILE_EXTENSIONS`: glTF, FBX, USD) and reports which fail and
-//! which load with warnings. For checking loader coverage:
+//! which load with warnings, and what `mv_core::check` finds. For checking
+//! loader coverage:
 //!
 //! ```text
 //! cargo run --release -p mv-core --example survey -- <folder>...
@@ -52,6 +53,7 @@ fn main() {
     let (mut ok, mut failed) = (0, 0);
     let mut errors: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
     let mut warnings: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
+    let mut checks: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
     let start = std::time::Instant::now();
     for f in &files {
         match mv_core::load_path(f, &options) {
@@ -59,6 +61,14 @@ fn main() {
                 ok += 1;
                 for w in &scene.warnings {
                     warnings.entry(kind(&w.0)).or_default().push(f.clone());
+                }
+                for issue in mv_core::check::check(&scene) {
+                    // Without the names after "in", so findings group.
+                    let what = issue.message.split(" in ").next().unwrap_or_default();
+                    checks
+                        .entry(format!("{:?}: {}", issue.severity, kind(what)))
+                        .or_default()
+                        .push(f.clone());
                 }
             }
             Err(e) => {
@@ -75,7 +85,11 @@ fn main() {
         files.len(),
         start.elapsed().as_secs_f64()
     );
-    for (title, map) in [("ERRORS", &errors), ("WARNINGS", &warnings)] {
+    for (title, map) in [
+        ("ERRORS", &errors),
+        ("WARNINGS", &warnings),
+        ("CHECKS", &checks),
+    ] {
         println!("\n{title}");
         for (k, v) in map {
             let mut unique = v.clone();

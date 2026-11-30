@@ -257,12 +257,7 @@ impl Viewer {
             file_name: crate::remote::model_name(&prepared.path),
             info: prepared.scene.info.clone(),
             size: prepared.scene.bounds.size(),
-            warnings: prepared
-                .scene
-                .warnings
-                .iter()
-                .map(|w| w.0.clone())
-                .collect(),
+            issues: issues(&prepared),
             load_ms: prepared.load_ms,
             animations: prepared
                 .scene
@@ -1118,6 +1113,24 @@ fn unblend(black: &[u8], white: &[u8]) -> Vec<u8> {
         out.push((alpha * 255.0).round() as u8);
     }
     out
+}
+
+/// The loader's warnings and the checks' findings, errors first.
+fn issues(prepared: &Prepared) -> Vec<mv_core::check::Issue> {
+    use mv_core::check::{Issue, Severity};
+    let mut all: Vec<Issue> = prepared
+        .scene
+        .warnings
+        .iter()
+        .map(|w| Issue {
+            severity: Severity::Warning,
+            message: w.0.clone(),
+            hint: Some("Found while loading."),
+        })
+        .chain(prepared.issues.iter().cloned())
+        .collect();
+    all.sort_by_key(|i| i.severity);
+    all
 }
 
 /// The model's draws in the renderer's order: every instance's mesh

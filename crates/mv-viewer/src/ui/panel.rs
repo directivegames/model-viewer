@@ -29,6 +29,7 @@ pub fn show(
     view_card(ui, settings, model, &extras, actions);
     if let Some(model) = model {
         model_card(ui, model, &mut settings.auto_reload);
+        checks_card(ui, model);
         super::nodes::show(
             ui,
             &model.nodes,
@@ -202,22 +203,79 @@ fn model_card(ui: &mut Ui, model: &ModelSummary, auto_reload: &mut bool) {
                 }
             });
         }
+    });
+}
 
-        if !model.warnings.is_empty() {
-            ui.add_space(6.0);
-            let id = ui.make_persistent_id("warnings");
-            egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false)
-                .show_header(ui, |ui| {
-                    ui.label(
-                        RichText::new(plural(model.warnings.len(), "warning")).color(style::WARN),
+/// What loading warned about and the checks found: a line per finding,
+/// with a coloured dot for its severity and why it matters below.
+fn checks_card(ui: &mut Ui, model: &ModelSummary) {
+    use mv_core::check::Severity;
+    let count = |s: Severity| model.issues.iter().filter(|i| i.severity == s).count();
+    let (errors, warnings, notes) = (
+        count(Severity::Error),
+        count(Severity::Warning),
+        count(Severity::Note),
+    );
+    let mut parts = Vec::new();
+    if errors > 0 {
+        parts.push(plural(errors, "error"));
+    }
+    if warnings > 0 {
+        parts.push(plural(warnings, "warning"));
+    }
+    if notes > 0 {
+        parts.push(plural(notes, "note"));
+    }
+    let title = if parts.is_empty() {
+        "Checks · all clear".to_string()
+    } else {
+        format!("Checks · {}", parts.join(", "))
+    };
+    // Open by itself when something is wrong; the key changes with the
+    // model's findings so it opens again for the next one.
+    let open = errors + warnings > 0;
+    let key = ("checks", model.file_name.as_str(), errors, warnings);
+    super::widgets::card_with_state(ui, &title, key, open, |ui| {
+        ui.spacing_mut().item_spacing.y = 6.0;
+        if model.issues.is_empty() {
+            ui.label(
+                RichText::new("Nothing found: the geometry, materials and textures look fine.")
+                    .color(style::MUTED),
+            );
+        }
+        for issue in &model.issues {
+            let colour = match issue.severity {
+                Severity::Error => style::ERROR,
+                Severity::Warning => style::WARN,
+                Severity::Note => style::MUTED,
+            };
+            ui.horizontal_top(|ui| {
+                let (dot, _) = ui.allocate_exact_size(egui::vec2(10.0, 16.0), egui::Sense::hover());
+                ui.painter().circle_filled(
+                    egui::pos2(dot.center().x, dot.top() + 8.0),
+                    3.5,
+                    colour,
+                );
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    ui.add(
+                        egui::Label::new(RichText::new(&issue.message).color(style::TEXT)).wrap(),
                     );
-                })
-                .body(|ui| {
-                    for w in &model.warnings {
-                        ui.add(egui::Label::new(RichText::new(w).small()).wrap());
+                    if let Some(hint) = issue.hint {
+                        ui.add(
+                            egui::Label::new(RichText::new(hint).size(11.5).color(style::MUTED))
+                                .wrap(),
+                        );
                     }
                 });
+            });
         }
+        ui.add_space(2.0);
+        ui.label(
+            RichText::new("The viewer's own checks, not the Khronos glTF Validator.")
+                .size(11.5)
+                .color(style::MUTED),
+        );
     });
 }
 

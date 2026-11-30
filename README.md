@@ -87,6 +87,16 @@ View panel to light the model with them instead of the viewer's light. If
 it has cameras, pick one under *Camera* (or press **C**) to see the model
 through it; orbiting afterwards starts from there.
 
+## Checks
+
+The **Checks** card in the side panel lists problems found in the model:
+invalid or broken geometry (NaN positions, indices out of range,
+zero-area triangles, normals that are not unit length, skin weights that
+don't add up to 1), materials that use a UV set the mesh doesn't have,
+very large or non-power-of-two textures, and unused materials and images,
+along with anything that went wrong while loading. These are the
+viewer's own checks, not the Khronos glTF Validator.
+
 ## Debug views
 
 The bar at the top of the view switches things on and off. Each one has a

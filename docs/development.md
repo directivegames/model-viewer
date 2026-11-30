@@ -94,7 +94,8 @@ cargo run --release -p mv-cli -- tests/models/Duck/glTF-Binary/Duck.glb duck.png
 # isolated process), without opening Explorer. Needs --register --all-users.
 cargo run --release -p mv-shell-win --example shell_thumbnail -- model.glb out.png 256
 
-# Load every model under some folders and group the errors and warnings.
+# Load every model under some folders and group the errors, warnings and
+# check findings (mv_core::check).
 cargo run --release -p mv-core --example survey -- <folder>...
 ```
 

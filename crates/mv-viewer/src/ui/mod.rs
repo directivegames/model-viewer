@@ -37,7 +37,8 @@ pub struct ModelSummary {
     pub file_name: String,
     pub info: mv_core::ModelInfo,
     pub size: glam::Vec3,
-    pub warnings: Vec<String>,
+    /// What loading warned about and the checks found, errors first.
+    pub issues: Vec<mv_core::check::Issue>,
     pub load_ms: f64,
     pub animations: Vec<Clip>,
     /// The materials list (M).

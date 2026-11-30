@@ -12,6 +12,8 @@ pub struct Prepared {
     /// One entry per `scene.images` entry.
     pub mips: Vec<Option<MipChain>>,
     pub load_ms: f64,
+    /// What the checks found (`mv_core::check`).
+    pub issues: Vec<mv_core::check::Issue>,
 }
 
 pub struct MipChain {
@@ -58,10 +60,12 @@ pub fn prepare(path: &Path) -> mv_core::Result<Prepared> {
         .zip(&srgb)
         .map(|(img, &srgb)| img.as_ref().map(|img| build_mips(img, srgb)))
         .collect();
+    let issues = mv_core::check::check(&scene);
     Ok(Prepared {
         path: path.to_path_buf(),
         scene,
         mips,
+        issues,
         load_ms: start.elapsed().as_secs_f64() * 1000.0,
     })
 }

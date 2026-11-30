@@ -37,7 +37,8 @@ screenshots (`docs/images/`, made with `--screenshot`, commands in
   its `NOTICE.md`) and `meshopt` compiles meshoptimizer. No libclang/bindgen.
 - To check loader coverage on a folder of models, run
   `cargo run --release -p mv-core --example survey -- <folder>...`; it groups
-  load errors and warnings. Supported glTF extensions are listed in
+  load errors and warnings, and the findings of `mv_core::check` (the
+  Checks card: format-independent checks on the loaded scene). Supported glTF extensions are listed in
   `crates/mv-core/src/extensions.rs` (keep it and the table in
   `docs/formats.md` in step).
 - File formats: `mv-core` loads glTF (`load.rs`), FBX (`fbx.rs`, through the
