@@ -32,6 +32,11 @@ the first). Help > Check for updates installs new releases of a copy
 installed just for you; for a copy installed for everyone, download the
 new release and run its install.sh with sudo.
 
+Drop a model on the window to open it. On a Wayland desktop the window
+runs through XWayland so that dropping works; to run it on Wayland
+itself (sharper with fractional scaling, but without dropping), start it
+with MODELVIEWER_WAYLAND=1.
+
 Controls
 --------
   Drag                           orbit

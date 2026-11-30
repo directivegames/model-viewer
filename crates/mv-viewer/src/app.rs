@@ -49,9 +49,10 @@ pub enum UserEvent {
 }
 
 pub fn run(initial: Option<PathBuf>) -> Result<(), String> {
-    let event_loop = EventLoop::<UserEvent>::with_user_event()
-        .build()
-        .map_err(|e| e.to_string())?;
+    let mut builder = EventLoop::<UserEvent>::with_user_event();
+    #[cfg(target_os = "linux")]
+    prefer_x11(&mut builder);
+    let event_loop = builder.build().map_err(|e| e.to_string())?;
     event_loop.set_control_flow(ControlFlow::Wait);
     #[cfg(target_os = "macos")]
     crate::macos::install_open_handler(event_loop.create_proxy());
@@ -90,6 +91,50 @@ pub fn run(initial: Option<PathBuf>) -> Result<(), String> {
         Some(e) => Err(e),
         None => Ok(()),
     }
+}
+
+/// winit cannot receive dropped files on Wayland, so on a Wayland desktop
+/// that also runs XWayland (`DISPLAY` set too, as GNOME and KDE do) the
+/// window opens through X11, where dragging a model onto it works, if the
+/// X11 client libraries winit loads are installed (it panics without
+/// libxkbcommon-x11). `MODELVIEWER_WAYLAND=1` keeps it on Wayland (sharper
+/// with fractional scaling, but without drops).
+#[cfg(target_os = "linux")]
+fn prefer_x11(builder: &mut winit::event_loop::EventLoopBuilder<UserEvent>) {
+    use winit::platform::x11::EventLoopBuilderExtX11;
+    let set = |name| std::env::var_os(name).is_some_and(|v| !v.is_empty());
+    if set("WAYLAND_DISPLAY")
+        && set("DISPLAY")
+        && !set("MODELVIEWER_WAYLAND")
+        && x11_libraries_present()
+    {
+        builder.with_x11();
+    }
+}
+
+/// Whether the libraries winit's X11 backend loads at run time can be
+/// loaded.
+#[cfg(target_os = "linux")]
+fn x11_libraries_present() -> bool {
+    use std::ffi::{CStr, c_char, c_int, c_void};
+    unsafe extern "C" {
+        fn dlopen(filename: *const c_char, flag: c_int) -> *mut c_void;
+        fn dlclose(handle: *mut c_void) -> c_int;
+    }
+    const RTLD_LAZY: c_int = 1;
+    // What winit's XConnection and xkbcommon-dl open (x11-dl, by soname).
+    let names: [&CStr; 5] = [
+        c"libX11.so.6",
+        c"libX11-xcb.so.1",
+        c"libXcursor.so.1",
+        c"libXi.so.6",
+        c"libxkbcommon-x11.so.0",
+    ];
+    names.iter().all(|name| {
+        // SAFETY: a valid C string; the handle is closed right away.
+        let handle = unsafe { dlopen(name.as_ptr(), RTLD_LAZY) };
+        !handle.is_null() && unsafe { dlclose(handle) } == 0
+    })
 }
 
 struct App {

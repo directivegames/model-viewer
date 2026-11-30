@@ -74,6 +74,10 @@ The version comes from `[workspace.package]` in `Cargo.toml`. Each step:
   use storage buffers, which OpenGL drivers such as WSL's 4.1 lack). Without
   it the app says to install the driver's Vulkan support. On Linux the menu
   bar is drawn with egui (`ui/menubar.rs`); muda would need GTK.
+- **Dropping files:** winit 0.30 receives dropped files only through X11,
+  so on a Wayland desktop that also runs XWayland the window opens through
+  X11 (`prefer_x11` in `app.rs`), when the X11 client libraries are
+  installed. `MODELVIEWER_WAYLAND=1` keeps it on Wayland, without drops.
 - To check from Windows: build in WSL (keep the target folder in the
   Linux file system, `CARGO_TARGET_DIR=$HOME/...`, as builds on `/mnt` are
   slow), test thumbnails in a bare `ubuntu:22.04` container, renders in one
