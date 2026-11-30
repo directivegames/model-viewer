@@ -27,6 +27,10 @@ pub struct Scene {
     pub info: ModelInfo,
     /// Non-fatal problems found while loading.
     pub warnings: Vec<Warning>,
+    /// Files the model refers to that were not found beside it, as paths
+    /// relative to its folder ('/' separators): what to fetch for a model
+    /// downloaded on its own.
+    pub missing_files: Vec<String>,
 }
 
 impl Scene {

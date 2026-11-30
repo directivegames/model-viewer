@@ -37,8 +37,18 @@ pub fn load(
     let download = crate::remote::fetch(url, &mut |done, total| {
         downloading(Some((done, total)));
     })?;
-    downloading(None);
     let mut prepared = prepare(&download.file).map_err(|e| e.to_string())?;
+    // An FBX or USD file's textures are separate files: fetch the ones it
+    // refers to from beside it and load it again.
+    let missing = std::mem::take(&mut prepared.scene.missing_files);
+    if !missing.is_empty()
+        && crate::remote::fetch_missing(&download, &missing, &mut |done, total| {
+            downloading(Some((done, total)));
+        }) > 0
+    {
+        prepared = prepare(&download.file).map_err(|e| e.to_string())?;
+    }
+    downloading(None);
     prepared.path = path.to_path_buf();
     Ok(prepared)
 }

@@ -96,6 +96,9 @@ pub struct Download {
     dir: PathBuf,
     /// The model file inside `dir`.
     pub file: PathBuf,
+    /// Where the model came from, after redirects (the files it refers to
+    /// are fetched relative to it).
+    url: String,
 }
 
 impl Drop for Download {
@@ -113,6 +116,7 @@ pub fn fetch(url: &str, progress: Progress) -> Result<Download, String> {
     let mut download = Download {
         file: PathBuf::new(),
         dir,
+        url: String::new(),
     };
     let agent = agent();
     let mut meter = Meter::new(progress);
@@ -127,7 +131,61 @@ pub fn fetch(url: &str, progress: Progress) -> Result<Download, String> {
         write(&file, &main.bytes)?;
     }
     download.file = file;
+    download.url = main.url;
     Ok(download)
+}
+
+/// Fetches files a downloaded FBX or USD model refers to (paths relative to
+/// it, as the loader reported them missing) from beside its URL into its
+/// folder. Files the server does not have are skipped. Returns how many
+/// were fetched.
+pub fn fetch_missing(download: &Download, files: &[String], progress: Progress) -> usize {
+    let agent = agent();
+    let mut meter = Meter::new(progress);
+    let mut fetched = 0;
+    for rel in files.iter().take(MAX_EXTRA_FILES) {
+        let Some(rel) = safe_relative(rel) else {
+            continue;
+        };
+        let url = join(&download.url, &rel);
+        let Ok(f) = get(&agent, &url, &mut meter, false) else {
+            continue;
+        };
+        let path = rel
+            .split('/')
+            .fold(download.dir.clone(), |p, part| p.join(safe_file_name(part)));
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if write(&path, &f.bytes).is_ok() {
+            fetched += 1;
+        }
+    }
+    fetched
+}
+
+/// At most this many extra files are fetched for one model.
+const MAX_EXTRA_FILES: usize = 256;
+
+/// A relative path that stays inside the download folder ('/'
+/// separators, no `.` or `..`): the path itself if it does, else its file
+/// name. `None` for an absolute path or an empty one.
+fn safe_relative(path: &str) -> Option<String> {
+    let p = path.replace('\\', "/");
+    if p.starts_with('/') || p.contains(':') {
+        return None;
+    }
+    let parts: Vec<&str> = p
+        .split('/')
+        .filter(|s| !s.is_empty() && *s != ".")
+        .collect();
+    if parts.is_empty() {
+        return None;
+    }
+    if parts.contains(&"..") {
+        return parts.last().map(|s| (*s).to_string());
+    }
+    Some(parts.join("/"))
 }
 
 /// A finished request.
@@ -557,6 +615,19 @@ URL=https://example.com/a.glb
         assert_eq!(safe_file_name("../a b?.glb"), "_a_b_.glb");
         assert_eq!(safe_stem("Duck Toy.GLB"), "Duck_Toy");
         assert_eq!(safe_stem(""), "model");
+    }
+
+    #[test]
+    fn keeps_relative_paths_inside() {
+        assert_eq!(
+            safe_relative("tex/wood.png").as_deref(),
+            Some("tex/wood.png")
+        );
+        assert_eq!(safe_relative("./a\\b.png").as_deref(), Some("a/b.png"));
+        assert_eq!(safe_relative("../shared/c.png").as_deref(), Some("c.png"));
+        assert_eq!(safe_relative("/etc/passwd"), None);
+        assert_eq!(safe_relative("C:/Users/x/d.png"), None);
+        assert_eq!(safe_relative(""), None);
     }
 
     #[test]

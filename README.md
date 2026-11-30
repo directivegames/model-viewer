@@ -26,9 +26,10 @@ Drop a file on the window, use **File → Open** (Ctrl+O, or Cmd+O on a Mac), or
 double-click a model in Explorer or Finder.
 
 To open a model from the web, choose **File → Open URL** (Ctrl+L, or Cmd+L)
-and paste a link to a `.glb`, `.gltf`, `.fbx` or `.usdz` file. A link
+and paste a link to a `.glb`, `.gltf`, `.fbx` or `.usd(z)` file. A link
 already on the clipboard is filled in for you, and links to a file page
-on GitHub work too.
+on GitHub work too. Textures kept in separate files next to the model are
+downloaded with it.
 
 **File → Open Recent** lists the files and links you opened last; with
 nothing open, they're also listed in the middle of the window. On Windows

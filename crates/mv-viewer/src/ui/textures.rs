@@ -408,10 +408,12 @@ fn small_toggle(ui: &mut egui::Ui, label: &str, on: bool) -> egui::Response {
     )
 }
 
-/// "5.3 MB".
+/// "5.3 MB", or "48 KB" under a tenth of a megabyte.
 pub fn megabytes(bytes: u64) -> String {
     let mb = bytes as f64 / (1024.0 * 1024.0);
-    if mb >= 10.0 {
+    if mb < 0.1 {
+        format!("{} KB", (bytes as f64 / 1024.0).ceil() as u64)
+    } else if mb >= 10.0 {
         format!("{mb:.0} MB")
     } else {
         format!("{mb:.1} MB")
@@ -677,5 +679,6 @@ mod tests {
         assert_eq!(summary(&unused), "not loaded · unused");
         assert_eq!(megabytes(5 * 1024 * 1024 + 300_000), "5.3 MB");
         assert_eq!(megabytes(85 * 1024 * 1024), "85 MB");
+        assert_eq!(megabytes(48 * 1024), "48 KB");
     }
 }

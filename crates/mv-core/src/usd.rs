@@ -251,6 +251,8 @@ struct Materials<'a> {
     images: Vec<Option<Image>>,
     by_asset: HashMap<String, usize>,
     warnings: Vec<Warning>,
+    /// Texture files not found beside the model.
+    missing: Vec<String>,
 }
 
 impl Materials<'_> {
@@ -371,6 +373,16 @@ impl Materials<'_> {
                     rgba,
                 }),
                 Err(e) => {
+                    let local = matches!(self.assets, Assets::Files { .. });
+                    let rel = clean(&name);
+                    if local
+                        && e == "file not found"
+                        && !rel.starts_with('/')
+                        && !rel.contains(':')
+                        && !self.missing.contains(&rel)
+                    {
+                        self.missing.push(rel);
+                    }
                     self.warnings.push(Warning(format!("texture {name}: {e}")));
                     None
                 }
@@ -428,6 +440,7 @@ fn convert(stage: &usd::Stage, assets: &Assets, options: &LoadOptions) -> Result
         images: Vec::new(),
         by_asset: HashMap::new(),
         warnings: Vec::new(),
+        missing: Vec::new(),
     };
     let mut xforms = geom::XformCache::new(None);
     let mut meshes = Vec::new();
@@ -471,6 +484,7 @@ fn convert(stage: &usd::Stage, assets: &Assets, options: &LoadOptions) -> Result
         });
     }
     let mut warnings = std::mem::take(&mut materials.warnings);
+    let missing_files = std::mem::take(&mut materials.missing);
     if shapes > 0 {
         warnings.push(Warning(format!(
             "{shapes} built-in shape(s) (cube, sphere, ...) are not shown"
@@ -506,6 +520,7 @@ fn convert(stage: &usd::Stage, assets: &Assets, options: &LoadOptions) -> Result
         bounds: Aabb::EMPTY,
         info,
         warnings,
+        missing_files,
     })
 }
 

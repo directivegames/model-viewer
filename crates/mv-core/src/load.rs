@@ -205,6 +205,7 @@ fn load_gltf(bytes: &[u8], base_dir: Option<&Path>, options: &LoadOptions) -> Re
         bounds: Aabb::EMPTY,
         info,
         warnings,
+        missing_files: Vec::new(),
     })
 }
 

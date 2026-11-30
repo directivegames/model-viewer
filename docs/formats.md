@@ -49,9 +49,11 @@ into a temporary folder, opens it, and deletes the download.
   reported as such. GitHub file pages (`github.com/…/blob/…`) are turned
   into links to the raw file.
 - A `.gltf` also brings the buffers and textures it refers to, from next
-  to it on the same server. FBX and USD files load from the one file:
-  textures in separate files are not downloaded (`.usdz` and FBX with
-  embedded textures are complete).
+  to it on the same server. So do FBX and USD files: the texture files
+  they refer to are fetched from beside them (by their relative path, or
+  by file name when the path leads elsewhere) and the model is loaded
+  again. Textures the server does not have are left out. USD sublayers
+  and references to other `.usd` files are not fetched.
 - Links that need a sign-in are not supported. Files up to 1 GB, 2 GB with
   a `.gltf`'s other files.
 

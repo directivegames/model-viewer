@@ -65,7 +65,9 @@ pub fn load_slice(bytes: &[u8], base_dir: Option<&Path>, options: &LoadOptions) 
         .collect();
 
     let wanted = wanted_textures(&fbx, options.images);
-    let (textures, images) = convert_textures(&fbx, &wanted, base_dir, &mut warnings);
+    let mut missing_files = Vec::new();
+    let (textures, images) =
+        convert_textures(&fbx, &wanted, base_dir, &mut warnings, &mut missing_files);
     let materials: Vec<Material> = fbx.materials.iter().map(|m| convert_material(m)).collect();
 
     let nodes: Vec<Node> = fbx.nodes.iter().map(|n| convert_node(n)).collect();
@@ -161,6 +163,7 @@ pub fn load_slice(bytes: &[u8], base_dir: Option<&Path>, options: &LoadOptions) 
         bounds: Aabb::EMPTY,
         info,
         warnings,
+        missing_files,
     })
 }
 
@@ -243,11 +246,13 @@ fn wanted_textures(fbx: &ufbx::Scene, selection: ImageSelection) -> Vec<bool> {
 
 /// One [`Texture`] per ufbx texture, each with its own image slot; the same
 /// file is decoded once.
+/// `missing` collects the texture files not found beside the model.
 fn convert_textures(
     fbx: &ufbx::Scene,
     wanted: &[bool],
     base_dir: Option<&Path>,
     warnings: &mut Vec<Warning>,
+    missing: &mut Vec<String>,
 ) -> (Vec<Texture>, Vec<Option<Image>>) {
     let mut textures = Vec::new();
     let mut images: Vec<Option<Image>> = Vec::new();
@@ -288,6 +293,12 @@ fn convert_textures(
                     rgba,
                 }),
                 Err(e) => {
+                    if e == NOT_FOUND
+                        && let Some(rel) = wanted_path(file)
+                        && !missing.contains(&rel)
+                    {
+                        missing.push(rel);
+                    }
                     let name = if file.filename.is_empty() {
                         file.element.name.to_string()
                     } else {
@@ -343,7 +354,23 @@ fn texture_bytes(
     candidates
         .iter()
         .find_map(|p| std::fs::read(p).ok())
-        .ok_or_else(|| "file not found".into())
+        .ok_or_else(|| NOT_FOUND.into())
+}
+
+/// What [`texture_bytes`] says when no candidate file exists.
+const NOT_FOUND: &str = "file not found";
+
+/// Where a texture file should be relative to the model: its relative
+/// path, else its file name.
+fn wanted_path(t: &ufbx::Texture) -> Option<String> {
+    let rel = normalise(&t.relative_filename).replace('\\', "/");
+    let rel = rel.trim_start_matches("./").to_string();
+    if !rel.is_empty() && !rel.starts_with('/') && !rel.contains(':') {
+        return Some(rel);
+    }
+    let name = t.filename.replace('\\', "/");
+    let base = name.rsplit('/').next().unwrap_or_default().trim();
+    (!base.is_empty()).then(|| base.to_string())
 }
 
 /// A path from the file with separators for this platform.
