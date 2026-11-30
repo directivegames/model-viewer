@@ -197,8 +197,8 @@ yourself; updates work automatically after that.
 - **glTF 2.0**, including Draco and meshopt compression, KTX2/Basis and WebP
   textures, and most material extensions.
 - **FBX**, binary and ASCII, with skinning and node animation.
-- **USD**, including `.usdz`, with `UsdPreviewSurface` materials (no
-  animation yet).
+- **USD**, including `.usdz`, with `UsdPreviewSurface` materials, skinning
+  and animation.
 
 The full list is in [docs/formats.md](docs/formats.md).
 

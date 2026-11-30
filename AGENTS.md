@@ -42,7 +42,8 @@ screenshots (`docs/images/`, made with `--screenshot`, commands in
   `crates/mv-core/src/extensions.rs` (keep it and the table in
   `docs/formats.md` in step).
 - File formats: `mv-core` loads glTF (`load.rs`), FBX (`fbx.rs`, through the
-  ufbx C library) and USD (`usd.rs`, through the pure-Rust `openusd`) into
+  ufbx C library) and USD (`usd.rs`, through the pure-Rust `openusd`, with UsdSkel skinning and
+  animation from `openusd-schemas`) into
   the same `Scene`. A new file extension goes in `mv_core::FILE_EXTENSIONS`,
   `mv-shell-win`'s `register::FILE_TYPES` (a test keeps them equal), the
   macOS `Info.plist` types and `macos.rs`, the open dialog, the README and

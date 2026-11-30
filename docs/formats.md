@@ -38,7 +38,7 @@ example `Maya 2014 (FBX 7.4 binary)` or `USD (Z up, 0.01 m per unit)`.
 | Geometry | polygons, normals, two UV sets, vertex colours; NURBS and lines not shown | `Mesh`, normals (smoothed for subdivision surfaces without them), UVs, `displayColor`; built-in shapes (Cube, Sphere, …) not shown |
 | Materials | Lambert, Phong and PBR; base colour, normal, occlusion and emissive textures; metalness and roughness as factors | `UsdPreviewSurface`: base colour, emissive, normal and occlusion textures; metallic, roughness, opacity and IOR as factors; per-face materials |
 | Textures | embedded, or next to the file (also in `textures/`); PNG, JPEG, TGA, BMP, WebP | inside the `.usdz`, or resolved as USD does |
-| Animation | node animation; skinning; blend shapes, without their animated weights | not yet: meshes show their authored points |
+| Animation | node animation; skinning; blend shapes, without their animated weights | skinning (`UsdSkel`, four joints per point) with `SkelAnimation`; animated transforms; one clip over the stage's time codes; not yet: blend shapes, animated points |
 
 ## Models on the web
 

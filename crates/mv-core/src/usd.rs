@@ -13,11 +13,16 @@
 //! - materials come from `UsdPreviewSurface` (base, emissive, normal and
 //!   occlusion textures; metallic, roughness, opacity and IOR as factors);
 //! - the stage's up axis and `metersPerUnit` become a transform on one root
-//!   node, so the model is Y up in metres like glTF.
+//!   node, so the model is Y up in metres like glTF;
+//! - `UsdSkel`: each skeleton bound under a `SkelRoot` becomes nodes (its
+//!   joints) and a skin; its meshes keep their joint influences (the four
+//!   strongest per point) in their bind pose (`geomBindTransform`);
+//! - animation: a `SkelAnimation`'s joint transforms and the time samples
+//!   of meshes' transforms (and their ancestors') make one animation over
+//!   the stage's time codes.
 //!
-//! Not converted yet: skinning (`UsdSkel`; meshes show their authored
-//! points), time-sampled animation, and the built-in shapes (Cube, Sphere,
-//! ...), which are counted in a warning.
+//! Not converted yet: blend shapes, animated points, and the built-in
+//! shapes (Cube, Sphere, ...), which are counted in a warning.
 
 use std::collections::HashMap;
 use std::io::{Cursor, Read};
@@ -30,6 +35,7 @@ use openusd_schemas::geom::{
     self, GprimSchema, ImageableExt, MeshSchema, PointBasedExt, PointBasedSchema, SubsetSchema,
 };
 use openusd_schemas::shade;
+use openusd_schemas::skel;
 
 use crate::load::{ImageSelection, LoadOptions, compute_flat_normals, decode_image_named, finish};
 use crate::scene::*;
@@ -429,6 +435,25 @@ fn convert(stage: &usd::Stage, assets: &Assets, options: &LoadOptions) -> Result
         weights: None,
     };
     let root_world = root.local();
+    let tcps = match stage.time_codes_per_second() {
+        t if t > 0.0 => t,
+        _ => 24.0,
+    };
+    let mut nodes = vec![root];
+    let mut skins = Vec::new();
+    let mut channels: Vec<Channel> = Vec::new();
+    let mut rig_warnings = Vec::new();
+    let mut xforms = geom::XformCache::new(None);
+    let rigs = skeletons(
+        stage,
+        &paths,
+        Timing { start, tcps },
+        &mut nodes,
+        &mut skins,
+        &mut channels,
+        &mut xforms,
+        &mut rig_warnings,
+    );
 
     let mut materials = Materials {
         stage,
@@ -442,7 +467,6 @@ fn convert(stage: &usd::Stage, assets: &Assets, options: &LoadOptions) -> Result
         warnings: Vec::new(),
         missing: Vec::new(),
     };
-    let mut xforms = geom::XformCache::new(None);
     let mut meshes = Vec::new();
     let mut instances = Vec::new();
     let mut shapes = 0usize;
@@ -466,24 +490,74 @@ fn convert(stage: &usd::Stage, assets: &Assets, options: &LoadOptions) -> Result
         if !shown(&mesh) {
             continue;
         }
-        let Some(converted) = convert_mesh(&mesh, start, &mut materials) else {
+        let rig = rigs.get(path.as_str());
+        let skinning = rig.and_then(|r| r.influences(&mesh, start));
+        let Some(converted) = convert_mesh(&mesh, start, &mut materials, skinning.as_ref()) else {
             continue;
         };
+        meshes.push(converted);
+        if let (Some(rig), Some(_)) = (rig, &skinning) {
+            // Skinned: placed by its joints.
+            instances.push(Instance {
+                mesh: meshes.len() - 1,
+                node_name: Some(path.to_string()),
+                world: Mat4::IDENTITY,
+                node: rig.node,
+                local: Mat4::IDENTITY,
+                skin: Some(rig.skin),
+            });
+            continue;
+        }
         let world = xforms
             .local_to_world_transform(&prim)
             .map(mat4)
             .unwrap_or(Mat4::IDENTITY);
-        meshes.push(converted);
+        // A moving mesh gets a node of its own, animated with its world
+        // transform; the others hang off the root.
+        let times = xforms.world_time_samples_in(&prim, ..).unwrap_or_default();
+        let node = if times.len() > 1 {
+            let node = nodes.len();
+            nodes.push(node_from(
+                Some(
+                    path.as_str()
+                        .rsplit('/')
+                        .next()
+                        .unwrap_or("mesh")
+                        .to_string(),
+                ),
+                Some(0),
+                world,
+            ));
+            nodes[0].children.push(node);
+            sample_transform(&prim, &times, Timing { start, tcps }, node, &mut channels);
+            node
+        } else {
+            0
+        };
         instances.push(Instance {
             mesh: meshes.len() - 1,
             node_name: Some(path.to_string()),
             world: root_world * world,
-            node: 0,
-            local: world,
+            node,
+            local: if node == 0 { world } else { Mat4::IDENTITY },
             skin: None,
         });
     }
     let mut warnings = std::mem::take(&mut materials.warnings);
+    warnings.extend(rig_warnings);
+    let animations = if channels.is_empty() {
+        Vec::new()
+    } else {
+        let duration = channels
+            .iter()
+            .flat_map(|c| c.times.last().copied())
+            .fold(0.0f32, f32::max);
+        vec![Animation {
+            name: Some("Timeline".into()),
+            channels,
+            duration,
+        }]
+    };
     let missing_files = std::mem::take(&mut materials.missing);
     if shapes > 0 {
         warnings.push(Warning(format!(
@@ -498,6 +572,8 @@ fn convert(stage: &usd::Stage, assets: &Assets, options: &LoadOptions) -> Result
         materials: materials.materials.len(),
         textures: materials.textures.len(),
         images: materials.images.iter().filter(|i| i.is_some()).count(),
+        animations: animations.len(),
+        skins: skins.len(),
         generator: Some(format!(
             "USD ({} up, {} m per unit)",
             if up_z { "Z" } else { "Y" },
@@ -508,10 +584,10 @@ fn convert(stage: &usd::Stage, assets: &Assets, options: &LoadOptions) -> Result
     finish(Scene {
         meshes,
         instances,
-        nodes: vec![root],
+        nodes,
         roots: vec![0],
-        skins: Vec::new(),
-        animations: Vec::new(),
+        skins,
+        animations,
         materials: materials.materials,
         textures: materials.textures,
         images: materials.images,
@@ -537,8 +613,25 @@ fn shown(mesh: &geom::Mesh) -> bool {
     visible && purpose
 }
 
-fn convert_mesh(mesh: &geom::Mesh, start: f64, materials: &mut Materials) -> Option<Mesh> {
-    let points: Vec<gf::Vec3f> = value(&mesh.points_attr(), start)?;
+fn convert_mesh(
+    mesh: &geom::Mesh,
+    start: f64,
+    materials: &mut Materials,
+    skinning: Option<&Skinning>,
+) -> Option<Mesh> {
+    let mut points: Vec<gf::Vec3f> = value(&mesh.points_attr(), start)?;
+    // Skinned points are in their bind pose.
+    let normal_matrix = skinning.map(|s| {
+        for p in &mut points {
+            let q = s.geom_bind.transform_point3(vec3(*p));
+            *p = gf::Vec3f {
+                x: q.x,
+                y: q.y,
+                z: q.z,
+            };
+        }
+        glam::Mat3::from_mat4(s.geom_bind).inverse().transpose()
+    });
     let counts: Vec<i32> = value(&mesh.face_vertex_counts_attr(), start)?;
     let indices: Vec<i32> = value(&mesh.face_vertex_indices_attr(), start)?;
     if points.is_empty() || counts.is_empty() {
@@ -637,7 +730,11 @@ fn convert_mesh(mesh: &geom::Mesh, start: f64, materials: &mut Materials) -> Opt
                     b.push(
                         [point, f, corner],
                         vec3(p),
-                        normals.as_ref().and_then(|n| n.at(f, point, corner)),
+                        normals
+                            .as_ref()
+                            .and_then(|n| n.at(f, point, corner))
+                            .map(|n| normal_matrix.map_or(n, |m| m * n)),
+                        skinning.and_then(|s| s.points.get(point).copied()),
                         uvs.as_ref().and_then(|u| u.at(f, point, corner)),
                         colour(&display_color, &display_opacity, f, point, corner),
                         (&normals, &uvs, &display_color, &display_opacity),
@@ -769,17 +866,22 @@ struct Builder {
     normals: Vec<Vec3>,
     uvs: Vec<Vec2>,
     colors: Vec<Vec4>,
+    /// Joint indices and weights, when skinned.
+    joints: Vec<[u16; 4]>,
+    weights: Vec<Vec4>,
     indices: Vec<u32>,
     all_normals: bool,
     started: bool,
 }
 
 impl Builder {
+    #[allow(clippy::too_many_arguments)]
     fn push(
         &mut self,
         [point, face, corner]: [usize; 3],
         position: Vec3,
         normal: Option<Vec3>,
+        influence: Option<([u16; 4], Vec4)>,
         uv: Option<Vec2>,
         colour: Option<Vec4>,
         sources: Sources,
@@ -813,6 +915,10 @@ impl Builder {
             }
             self.uvs.push(uv.unwrap_or(Vec2::ZERO));
             self.colors.push(colour.unwrap_or(Vec4::ONE));
+            if let Some((j, w)) = influence {
+                self.joints.push(j);
+                self.weights.push(w);
+            }
             next
         });
         self.indices.push(index);
@@ -824,10 +930,13 @@ impl Builder {
         }
         let has_uv = self.uvs.iter().any(|u| *u != Vec2::ZERO);
         let has_colour = self.colors.iter().any(|c| *c != Vec4::ONE);
+        let skinned = !self.joints.is_empty() && self.joints.len() == self.positions.len();
         let mut p = Primitive {
             positions: self.positions,
             uv0: has_uv.then_some(self.uvs),
             colors: has_colour.then_some(self.colors),
+            joints: skinned.then_some(self.joints),
+            weights: skinned.then_some(self.weights),
             indices: self.indices,
             material,
             ..Default::default()
@@ -845,6 +954,14 @@ impl Builder {
                 .colors
                 .as_deref()
                 .map(|v| idx.iter().map(|&i| v[i as usize]).collect());
+            p.joints = p
+                .joints
+                .as_deref()
+                .map(|v| idx.iter().map(|&i| v[i as usize]).collect());
+            p.weights = p
+                .weights
+                .as_deref()
+                .map(|v| idx.iter().map(|&i| v[i as usize]).collect());
             p.indices = (0..p.positions.len() as u32).collect();
             compute_flat_normals(&mut p);
         }
@@ -853,4 +970,303 @@ impl Builder {
         }
         Some(p)
     }
+}
+
+/// The stage's time: its start and time codes per second.
+#[derive(Clone, Copy)]
+struct Timing {
+    start: f64,
+    tcps: f64,
+}
+
+impl Timing {
+    /// Seconds from the start for a time code.
+    fn seconds(self, t: f64) -> f32 {
+        ((t - self.start) / self.tcps).max(0.0) as f32
+    }
+}
+
+/// Animated transforms are sampled at most this many times.
+const MAX_SAMPLES: usize = 4096;
+
+/// A node placed by `m` (decomposed: shear is lost).
+fn node_from(name: Option<String>, parent: Option<usize>, m: Mat4) -> Node {
+    let (scale, rotation, translation) = m.to_scale_rotation_translation();
+    Node {
+        name,
+        parent,
+        children: Vec::new(),
+        translation,
+        rotation,
+        scale,
+        weights: None,
+    }
+}
+
+/// Channels for `node` following `matrix(t)` at each time code of `times`.
+fn channels_for(
+    node: usize,
+    times: &[f64],
+    timing: Timing,
+    mut matrix: impl FnMut(f64) -> Option<Mat4>,
+    out: &mut Vec<Channel>,
+) {
+    let mut keys = Vec::new();
+    let (mut t, mut r, mut s) = (Vec::new(), Vec::new(), Vec::new());
+    let mut last_rotation = Quat::IDENTITY;
+    for &time in times.iter().take(MAX_SAMPLES) {
+        let Some(m) = matrix(time) else { continue };
+        let (scale, mut rotation, translation) = m.to_scale_rotation_translation();
+        // The shorter way round from the previous key.
+        if rotation.dot(last_rotation) < 0.0 {
+            rotation = -rotation;
+        }
+        last_rotation = rotation;
+        keys.push(timing.seconds(time));
+        t.extend(translation.to_array());
+        r.extend(rotation.to_array());
+        s.extend(scale.to_array());
+    }
+    if keys.len() < 2 {
+        return;
+    }
+    for (property, values, width) in [
+        (Property::Translation, t, 3),
+        (Property::Rotation, r, 4),
+        (Property::Scale, s, 3),
+    ] {
+        out.push(Channel {
+            node,
+            property,
+            interpolation: Interpolation::Linear,
+            times: keys.clone(),
+            values,
+            width,
+        });
+    }
+}
+
+/// A mesh's animated world transform as channels on `node` (a child of the
+/// root, so its local transform is the prim's world transform).
+fn sample_transform(
+    prim: &usd::Prim,
+    times: &[f64],
+    timing: Timing,
+    node: usize,
+    out: &mut Vec<Channel>,
+) {
+    channels_for(
+        node,
+        times,
+        timing,
+        |t| {
+            geom::XformCache::new(usd::TimeCode::new(t))
+                .local_to_world_transform(prim)
+                .ok()
+                .map(mat4)
+        },
+        out,
+    );
+}
+
+/// A skeleton the stage binds meshes to.
+struct Rig {
+    /// Its node (holding the skeleton's world transform) and its skin.
+    node: usize,
+    skin: usize,
+    query: skel::SkinningQuery,
+    /// From the mesh's joint order to the skeleton's, when they differ.
+    to_skeleton: Option<Vec<Option<usize>>>,
+}
+
+/// A skinned mesh's joint influences, per point, and the transform that
+/// puts its points in the bind pose.
+struct Skinning {
+    points: Vec<([u16; 4], Vec4)>,
+    geom_bind: Mat4,
+}
+
+impl Rig {
+    /// The influences of `mesh` (bound to this rig) at `time`: the four
+    /// strongest per point, weights adding up to 1.
+    fn influences(&self, mesh: &geom::Mesh, time: f64) -> Option<Skinning> {
+        let count = value::<Vec<gf::Vec3f>>(&mesh.points_attr(), time)?.len();
+        let (indices, weights) = self
+            .query
+            .varying_joint_influences(count, usd::TimeCode::new(time))
+            .ok()??;
+        let per = self.query.influences_per_component().max(1);
+        let mut points = Vec::with_capacity(count);
+        for p in 0..count {
+            let mut pairs: Vec<(usize, f32)> = (0..per)
+                .filter_map(|k| {
+                    let local = usize::try_from(*indices.get(p * per + k)?).ok()?;
+                    let joint = match &self.to_skeleton {
+                        Some(map) => (*map.get(local)?)?,
+                        None => local,
+                    };
+                    let w = *weights.get(p * per + k)?;
+                    (w > 0.0).then_some((joint, w))
+                })
+                .collect();
+            pairs.sort_by(|a, b| b.1.total_cmp(&a.1));
+            pairs.truncate(4);
+            let total: f32 = pairs.iter().map(|p| p.1).sum();
+            let mut j = [0u16; 4];
+            let mut w = [0f32; 4];
+            for (k, (joint, weight)) in pairs.into_iter().enumerate() {
+                j[k] = joint.min(u16::MAX as usize) as u16;
+                w[k] = if total > 0.0 { weight / total } else { 0.0 };
+            }
+            if total <= 0.0 {
+                w[0] = 1.0;
+            }
+            points.push((j, Vec4::from(w)));
+        }
+        let geom_bind = self
+            .query
+            .geom_bind_transform(usd::TimeCode::new(time))
+            .map(mat4)
+            .unwrap_or(Mat4::IDENTITY);
+        Some(Skinning { points, geom_bind })
+    }
+}
+
+/// The skeletons bound under the stage's `SkelRoot`s: their joints become
+/// nodes (under a node per skeleton, under the root), each a skin; their
+/// animation becomes channels. Returns the rig of each skinned mesh prim,
+/// by path.
+#[allow(clippy::too_many_arguments)]
+fn skeletons(
+    stage: &usd::Stage,
+    paths: &[sdf::Path],
+    timing: Timing,
+    nodes: &mut Vec<Node>,
+    skins: &mut Vec<Skin>,
+    channels: &mut Vec<Channel>,
+    xforms: &mut geom::XformCache,
+    warnings: &mut Vec<Warning>,
+) -> HashMap<String, Rig> {
+    let mut rigs = HashMap::new();
+    let start = usd::TimeCode::new(timing.start);
+    for path in paths {
+        let Ok(Some(root)) = skel::Root::get(stage, path.clone()) else {
+            continue;
+        };
+        let mut cache = skel::Cache::new();
+        if let Err(e) = cache.populate(&root, usd::PrimPredicate::DEFAULT_PROXIES) {
+            warnings.push(Warning(format!("skeleton under {path}: {e}")));
+            continue;
+        }
+        let Ok(bindings) = cache.skel_bindings(&root, usd::PrimPredicate::DEFAULT_PROXIES) else {
+            continue;
+        };
+        for binding in bindings {
+            let skeleton = binding.skeleton();
+            let query = match cache.skel_query(skeleton) {
+                Ok(Some(q)) => q,
+                _ => {
+                    warnings.push(Warning(format!(
+                        "skeleton {}: its joints could not be read",
+                        skeleton.path()
+                    )));
+                    continue;
+                }
+            };
+            let world = xforms
+                .local_to_world_transform(skeleton.prim())
+                .map(mat4)
+                .unwrap_or(Mat4::IDENTITY);
+            let skel_node = nodes.len();
+            let name = skeleton
+                .path()
+                .as_str()
+                .rsplit('/')
+                .next()
+                .map(str::to_string);
+            nodes.push(node_from(name, Some(0), world));
+            nodes[0].children.push(skel_node);
+
+            let order = query.joint_order().to_vec();
+            let rest = query
+                .joint_local_transforms(start)
+                .ok()
+                .flatten()
+                .unwrap_or_default();
+            let first = nodes.len();
+            for (i, joint) in order.iter().enumerate() {
+                let parent = query.topology().parent(i).map_or(skel_node, |p| first + p);
+                let local = rest.get(i).copied().map(mat4).unwrap_or(Mat4::IDENTITY);
+                let name = joint.rsplit('/').next().map(str::to_string);
+                nodes.push(node_from(name, Some(parent), local));
+            }
+            for i in 0..order.len() {
+                let parent = nodes[first + i].parent.unwrap_or(skel_node);
+                nodes[parent].children.push(first + i);
+            }
+            let inverse_bind = match query.inverse_bind_transforms() {
+                Some(m) if m.len() == order.len() => m.iter().copied().map(mat4).collect(),
+                _ => vec![Mat4::IDENTITY; order.len()],
+            };
+            let skin = skins.len();
+            skins.push(Skin {
+                joints: (first..first + order.len()).collect(),
+                inverse_bind,
+            });
+
+            // The animation: joint transforms at each of its time samples.
+            if let Some(anim) = query.anim_query() {
+                let times = anim.joint_transform_time_samples().unwrap_or_default();
+                if times.len() > 1 {
+                    let posed: Vec<(f64, Vec<gf::Mat4d>)> = times
+                        .iter()
+                        .take(MAX_SAMPLES)
+                        .filter_map(|&t| {
+                            let m = query
+                                .joint_local_transforms(usd::TimeCode::new(t))
+                                .ok()
+                                .flatten()?;
+                            Some((t, m))
+                        })
+                        .collect();
+                    let sample_times: Vec<f64> = posed.iter().map(|p| p.0).collect();
+                    for j in 0..order.len() {
+                        channels_for(
+                            first + j,
+                            &sample_times,
+                            timing,
+                            |t| {
+                                posed
+                                    .iter()
+                                    .find(|p| p.0 == t)
+                                    .and_then(|p| p.1.get(j).copied())
+                                    .map(mat4)
+                            },
+                            channels,
+                        );
+                    }
+                }
+            }
+
+            for target in binding.skinning_targets() {
+                // The mesh's own joint order, when it has one.
+                let to_skeleton = target.joint_order().map(|local| {
+                    local
+                        .iter()
+                        .map(|name| order.iter().position(|j| j == name))
+                        .collect()
+                });
+                rigs.insert(
+                    target.prim().path().as_str().to_string(),
+                    Rig {
+                        node: skel_node,
+                        skin,
+                        query: target.clone(),
+                        to_skeleton,
+                    },
+                );
+            }
+        }
+    }
+    rigs
 }

@@ -205,6 +205,33 @@ fn fbx_cube_with_texture_and_animation() {
 }
 
 #[test]
+fn usd_skinned_and_animated() {
+    let s = load_path(
+        &model("CesiumMan/usdz/CesiumMan.usdz"),
+        &LoadOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(s.skins.len(), 1);
+    assert!(s.skins[0].joints.len() > 10);
+    assert_eq!(s.animations.len(), 1);
+    assert!(s.animations[0].duration > 1.0);
+    let inst = &s.instances[0];
+    assert_eq!(inst.skin, Some(0));
+    let p = &s.meshes[inst.mesh].primitives[0];
+    let weights = p.weights.as_ref().expect("joint weights");
+    assert!(
+        weights
+            .iter()
+            .all(|w| (w.x + w.y + w.z + w.w - 1.0).abs() < 1e-3)
+    );
+    // The walk moves the joints: two times give different poses.
+    let a = mv_core::anim::Pose::at(&s, 0, 0.0);
+    let b = mv_core::anim::Pose::at(&s, 0, 0.7);
+    let j = s.skins[0].joints[3];
+    assert_ne!(a.world[j], b.world[j]);
+}
+
+#[test]
 fn fbx_from_memory() {
     let bytes = std::fs::read(model("Cube/fbx/Cube.fbx")).unwrap();
     // Without a folder the external texture is missing, but the cube loads.

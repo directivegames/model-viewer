@@ -13,6 +13,7 @@ repository's tests.
 | Duck | `glTF-Binary/Duck.glb` | Node hierarchy with transforms, textured GLB | SCEA Shared Source 1.0 and CC-BY-4.0 |
 | DamagedHelmet | `glTF-Binary/DamagedHelmet.glb` | Full PBR texture set, larger mesh | CC-BY-4.0 and CC-BY-NC-4.0 (non-commercial) |
 | AlphaBlendModeTest | `glTF-Binary/AlphaBlendModeTest.glb` | `OPAQUE` / `MASK` / `BLEND` alpha modes | CC-BY-4.0 |
+| CesiumMan | `usdz/CesiumMan.usdz` (from [usd-wg/assets](https://github.com/usd-wg/assets)) | USD skinning (`UsdSkel`) and a `SkelAnimation` | CC-BY-4.0; Cesium logo is a trademark |
 | Cube | `fbx/Cube.fbx` (ASCII, external `.png`), `usda/Cube.usda` (external `.png`), `usdz/Cube.usdz` (packaged) | FBX and USD: unit and up-axis conversion, a `materialBind` subset, textures, FBX animation | MIT OR Apache-2.0 (written here by `make_cube.py`) |
 
 DamagedHelmet carries a non-commercial licence for part of its content. It is
