@@ -30,7 +30,6 @@ pub enum Command {
     Shadows,
     Wireframe,
     Grid,
-    Gizmo,
     /// The materials list over the view (M).
     Materials,
     /// The textures list over the view (T).
@@ -52,7 +51,7 @@ pub enum Command {
     ReleaseNotes,
 }
 
-pub const ALL: [Command; 30] = [
+pub const ALL: [Command; 29] = [
     Command::Open,
     Command::OpenUrl,
     Command::Reload,
@@ -70,7 +69,6 @@ pub const ALL: [Command; 30] = [
     Command::Shadows,
     Command::Wireframe,
     Command::Grid,
-    Command::Gizmo,
     Command::Materials,
     Command::Textures,
     Command::PrevMaterial,
@@ -106,7 +104,6 @@ impl Command {
             Command::Shadows => "shadows",
             Command::Wireframe => "wireframe",
             Command::Grid => "grid",
-            Command::Gizmo => "gizmo",
             Command::Materials => "materials",
             Command::Textures => "textures",
             Command::PrevMaterial => "previous-material",
@@ -136,12 +133,12 @@ impl Command {
             "g" => Command::Grid,
             "l" => Command::Lighting,
             "s" => Command::Shadows,
-            "a" => Command::Gizmo,
             "b" => Command::Skeleton,
             "m" => Command::Materials,
             "t" => Command::Textures,
             "d" => Command::DrawCalls,
-            "v" => Command::Vsync,
+            // The browser paces the web version's frames itself.
+            "v" if !cfg!(target_arch = "wasm32") => Command::Vsync,
             "1" => Command::Shading(Shading::Shaded),
             "2" => Command::Shading(Shading::BaseColor),
             "3" => Command::Shading(Shading::Normals),

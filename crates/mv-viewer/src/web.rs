@@ -121,7 +121,7 @@ impl ApplicationHandler<WebEvent> for WebApp {
         if let Some(canvas) = window.canvas() {
             let _ = canvas.focus();
         }
-        listen_for_paste(window.clone(), self.proxy.clone());
+        listen_for_browser_keys(window.clone(), self.proxy.clone());
         let instance = gpu::instance();
         let surface = match instance.create_surface(window.clone()) {
             Ok(surface) => surface,
@@ -634,17 +634,18 @@ fn extension(name: &str) -> String {
         .to_ascii_lowercase()
 }
 
-/// Pasting. winit cancels the browser's default action for every key on
-/// the canvas, so the browser would never paste; this lets Ctrl+V (Cmd+V)
-/// through, before winit sees the key, and passes on the pasted text.
-fn listen_for_paste(window: Arc<Window>, proxy: EventLoopProxy<WebEvent>) {
+/// The browser's own keys, and pasting. winit cancels the browser's default
+/// action for every key on the canvas (so Ctrl+O opens a model, not the
+/// browser's file dialog); this lets through, before winit sees the key,
+/// the developer tools, full screen, reloading and zooming the page, and
+/// Ctrl+V (Cmd+V), and passes on the pasted text.
+fn listen_for_browser_keys(window: Arc<Window>, proxy: EventLoopProxy<WebEvent>) {
     let Some(page) = web_sys::window() else {
         return;
     };
     let keys =
         Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(move |e: web_sys::KeyboardEvent| {
-            let paste = (e.ctrl_key() || e.meta_key()) && e.key().eq_ignore_ascii_case("v");
-            window.set_prevent_default(!paste);
+            window.set_prevent_default(!browser_key(&e));
         });
     // The capture phase: before winit's own listener on the canvas.
     let _ = page.add_event_listener_with_callback_and_bool(
@@ -662,6 +663,27 @@ fn listen_for_paste(window: Arc<Window>, proxy: EventLoopProxy<WebEvent>) {
         });
     let _ = page.add_event_listener_with_callback("paste", paste.as_ref().unchecked_ref());
     paste.forget();
+}
+
+/// Whether a key press belongs to the browser rather than the app.
+fn browser_key(e: &web_sys::KeyboardEvent) -> bool {
+    // By physical key: Option on a Mac changes the character typed.
+    let code = e.code();
+    // Ctrl on Windows and Linux, Cmd on a Mac.
+    let command = e.ctrl_key() || e.meta_key();
+    match code.as_str() {
+        // Developer tools, full screen.
+        "F12" | "F11" => true,
+        // Developer tools (Ctrl+Shift+I/J/C, Cmd+Option+I/J/C on a Mac).
+        "KeyI" | "KeyJ" | "KeyC" if command && (e.shift_key() || e.alt_key()) => true,
+        // Reload the page (F5 reloads the model), paste, zoom the page.
+        "KeyR" | "KeyV" | "Equal" | "Minus" | "Digit0" | "NumpadAdd" | "NumpadSubtract"
+            if command =>
+        {
+            true
+        }
+        _ => false,
+    }
 }
 
 /// Files and links dropped anywhere on the page: a model opens, an `.hdr`

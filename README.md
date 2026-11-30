@@ -170,7 +170,6 @@ shadow, for use in documents and slides.
 | `1` `2` `3` `4` | Shaded, base colour, normals, UV checker |
 | `C` | View from the file's next camera |
 | `L` `S` `W` `G` | Lighting, shadows, wireframe, grid |
-| `A` | Axis gizmo |
 | `B` | Skeleton: off, bones, bones and names |
 | `M`, `T` | Materials list, textures list |
 | Up, Down | Previous or next entry in the list or node tree (the one used last) |

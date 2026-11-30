@@ -218,7 +218,6 @@ fn view_from_json(v: &Value) -> Settings {
         shadows: flag("shadows", d.shadows),
         wireframe: flag("wireframe", d.wireframe),
         grid: flag("grid", d.grid),
-        gizmo: flag("gizmo", d.gizmo),
         debug: match v["debug"].as_str() {
             Some("materials") => DebugView::Materials,
             Some("textures") => DebugView::Textures,
@@ -266,7 +265,6 @@ fn view_to_json(s: &Settings) -> Value {
         "shadows": s.shadows,
         "wireframe": s.wireframe,
         "grid": s.grid,
-        "gizmo": s.gizmo,
         "debug": match s.debug {
             DebugView::Off => "off",
             DebugView::Materials => "materials",
@@ -391,7 +389,6 @@ mod tests {
             shadows: false,
             wireframe: true,
             grid: false,
-            gizmo: false,
             debug: DebugView::Textures,
             skeleton: SkeletonMode::Names,
             vsync: false,

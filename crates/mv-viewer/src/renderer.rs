@@ -84,8 +84,6 @@ pub struct Settings {
     pub shadows: bool,
     pub wireframe: bool,
     pub grid: bool,
-    /// Show the axis gizmo (drawn by the UI, not the renderer).
-    pub gizmo: bool,
     /// The debug view: the materials or textures list (picking an entry
     /// highlights where it is used), or draw call colours. One at a time.
     pub debug: DebugView,
@@ -139,7 +137,6 @@ impl Default for Settings {
             shadows: true,
             wireframe: false,
             grid: true,
-            gizmo: true,
             debug: DebugView::Off,
             skeleton: SkeletonMode::Off,
             vsync: true,

@@ -624,7 +624,6 @@ impl Viewer {
             Command::Shadows => v.settings.shadows ^= true,
             Command::Wireframe => v.settings.wireframe ^= true,
             Command::Grid => v.settings.grid ^= true,
-            Command::Gizmo => v.settings.gizmo ^= true,
             Command::Materials => v.toggle_debug(DebugView::Materials),
             Command::Textures => v.toggle_debug(DebugView::Textures),
             Command::PrevMaterial => v.step_list(-1),

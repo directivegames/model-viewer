@@ -50,7 +50,6 @@ Controls
   (View panel)                   Exposure: brighter or darker
   W, G, L                        wireframe, grid, lighting
   S                              shadows
-  A                              axis gizmo
   M                              materials list (click one, or move with
                                  Up / Down, to highlight where it is used)
   T                              textures list, the same way; buttons under

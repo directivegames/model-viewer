@@ -1,8 +1,7 @@
 //! The view settings bar at the top left of the 3D view: lighting, shadows,
-//! wireframe, grid, axis gizmo, materials, textures, draw calls, skeleton
-//! and vsync,
-//! each with its hotkey,
-//! and the background colour.
+//! wireframe, grid, materials, textures, draw calls, skeleton and vsync
+//! (not in the web version, where the browser paces frames), each with
+//! its hotkey, and the environment and background colour.
 
 use egui::{CornerRadius, Pos2, Rect};
 
@@ -91,7 +90,6 @@ pub fn show(
                         .response
                         .on_disabled_hover_text("This GPU does not support line rendering");
                         key_toggle(ui, "Grid", "G", &mut s.grid);
-                        key_toggle(ui, "Gizmo", "A", &mut s.gizmo).on_hover_text("Axis gizmo");
                         // One debug view at a time: each turns the others off.
                         let views = [
                             (
@@ -159,8 +157,11 @@ pub fn show(
                                 s.skeleton = shown.next(!forced);
                             }
                         }
-                        key_toggle(ui, "Vsync", "V", &mut s.vsync)
-                            .on_hover_text("Limit the frame rate to the display's refresh rate");
+                        if !cfg!(target_arch = "wasm32") {
+                            key_toggle(ui, "Vsync", "V", &mut s.vsync).on_hover_text(
+                                "Limit the frame rate to the display's refresh rate",
+                            );
+                        }
                         ui.add_space(4.0);
                         environment(ui, s, env, actions);
                         // The plain colour, where it shows.

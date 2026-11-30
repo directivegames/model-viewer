@@ -356,7 +356,7 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
             _ => {}
         }
     }
-    if model.is_some() && settings.gizmo {
+    if model.is_some() {
         // Bottom right; above the timeline when the timeline reaches under it.
         let right = view_rect.right() - 12.0;
         let bottom = match timeline {
