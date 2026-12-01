@@ -242,6 +242,13 @@ impl OrbitCamera {
         self.target += right * amount.x + Vec3::Y * amount.y + forward * amount.z;
     }
 
+    /// Moves eye and target so the eye is at `eye`, looking the same way
+    /// (screenshots taken flying; the web version has none).
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub fn set_eye(&mut self, eye: Vec3) {
+        self.target += eye - self.eye();
+    }
+
     /// Fly speed in world units per second at speed factor 1: crosses the
     /// model in about four seconds.
     pub fn fly_speed(&self) -> f32 {

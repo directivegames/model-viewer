@@ -21,6 +21,8 @@ pub struct ShotOptions {
     /// Camera angles in degrees; `None` keeps the home view.
     pub yaw: Option<f32>,
     pub pitch: Option<f32>,
+    /// Fly mode, from the middle of the model (inside a captured room).
+    pub fly: bool,
     /// The animation to pose (`Some(None)`: the rest pose); `None` keeps
     /// the viewer's default (the first animation).
     pub animation: Option<Option<usize>>,
@@ -60,6 +62,7 @@ impl Default for ShotOptions {
             pick: None,
             yaw: None,
             pitch: None,
+            fly: false,
             animation: None,
             time: 0.0,
             click: None,
@@ -160,6 +163,11 @@ pub fn run(model: &Path, out: &Path, opts: &ShotOptions) -> Result<(), String> {
     }
     if let Some(p) = opts.pitch {
         viewer.camera.pitch = p.to_radians();
+    }
+    if opts.fly {
+        viewer.set_fly(true);
+        let center = viewer.camera.scene_center;
+        viewer.camera.set_eye(center);
     }
     // egui settles its layout over a couple of frames.
     for _ in 0..3 {

@@ -85,6 +85,8 @@ and `.usdz` always work.
 
 ## Gaussian splats
 
+![Inside a Gaussian splat capture of a library, in fly mode](docs/images/splats.png)
+
 Gaussian splatting captures, the photoreal 3D scans made from photos or
 video, open like any other model: in the app, in the browser and as
 thumbnails. Export them as `.ply` (also SuperSplat's compressed `.ply`),

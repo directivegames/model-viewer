@@ -69,7 +69,7 @@ ModelViewer --screenshot out.png [--size 1280x800] [--no-ui] \
     [--shading shaded|base|normals|uv] [--wireframe] [--draw-calls] \
     [--materials] [--material <n>] [--textures] [--texture <n>] \
     [--skeleton bones|names] \
-    [--yaw 35] [--pitch 20] [--animation <n|none>] [--time <s>] \
+    [--yaw 35] [--pitch 20] [--fly] [--animation <n|none>] [--time <s>] \
     [--click <x>,<y>] [--node <n>] [--channel rgba|rgb|r|g|b|a] [--uv]     [--transparent] [--camera <n>] [--file-lights]     [--environment studio|none|<file.hdr>] [--exposure <ev>] model.glb
 ```
 
@@ -82,7 +82,12 @@ ModelViewer --screenshot docs/images/textures.png --size 1440x810 --texture 3 te
 ModelViewer --screenshot docs/images/inspect.png --size 1440x810 --click 560,420 tests/models/AlphaBlendModeTest/glTF-Binary/AlphaBlendModeTest.glb
 ModelViewer --screenshot docs/images/uv-checker.png --size 1440x810 --shading uv tests/models/DamagedHelmet/glTF-Binary/DamagedHelmet.glb
 ModelViewer --screenshot docs/images/draw-calls.png --size 1440x810 --draw-calls --yaw 20 tests/models/AlphaBlendModeTest/glTF-Binary/AlphaBlendModeTest.glb
+ModelViewer --screenshot docs/images/splats.png --size 1440x810 --fly --yaw 180 --pitch 0 https://wlt-ai-cdn.art/example_exports/elegant_library_with_fireplace/elegant_library_with_fireplace_2m.spz
 ```
+
+`--fly` takes the shot in fly mode from the middle of the model, looking
+along `--yaw` and `--pitch`: the way to show a captured room from inside.
+The splat image is one of World Labs' example worlds.
 
 `skeleton.png` shows CesiumMan (from glTF-Sample-Assets) with its meshes
 removed, at `--skeleton names --time 0.6`.

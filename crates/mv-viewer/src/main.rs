@@ -110,6 +110,7 @@ Screenshot options:
                         (bones and joint names)
   --yaw <deg>           Camera angle around the model
   --pitch <deg>         Camera angle above the horizon
+  --fly                 Fly mode, looking out from the middle of the model
   --animation <n|none>  Pose of animation n (from 0), or the rest pose
   --time <s>            Seconds into the animation (default 0)
   --click <x>,<y>       Click that pixel of the image: select the part there
@@ -322,6 +323,7 @@ Screenshot options:
                 }
                 "--yaw" => opts.yaw = Some(parse_f32(&value(&flag)?, &flag)?),
                 "--pitch" => opts.pitch = Some(parse_f32(&value(&flag)?, &flag)?),
+                "--fly" => opts.fly = true,
                 "--animation" => {
                     let v = value(&flag)?;
                     opts.animation = Some(if v == "none" {
