@@ -71,9 +71,9 @@ screenshots (`docs/images/`, made with `--screenshot`, commands in
   `LoadOptions::animation_only` (the viewer and thumbnails set it); the
   viewer shows its node hierarchy as the skeleton (`skeleton.rs`) and
   thumbnails draw it as bone shapes (`mv-thumb/src/skeleton.rs`).
-- The app icon is drawn by `assets/icon/make_icon.py` (Pillow); the generated
-  `icon.png`, `icon-256.png`, `ModelViewer.ico` and `ModelViewer.icns` (macOS
-  bundle) are committed. The exe embeds
+- The app icon master is `assets/icon/icon.png`. Run `assets/icon/make_icon.py`
+  (Pillow) to regenerate the committed `icon-256.png`, `ModelViewer.ico` and
+  `ModelViewer.icns` (macOS bundle). The exe embeds
   the `.ico` through `crates/mv-viewer/build.rs` (winresource, rc.exe).
 - UI code is in `crates/mv-viewer/src/ui/` (`style.rs` colours and spacing,
   `widgets.rs` cards/switches/key toggles/chips, `panel.rs`, `viewbar.rs`,
