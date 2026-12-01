@@ -57,16 +57,22 @@ fn view_card(
     let active_camera = extras.active_camera;
     card(ui, "View", true, |ui| {
         ui.spacing_mut().item_spacing.y = 6.0;
-        segmented(
-            ui,
-            &mut s.shading,
-            &[
-                (Shading::Shaded, "Shaded", "1"),
-                (Shading::BaseColor, "Base", "2"),
-                (Shading::Normals, "Normals", "3"),
-                (Shading::UvChecker, "UV", "4"),
-            ],
-        );
+        // The shading modes act on triangles; splats are drawn as captured.
+        let meshes = model.is_none_or(|m| m.info.triangles > 0);
+        ui.add_enabled_ui(meshes, |ui| {
+            segmented(
+                ui,
+                &mut s.shading,
+                &[
+                    (Shading::Shaded, "Shaded", "1"),
+                    (Shading::BaseColor, "Base", "2"),
+                    (Shading::Normals, "Normals", "3"),
+                    (Shading::UvChecker, "UV", "4"),
+                ],
+            );
+        })
+        .response
+        .on_disabled_hover_text("Splats are drawn as captured, whatever the shading");
         exposure_row(ui, s);
         let Some(model) = model else { return };
         if model.lights > 0 {
@@ -144,18 +150,24 @@ fn model_card(ui: &mut Ui, model: &ModelSummary, auto_reload: &mut bool) {
             .truncate(),
         );
         ui.spacing_mut().item_spacing.y = 4.0;
-        property(
-            ui,
-            "Meshes",
-            format!("{} · {}", i.meshes, plural(i.primitives, "primitive")),
-        );
-        property(ui, "Nodes", i.nodes.to_string());
-        property(ui, "Materials", i.materials.to_string());
-        property(
-            ui,
-            "Textures",
-            format!("{} · {}", i.textures, plural(i.images, "image")),
-        );
+        if i.splats > 0 {
+            property(ui, "Splats", super::thousands(i.splats));
+        }
+        // A splat capture or point cloud has nothing else.
+        if i.meshes > 0 || i.splats == 0 {
+            property(
+                ui,
+                "Meshes",
+                format!("{} · {}", i.meshes, plural(i.primitives, "primitive")),
+            );
+            property(ui, "Nodes", i.nodes.to_string());
+            property(ui, "Materials", i.materials.to_string());
+            property(
+                ui,
+                "Textures",
+                format!("{} · {}", i.textures, plural(i.images, "image")),
+            );
+        }
         if i.animations > 0 || i.skins > 0 {
             property(
                 ui,

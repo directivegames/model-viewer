@@ -104,13 +104,16 @@ unsafe extern "C" {}
 /// The model types `Info.plist` declares (`LSItemContentTypes`), with the
 /// extension shown to the user. `.usd` stands for `.usda` and `.usdc` too
 /// (one type).
-const CONTENT_TYPES: [(&str, &str); 6] = [
+const CONTENT_TYPES: [(&str, &str); 9] = [
     (".glb", "org.khronos.glb"),
     (".gltf", "org.khronos.gltf"),
     (".fbx", "com.autodesk.fbx"),
     (".usd", "com.pixar.universal-scene-description"),
     (".usdz", "com.pixar.universal-scene-description-mobile"),
     (".vox", "com.ephtracy.magicavoxel.vox"),
+    (".ply", "public.polygon-file-format"),
+    (".splat", "com.antimatter15.splat"),
+    (".spz", "com.nianticlabs.spz"),
 ];
 
 /// Which app Finder opens one model type with.
@@ -333,7 +336,12 @@ mod tests {
         assert!(!defaults.bundled);
         if defaults.supported {
             let exts: Vec<_> = defaults.handlers.iter().map(|(ext, _)| *ext).collect();
-            assert_eq!(exts, [".glb", ".gltf", ".fbx", ".usd", ".usdz", ".vox"]);
+            assert_eq!(
+                exts,
+                [
+                    ".glb", ".gltf", ".fbx", ".usd", ".usdz", ".vox", ".ply", ".splat", ".spz"
+                ]
+            );
             for (ext, handler) in &defaults.handlers {
                 assert_ne!(*handler, Handler::ThisApp);
                 println!("{ext}: {handler:?}");

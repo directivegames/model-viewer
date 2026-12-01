@@ -2,7 +2,8 @@
 
 A fast, free 3D model viewer for Windows, macOS and Linux, with model
 thumbnails in Explorer, Finder and Linux file managers. Opens **glTF** (`.glb`, `.gltf`), **FBX**, **USD**
-(`.usd`, `.usda`, `.usdc`, `.usdz`) and **MagicaVoxel** (`.vox`).
+(`.usd`, `.usda`, `.usdc`, `.usdz`), **MagicaVoxel** (`.vox`), **PLY** and
+**Gaussian splats** (`.ply`, `.splat`, `.spz`).
 
 **Try it in your browser:** <https://directivegames.github.io/model-viewer/>
 (a preview; needs a browser with WebGPU, such as current Chrome, Edge or
@@ -32,7 +33,8 @@ Drop a file on the window, use **File → Open** (Ctrl+O, or Cmd+O on a Mac), or
 double-click a model in Explorer, Finder or your Linux file manager.
 
 To open a model from the web, choose **File → Open URL** (Ctrl+L, or Cmd+L)
-and paste a link to a `.glb`, `.gltf`, `.fbx` or `.usd(z)` file. A link
+and paste a link to a `.glb`, `.gltf`, `.fbx`, `.usd(z)`, `.vox`, `.ply`,
+`.splat` or `.spz` file. A link
 already on the clipboard is filled in for you, and links to a file page
 on GitHub work too. Textures kept in separate files next to the model are
 downloaded with it.
@@ -211,6 +213,10 @@ yourself; updates work automatically after that.
   and animation.
 - **MagicaVoxel** `.vox` voxel models, with their scene, colours and metal,
   glass and emissive materials.
+- **Gaussian splats**: captures from Gaussian splatting tools and phone
+  scanning apps, as `.ply` (also SuperSplat's compressed `.ply`), `.splat`
+  and `.spz`, with their view-dependent colour.
+- **PLY** meshes (with vertex colours) and point clouds.
 
 The full list is in [docs/formats.md](docs/formats.md).
 

@@ -302,6 +302,20 @@ fn formats_from_content_and_extension() {
     assert_eq!(Format::from_extension("USDZ"), Some(Format::Usd));
     assert_eq!(Format::sniff(&read("Voxels/vox/Voxels.vox")), Format::Vox);
     assert_eq!(Format::from_extension("VOX"), Some(Format::Vox));
+    assert_eq!(
+        Format::sniff(&read("Splats/splat/Mushroom.ply")),
+        Format::Ply
+    );
+    assert_eq!(Format::sniff(&read("Splats/ply/Points.ply")), Format::Ply);
+    assert_eq!(
+        Format::sniff(&read("Splats/splat/Mushroom.spz")),
+        Format::Spz
+    );
+    assert_eq!(
+        Format::sniff(&read("Splats/splat/Mushroom.splat")),
+        Format::Splat
+    );
+    assert_eq!(Format::from_extension("SPLAT"), Some(Format::Splat));
     assert_eq!(Format::from_extension("obj"), None);
 }
 
@@ -403,4 +417,158 @@ fn vox_rejects_garbage() {
     huge.extend(0u32.to_le_bytes());
     huge.extend(0u32.to_le_bytes());
     assert!(load_slice(&huge, None, &LoadOptions::default()).is_err());
+}
+
+/// Gaussian splats: the same mushroom as Gaussian splatting's PLY,
+/// antimatter15's `.splat` and Niantic's `.spz`.
+#[test]
+fn splat_formats_agree() {
+    let load = |rel: &str| {
+        let s = load_path(&model(rel), &LoadOptions::default()).unwrap();
+        assert!(s.warnings.is_empty(), "{rel}: {:?}", s.warnings);
+        assert_eq!(s.info.triangles, 0);
+        assert_eq!(s.info.splats, 2400, "{rel}");
+        // Standing on the ground, Y up, about 1.6 high.
+        let b = s.bounds;
+        assert!(
+            b.min.y > -0.1 && b.min.y < 0.2 && b.max.y > 1.4 && b.max.y < 1.7,
+            "{rel}: {b:?}"
+        );
+        s.splats.unwrap()
+    };
+    let ply = load("Splats/splat/Mushroom.ply");
+    let splat = load("Splats/splat/Mushroom.splat");
+    let spz = load("Splats/splat/Mushroom.spz");
+    assert_eq!((ply.sh_degree, splat.sh_degree, spz.sh_degree), (1, 0, 1));
+    let dir = glam::Vec3::new(0.6, -0.3, 0.74).normalize();
+    for i in (0..2400).step_by(7) {
+        for (other, what, color) in [(&splat, ".splat", 0.02), (&spz, ".spz", 0.03)] {
+            let close = |a: glam::Vec3, b: glam::Vec3, tolerance: f32| {
+                (a - b).abs().max_element() <= tolerance
+            };
+            assert!(
+                close(ply.positions[i], other.positions[i], 1e-3),
+                "{what} {i} position"
+            );
+            assert!(
+                close(ply.scales[i] / other.scales[i], glam::Vec3::ONE, 0.04),
+                "{what} {i} scale {} {}",
+                ply.scales[i],
+                other.scales[i]
+            );
+            assert!(
+                ply.rotations[i].dot(other.rotations[i]).abs() > 0.99,
+                "{what} {i} rotation"
+            );
+            assert!(
+                (ply.colors[i] - other.colors[i]).abs().max_element() <= color,
+                "{what} {i} colour {} {}",
+                ply.colors[i],
+                other.colors[i]
+            );
+        }
+        // The view-dependent colour too.
+        let (a, b) = (ply.color(i, dir), spz.color(i, dir));
+        assert!((a - b).abs().max_element() < 0.03, "{i}: {a} {b}");
+    }
+    // Brighter seen from +X than from -X.
+    let from_plus_x = ply.color(0, glam::Vec3::NEG_X);
+    let from_minus_x = ply.color(0, glam::Vec3::X);
+    assert!(
+        from_plus_x.x > from_minus_x.x + 0.2,
+        "{from_plus_x} {from_minus_x}"
+    );
+}
+
+/// SuperSplat's compressed PLY: the same mushroom, packed per 256 splats.
+#[test]
+fn compressed_ply_matches_plain_ply() {
+    let load = |rel: &str| {
+        let s = load_path(&model(rel), &LoadOptions::default()).unwrap();
+        assert!(s.warnings.is_empty(), "{rel}: {:?}", s.warnings);
+        s.splats.unwrap()
+    };
+    let plain = load("Splats/splat/Mushroom.ply");
+    let packed = load("Splats/splat/Mushroom.compressed.ply");
+    assert_eq!(packed.len(), plain.len());
+    assert_eq!(packed.sh_degree, 1);
+    let dir = glam::Vec3::new(-0.5, 0.2, 0.84).normalize();
+    for i in 0..plain.len() {
+        let what = format!("splat {i}");
+        assert!(
+            (plain.positions[i] - packed.positions[i])
+                .abs()
+                .max_element()
+                < 2e-3,
+            "{what} position {} {}",
+            plain.positions[i],
+            packed.positions[i]
+        );
+        assert!(
+            (plain.scales[i] / packed.scales[i] - glam::Vec3::ONE)
+                .abs()
+                .max_element()
+                < 0.01,
+            "{what} scale"
+        );
+        assert!(
+            plain.rotations[i].dot(packed.rotations[i]).abs() > 0.999,
+            "{what} rotation {} {}",
+            plain.rotations[i],
+            packed.rotations[i]
+        );
+        let (a, b) = (plain.color(i, dir), packed.color(i, dir));
+        assert!((a - b).abs().max_element() < 0.02, "{what} colour {a} {b}");
+    }
+}
+
+/// A PLY mesh (quads, vertex colours) and a point cloud.
+#[test]
+fn ply_mesh_and_point_cloud() {
+    let mesh = load_path(&model("Splats/ply/Mesh.ply"), &LoadOptions::default()).unwrap();
+    assert_eq!(mesh.info.triangles, 12);
+    assert!(mesh.splats.is_none());
+    assert_bounds(&mesh, [-1.0, -1.0, -1.0], [1.0, 1.0, 1.0], "Mesh.ply");
+    assert!(mesh.meshes[0].primitives[0].colors.is_some());
+
+    let points = load_path(&model("Splats/ply/Points.ply"), &LoadOptions::default()).unwrap();
+    let splats = points.splats.as_ref().unwrap();
+    assert_eq!(splats.len(), 2000);
+    assert!(
+        points.bounds.min.y < 0.2 && points.bounds.max.y > 1.8,
+        "{:?}",
+        points.bounds
+    );
+    // About as wide as the gaps between the points (~0.08).
+    let size = splats.scales[0].x;
+    assert!(size > 0.01 && size < 0.15, "{size}");
+}
+
+/// Cut-short splat and PLY files are errors, not panics.
+#[test]
+fn splat_files_reject_garbage() {
+    for rel in [
+        "Splats/splat/Mushroom.ply",
+        "Splats/splat/Mushroom.spz",
+        "Splats/splat/Mushroom.compressed.ply",
+        "Splats/splat/Mushroom.splat",
+        "Splats/ply/Mesh.ply",
+        "Splats/ply/Points.ply",
+    ] {
+        let full = std::fs::read(model(rel)).unwrap();
+        let step = (full.len() / 400).max(1);
+        for len in (0..full.len()).step_by(step).chain(0..600.min(full.len())) {
+            let _ = load_slice(&full[..len], None, &LoadOptions::default());
+        }
+    }
+    // A header promising far more than is there.
+    let ply = b"ply
+format binary_little_endian 1.0
+element vertex 4000000000
+property float x
+property float y
+property float z
+end_header
+";
+    assert!(load_slice(ply, None, &LoadOptions::default()).is_err());
 }

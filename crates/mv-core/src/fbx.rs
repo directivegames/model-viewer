@@ -161,6 +161,7 @@ pub fn load_slice(bytes: &[u8], folder: Folder, options: &LoadOptions) -> Result
         images,
         lights: Vec::new(),
         cameras: Vec::new(),
+        splats: None,
         bounds: Aabb::EMPTY,
         info,
         warnings,

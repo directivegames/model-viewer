@@ -71,6 +71,12 @@ fn every_model_renders_from_memory() {
         "Cube/usdz/Cube.usdz",
         "Voxels/vox/Voxels.vox",
         "Voxels/vox/Legacy.vox",
+        "Splats/splat/Mushroom.ply",
+        "Splats/splat/Mushroom.splat",
+        "Splats/splat/Mushroom.spz",
+        "Splats/splat/Mushroom.compressed.ply",
+        "Splats/ply/Mesh.ply",
+        "Splats/ply/Points.ply",
     ] {
         let bytes = std::fs::read(model(rel)).unwrap();
         let img = render_bytes(

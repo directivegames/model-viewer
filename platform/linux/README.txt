@@ -1,8 +1,8 @@
 Model Viewer @VERSION@ for Linux
 
 A viewer for 3D models with thumbnails in file managers: glTF (.glb,
-.gltf), FBX (.fbx), USD (.usd, .usda, .usdc, .usdz) and MagicaVoxel
-(.vox).
+.gltf), FBX (.fbx), USD (.usd, .usda, .usdc, .usdz), MagicaVoxel
+(.vox), PLY (.ply) and Gaussian splats (.ply, .splat, .spz).
 Needs a 64-bit Linux with glibc 2.35 or later (Ubuntu 22.04, Debian 12,
 Fedora 36 or newer) and a graphics driver with Vulkan (on Ubuntu and
 Debian: the mesa-vulkan-drivers package).
@@ -14,7 +14,8 @@ Getting started
                           every file manager)
      ./install.sh         just for you, in ~/.local
    Model Viewer is then in the applications menu, opens .glb, .gltf, .fbx,
-   .usd and .vox files from the file manager (Open With > Model Viewer), and
+   .usd, .vox, .ply, .splat and .spz files from the file manager (Open
+   With > Model Viewer), and
    runs as ModelViewer from a terminal.
 2. To make it the default for a file type: right-click a model,
    Properties (or Open With), choose Model Viewer and set it as default.
@@ -75,7 +76,7 @@ Controls
                                  transparent background)
   Ctrl+O                         open a file
   Ctrl+L                         open a model from a link (.glb, .gltf,
-                                 .fbx, .usdz or .vox)
+                                 .fbx, .usdz, .vox, .ply or .spz)
   Ctrl+Q                         quit
   F5                             reload the model (it also reloads by itself
                                  when the file changes; switch that off with

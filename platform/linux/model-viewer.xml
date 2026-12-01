@@ -58,4 +58,28 @@
     </magic>
     <glob pattern="*.vox"/>
   </mime-type>
+  <!-- PLY (meshes, point clouds and Gaussian splats) and the splat formats
+       have no shared types either. -->
+  <mime-type type="model/x-ply">
+    <comment>PLY model</comment>
+    <generic-icon name="model"/>
+    <magic priority="80">
+      <match type="string" offset="0" value="ply\n"/>
+      <match type="string" offset="0" value="ply\r\n"/>
+    </magic>
+    <glob pattern="*.ply"/>
+  </mime-type>
+  <mime-type type="model/x-gaussian-splat">
+    <comment>Gaussian splats</comment>
+    <generic-icon name="model"/>
+    <glob pattern="*.splat"/>
+  </mime-type>
+  <mime-type type="model/x-spz">
+    <comment>Gaussian splats (SPZ)</comment>
+    <generic-icon name="model"/>
+    <magic priority="80">
+      <match type="string" offset="0" value="NGSP"/>
+    </magic>
+    <glob pattern="*.spz"/>
+  </mime-type>
 </mime-info>

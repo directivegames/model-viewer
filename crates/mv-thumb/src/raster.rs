@@ -15,6 +15,8 @@ pub struct Target {
     h: u32,
     color: Vec<Vec4>,
     depth: Vec<f32>,
+    /// Drawn over the averaged image (at the output size): the splats.
+    overlay: Option<Vec<Vec4>>,
 }
 
 impl Target {
@@ -25,7 +27,27 @@ impl Target {
             h,
             color: vec![Vec4::ZERO; n],
             depth: vec![f32::INFINITY; n],
+            overlay: None,
         }
+    }
+
+    pub fn width(&self) -> u32 {
+        self.w
+    }
+
+    pub fn height(&self) -> u32 {
+        self.h
+    }
+
+    /// The depth drawn at pixel (x, y).
+    pub fn depth_at(&self, x: u32, y: u32) -> f32 {
+        self.depth[(y * self.w + x) as usize]
+    }
+
+    /// Premultiplied linear colours to draw over the image after averaging
+    /// (`ss` times smaller than this target each way).
+    pub fn set_overlay(&mut self, overlay: Vec<Vec4>) {
+        self.overlay = Some(overlay);
     }
 
     /// Averages `ss`×`ss` blocks, composites over `background` and encodes sRGB.
@@ -49,7 +71,11 @@ impl Target {
                         sum += self.color[row + sx];
                     }
                 }
-                let c = sum * inv;
+                let mut c = sum * inv;
+                if let Some(o) = &self.overlay {
+                    let o = o[(y * ow + x) as usize];
+                    c = o + c * (1.0 - o.w);
+                }
                 let c = c + bg * (1.0 - c.w);
                 let a = c.w;
                 let rgb = if a > 0.0 { c.xyz() / a } else { Vec3::ZERO };

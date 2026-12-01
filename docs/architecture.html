@@ -345,13 +345,14 @@ footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--li
   <div class="section-head"><span class="section-num">02</span><h2>From a file to the screen</h2></div>
   <p class="lede">Every format ends in the same <code>mv_core::Scene</code>: meshes with decoded vertex data,
   flattened instances, the node tree, skins and animations, materials, decoded RGBA8 images, lights,
-  cameras and bounds. Everything after the parse step is format-blind.</p>
+  cameras, Gaussian splats and bounds. Everything after the parse step is format-blind.</p>
 
   <div class="seg" role="group" aria-label="File format">
     <button type="button" data-format="gltf" aria-pressed="true">glTF</button>
     <button type="button" data-format="fbx" aria-pressed="false">FBX</button>
     <button type="button" data-format="usd" aria-pressed="false">USD</button>
     <button type="button" data-format="vox" aria-pressed="false">VOX</button>
+    <button type="button" data-format="splat" aria-pressed="false">Splats</button>
   </div>
 
   <div class="pipeline" id="pipeline">
@@ -362,7 +363,7 @@ footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--li
     </div>
     <div class="step">
       <h3>Tell the format</h3>
-      <p>By extension, else by sniffing the content (<code>Format::sniff</code>): glTF JSON or GLB, FBX magic, USD crate/zip/text, <code>VOX</code>.</p>
+      <p>By extension, else by sniffing the content (<code>Format::sniff</code>): glTF JSON or GLB, FBX magic, USD crate/zip/text, <code>VOX</code>, <code>ply</code>, gzip or <code>NGSP</code> (.spz); a <code>.splat</code> has no signature and is recognised by its records.</p>
       <div class="where">mv-core · load.rs</div>
     </div>
     <div class="step swap" id="parse-step">
@@ -430,6 +431,7 @@ footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--li
           b. opaque draws, grouped by pipeline<br>
           c. ground shadow, then the grid<br>
           d. blended draws, back to front<br>
+          d′. Gaussian splats: one quad per splat, in the order a CPU sort gave (<code>splats.rs</code>: a worker thread on the desktop, right away in the browser), premultiplied-alpha blended, hidden by meshes but writing no depth<br>
           e. wireframe (outlines, or a line list where the GPU cannot draw outlines, as in WebGPU)<br>
           f. highlighted parts, again where hidden (x-ray) and on top
         </div></div></li>
@@ -531,7 +533,8 @@ footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--li
   <div class="section-head"><span class="section-num">06</span><h2>Thumbnails without a GPU</h2></div>
   <p class="lede">File browsers render thumbnails in sandboxed helper processes with no window and often no GPU.
   <code>mv-thumb</code> is a small CPU rasteriser (z-buffer, perspective-correct, base colour and emissive textures, alpha mask)
-  with an automatic three-quarter camera; animation-only files are drawn as bone shapes.</p>
+  with an automatic three-quarter camera; animation-only files are drawn as bone shapes, and Gaussian splats as
+  blended ellipses at the output size over the supersampled meshes.</p>
 
   <div class="flow card">
     <div class="flow-row">
@@ -650,7 +653,7 @@ footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--li
       x: 30, y: 24, w: 210, h: 66, sub: "the app · web",
       role: "The ModelViewer app, and its web build",
       text: "winit window, wgpu renderer, egui UI, orbit camera, animation timeline, updater, screenshot and thumbnail command-line modes, and --register. The same crate builds for wasm32 with web.rs in place of app.rs.",
-      files: "app.rs, viewer.rs, renderer.rs + shader.wgsl, input.rs, command.rs, ui/, env.rs, prepare.rs, remote.rs, update/, web.rs",
+      files: "app.rs, viewer.rs, renderer.rs + shader.wgsl, splats.rs + splat.wgsl, input.rs, command.rs, ui/, env.rs, prepare.rs, remote.rs, update/, web.rs",
       rule: "Platform code lives here. Put input and view commands in input.rs and Viewer::run_command, which the web version shares."
     },
     "mv-shell-win": {
@@ -684,15 +687,15 @@ footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--li
     "mv-thumb": {
       x: 480, y: 176, w: 240, h: 66, sub: "CPU thumbnail renderer",
       role: "Draws a Scene to RGBA8 without a GPU",
-      text: "Z-buffered, perspective-correct rasteriser with an automatic three-quarter camera, base colour and emissive textures, vertex colours and alpha mask. Animation-only files are drawn as bone shapes.",
-      files: "raster.rs, camera.rs, texture.rs, skeleton.rs, shell.rs (size rules shared by Explorer and Quick Look)",
+      text: "Z-buffered, perspective-correct rasteriser with an automatic three-quarter camera, base colour and emissive textures, vertex colours and alpha mask. Animation-only files are drawn as bone shapes; Gaussian splats as sorted, blended ellipses.",
+      files: "raster.rs, camera.rs, texture.rs, skeleton.rs, splat.rs, shell.rs (size rules shared by Explorer and Quick Look)",
       rule: "Platform-independent: no windowing, GPU or OS APIs."
     },
     "mv-core": {
-      x: 300, y: 300, w: 360, h: 70, sub: "glTF · FBX · USD · VOX → Scene",
+      x: 300, y: 300, w: 360, h: 70, sub: "glTF · FBX · USD · VOX · PLY · splats → Scene",
       role: "Model loading, the shared foundation",
-      text: "Turns glTF (.glb, .gltf), FBX, USD (.usd, .usda, .usdc, .usdz) and MagicaVoxel (.vox) into one render-ready Scene: decoded meshes, instances, node tree, skins, animations, materials, RGBA8 images, lights, cameras, bounds. Also animation sampling and CPU skinning, and the model checks.",
-      files: "load.rs (glTF + entry points), data.rs, draco.rs, fbx.rs, usd.rs, vox.rs, scene.rs, anim.rs, check.rs, uri.rs, extensions.rs",
+      text: "Turns glTF (.glb, .gltf), FBX, USD (.usd, .usda, .usdc, .usdz), MagicaVoxel (.vox), PLY and Gaussian splats (.ply, .splat, .spz) into one render-ready Scene: decoded meshes, instances, node tree, skins, animations, materials, RGBA8 images, lights, cameras, splats, bounds. Also animation sampling and CPU skinning, the splat sort, and the model checks.",
+      files: "load.rs (glTF + entry points), data.rs, draco.rs, fbx.rs, usd.rs, vox.rs, ply.rs, splat.rs, spz.rs, scene.rs, anim.rs, check.rs, uri.rs, extensions.rs",
       rule: "Platform-independent and offline: no windowing, GPU, OS or network. Problems are warnings, not failures, wherever the model can still be shown."
     },
     "mv-basisu": {
@@ -805,7 +808,10 @@ footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--li
       "mv-core · usd.rs (openusd)"],
     vox: ["Mesh the voxels",
       "MagicaVoxel's chunks are read directly: each model's visible faces are merged into one-colour rectangles (greedy meshing), the scene graph places the models, and metal, glass and emissive materials come from its MATL chunks.",
-      "mv-core · vox.rs"]
+      "mv-core · vox.rs"],
+    splat: ["Read the splats",
+      "Gaussian splatting's PLY (and SuperSplat's compressed PLY), .splat and .spz (gzip or zstd) become Scene::splats: centres, rotations, sizes, colour and opacity, and view-dependent colour in 8 bits. All three are turned from Y down to Y up. A PLY without splat properties is a mesh, or a point cloud drawn as small splats.",
+      "mv-core · ply.rs, splat.rs, spz.rs"]
   };
   function showFormat(f) {
     document.getElementById("parse-title").textContent = parse[f][0];
@@ -860,7 +866,8 @@ footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--li
   // ---------------------------------------------------------------- where to change what
   var rows = [
     ["load", "Support a new glTF extension", "mv-core/src/load.rs, extensions.rs, docs/formats.md"],
-    ["load", "Add a file extension", "mv_core::FILE_EXTENSIONS, mv-shell-win register::FILE_TYPES, macOS Info.plist + macos.rs, the open dialog, README, docs/formats.md"],
+    ["load", "Add a file extension", "mv_core::FILE_EXTENSIONS, mv-shell-win register::FILE_TYPES, macOS Info.plist + macos.rs, Linux MIME types, the open dialog, remote.rs, README, docs/formats.md (the full list is in AGENTS.md)"],
+    ["view", "Change how Gaussian splats are drawn", "mv-viewer/src/splats.rs + splat.wgsl (window and browser), mv-thumb/src/splat.rs (thumbnails)"],
     ["load", "Fix how FBX or USD converts", "mv-core/src/fbx.rs, usd.rs (test models: tests/models/Cube/make_cube.py)"],
     ["load", "Add a model check", "mv-core/src/check.rs (shown in the Checks card)"],
     ["view", "Add a keyboard shortcut or menu item", "mv-viewer/src/command.rs, then App::run_command or Viewer::run_command"],

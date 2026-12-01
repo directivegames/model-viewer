@@ -258,7 +258,7 @@ impl Viewer {
             file_name: crate::remote::model_name(&prepared.path),
             info: prepared.scene.info.clone(),
             size: prepared.scene.bounds.size(),
-            issues: issues(&prepared),
+            issues: issues(&prepared, scene.upload_note.as_deref()),
             load_ms: prepared.load_ms,
             animations: prepared
                 .scene
@@ -340,6 +340,8 @@ impl Viewer {
         self.scene = Some(scene);
         let mut model = prepared.scene;
         model.images = Vec::new();
+        // The GPU copy (and its sorter) has all the splats need.
+        model.splats = None;
         self.skeleton = Skeleton::new(&model);
         self.joint_positions.clear();
         self.model = Some(model);
@@ -764,6 +766,16 @@ impl Viewer {
         Capture { size, frames }
     }
 
+    /// Sorts the model's splats, if any, for the current view: with `wait`
+    /// before drawing, else on a worker thread (the order arrives in a
+    /// later frame).
+    fn update_splats(&mut self, queue: &wgpu::Queue, wait: bool) {
+        let view = self.camera.view();
+        if let Some(splats) = self.scene.as_mut().and_then(|s| s.splats.as_mut()) {
+            splats.update(queue, &view, wait);
+        }
+    }
+
     /// Draws one frame of the 3D view with `settings` and starts reading it
     /// back (RGBA8, alpha as drawn).
     fn render_view(
@@ -791,6 +803,7 @@ impl Viewer {
         let mut encoder = device.create_command_encoder(&Default::default());
         let viewport = [0.0, 0.0, size.0 as f32, size.1 as f32];
         let highlight = self.highlight();
+        self.update_splats(queue, true);
         self.renderer.render(
             device,
             queue,
@@ -1073,6 +1086,7 @@ impl Viewer {
             label: Some("frame"),
         });
         let highlight = self.highlight();
+        self.update_splats(queue, false);
         self.frame_stats = self.renderer.render(
             device,
             queue,
@@ -1190,7 +1204,7 @@ fn unblend(black: &[u8], white: &[u8]) -> Vec<u8> {
 }
 
 /// The loader's warnings and the checks' findings, errors first.
-fn issues(prepared: &Prepared) -> Vec<mv_core::check::Issue> {
+fn issues(prepared: &Prepared, upload_note: Option<&str>) -> Vec<mv_core::check::Issue> {
     use mv_core::check::{Issue, Severity};
     let mut all: Vec<Issue> = prepared
         .scene
@@ -1201,6 +1215,11 @@ fn issues(prepared: &Prepared) -> Vec<mv_core::check::Issue> {
             message: w.0.clone(),
             hint: Some("Found while loading."),
         })
+        .chain(upload_note.map(|n| Issue {
+            severity: Severity::Warning,
+            message: n.to_owned(),
+            hint: Some("Found while uploading to the GPU."),
+        }))
         .chain(prepared.issues.iter().cloned())
         .collect();
     all.sort_by_key(|i| i.severity);

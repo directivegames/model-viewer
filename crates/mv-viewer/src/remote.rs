@@ -21,7 +21,9 @@ const PROGRESS_EVERY: Duration = Duration::from_millis(100);
 /// Leftover download folders (from a crash) older than this are removed.
 const STALE_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 
-const MODEL_EXTENSIONS: [&str; 8] = ["glb", "gltf", "fbx", "usd", "usda", "usdc", "usdz", "vox"];
+const MODEL_EXTENSIONS: [&str; 11] = [
+    "glb", "gltf", "fbx", "usd", "usda", "usdc", "usdz", "vox", "ply", "splat", "spz",
+];
 
 /// The URL in `path`, if it is an `http://` or `https://` link rather than
 /// a file.
@@ -328,10 +330,10 @@ fn model_file_name(f: &Fetched) -> Result<String, String> {
         Some(ext) => Ok(format!("{}.{ext}", safe_stem(&from_url))),
         None if looks_like_html(f) => Err(
             "the link is a web page, not a model file; use a direct link to a .glb, .gltf, \
-             .fbx, .usdz or .vox file"
+             .fbx, .usdz, .vox, .ply or .spz file"
                 .into(),
         ),
-        None => Err("the link is not a glTF, FBX, USD or MagicaVoxel file".into()),
+        None => Err("the link is not a glTF, FBX, USD, MagicaVoxel, PLY or splat file".into()),
     }
 }
 
@@ -356,6 +358,11 @@ fn sniff(bytes: &[u8]) -> Option<&'static str> {
         Some("usdz")
     } else if text("VOX ") {
         Some("vox")
+    } else if text("ply\n") || text("ply\r\n") {
+        Some("ply")
+    } else if text("NGSP") || bytes.starts_with(&[0x1f, 0x8b]) {
+        // .spz (gzip, or version 4); a .splat has no signature.
+        Some("spz")
     } else if bytes.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'{')
         && String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]).contains("\"asset\"")
     {
@@ -684,6 +691,9 @@ URL=https://example.com/a.glb
         assert_eq!(sniff(b"#usda 1.0"), Some("usda"));
         assert_eq!(sniff(b"PK\x03\x04...."), Some("usdz"));
         assert_eq!(sniff(b"VOX \x96\0\0\0MAIN"), Some("vox"));
+        assert_eq!(sniff(b"ply\nformat ascii 1.0"), Some("ply"));
+        assert_eq!(sniff(b"\x1f\x8b\x08\0"), Some("spz"));
+        assert_eq!(sniff(b"NGSP\x04\0\0\0"), Some("spz"));
         assert_eq!(
             sniff(b"  {\"asset\": {\"version\": \"2.0\"}}"),
             Some("gltf")

@@ -109,6 +109,31 @@
 				<string>com.ephtracy.magicavoxel.vox</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>PLY Model</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Default</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.polygon-file-format</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Gaussian Splats</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Default</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.antimatter15.splat</string>
+				<string>com.nianticlabs.spz</string>
+			</array>
+		</dict>
 	</array>
 
 	<!-- macOS has no glTF types of its own (files get dyn.* identifiers), so
@@ -246,6 +271,67 @@
 				<key>public.filename-extension</key>
 				<array>
 					<string>vox</string>
+				</array>
+			</dict>
+		</dict>
+		<!-- macOS declares PLY itself; this matters only where it does not. -->
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>public.polygon-file-format</string>
+			<key>UTTypeDescription</key>
+			<string>PLY Model</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+				<string>public.3d-content</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>ply</string>
+				</array>
+			</dict>
+		</dict>
+		<!-- The splat formats have no declared types; these are named after
+		     their authors (antimatter15's .splat, Niantic's .spz). -->
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.antimatter15.splat</string>
+			<key>UTTypeDescription</key>
+			<string>Gaussian Splats</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+				<string>public.3d-content</string>
+			</array>
+			<key>UTTypeReferenceURL</key>
+			<string>https://github.com/antimatter15/splat</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>splat</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.nianticlabs.spz</string>
+			<key>UTTypeDescription</key>
+			<string>Gaussian Splats (SPZ)</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+				<string>public.3d-content</string>
+			</array>
+			<key>UTTypeReferenceURL</key>
+			<string>https://github.com/nianticlabs/spz</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>spz</string>
 				</array>
 			</dict>
 		</dict>

@@ -53,6 +53,33 @@ are turned into meshes on load (`crates/mv-core/src/vox.rs`):
 | Units | Z up turned to Y up; one voxel is one metre, as in MagicaVoxel's own OBJ export |
 | Not yet | animation frames (the first frame is shown) |
 
+## Gaussian splats (`.ply`, `.splat`, `.spz`)
+
+A Gaussian splatting capture is millions of soft, coloured ellipsoids
+("splats") instead of triangles. They load into the scene's splats
+(`crates/mv-core/src/splat.rs`, `ply.rs`, `spz.rs`) and are drawn sorted
+back to front and blended, over and behind any meshes, in the window,
+the browser and the thumbnails.
+
+| | |
+|---|---|
+| Files | the PLY files Gaussian splatting training writes (binary or ASCII), SuperSplat's compressed `.ply`, antimatter15's `.splat`, Niantic's `.spz` (versions 2 to 4) |
+| Colour | the base colour, opacity and view-dependent colour (spherical harmonics up to degree 3, stored in 8 bits; degree 4 keeps its first three degrees); `.splat` has no view-dependent colour |
+| Units | turned from Gaussian splatting's Y down to Y up; also `.spz`, whose specification says Y up but whose files (World Labs' Marble exports, Spark's samples) are Y down |
+| Framing | the view frames most of the splats, leaving out the 2% farthest along each axis: captures often have stray splats far out |
+| Shading | splats are drawn as captured: lighting, shadows, the shading modes and the materials and textures lists do not apply; Exposure does |
+| Limits | the GPU must hold the splats in one buffer (about 3 million in a browser, more on the desktop); beyond that the rest are left out, with a note in the Checks card. In the browser, splats are re-sorted on every frame the view moves, so captures of millions of splats turn less smoothly there |
+| Not yet | glTF's `KHR_gaussian_splatting`, PlayCanvas `.sog` |
+
+## PLY (`.ply`)
+
+A `.ply` that is not a splat capture is a mesh or a point cloud:
+
+| | |
+|---|---|
+| Meshes | faces of any number of corners (as triangle fans), normals (else smoothed), vertex colours and alpha, UVs; drawn two-sided; texture images named in comments are not loaded |
+| Point clouds | vertices without faces are drawn as round splats about as wide as the gaps between the points, in their colour (else grey) |
+
 ## Models on the web
 
 **File → Open URL** (or a link on the command line) downloads the model

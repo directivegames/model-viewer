@@ -594,6 +594,7 @@ fn convert(stage: &usd::Stage, assets: &Assets, options: &LoadOptions) -> Result
         images: materials.images,
         lights: Vec::new(),
         cameras: Vec::new(),
+        splats: None,
         bounds: Aabb::EMPTY,
         info,
         warnings,

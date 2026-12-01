@@ -22,7 +22,11 @@ pub struct Scene {
     pub lights: Vec<Light>,
     /// Cameras placed by nodes.
     pub cameras: Vec<Camera>,
-    /// World-space bounds of all instanced geometry.
+    /// Gaussian splats, in world space (Gaussian splatting captures and
+    /// point clouds).
+    pub splats: Option<crate::splat::Splats>,
+    /// World-space bounds of all instanced geometry and of most splats
+    /// (see [`crate::splat::Splats::core_bounds`]).
     pub bounds: Aabb,
     pub info: ModelInfo,
     /// Non-fatal problems found while loading.
@@ -37,7 +41,7 @@ impl Scene {
     /// Animations but nothing to draw: an animation clip meant for a model
     /// elsewhere (see [`crate::LoadOptions::animation_only`]).
     pub fn is_animation_only(&self) -> bool {
-        self.info.triangles == 0 && !self.animations.is_empty()
+        self.info.triangles == 0 && self.info.splats == 0 && !self.animations.is_empty()
     }
 
     /// Iterates over every drawn primitive with its world transform.
@@ -478,6 +482,8 @@ pub struct ModelInfo {
     pub triangles: usize,
     /// Drawn vertices, counting every instance.
     pub vertices: usize,
+    /// Gaussian splats.
+    pub splats: usize,
     pub meshes: usize,
     pub primitives: usize,
     pub nodes: usize,

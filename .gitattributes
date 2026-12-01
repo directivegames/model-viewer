@@ -9,3 +9,6 @@
 *.usdz binary
 *.usdc binary
 *.vox binary
+*.ply binary
+*.splat binary
+*.spz binary

@@ -12,9 +12,10 @@ use wgpu::util::DeviceExt;
 
 use crate::camera::OrbitCamera;
 use crate::prepare::Prepared;
+use crate::splats::{GpuSplats, SplatPipeline};
 
 pub const SAMPLE_COUNT: u32 = 4;
-const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// Width and height of the key light's shadow map.
 const SHADOW_SIZE: u32 = 2048;
 /// Opacity of the model's shadow on the ground at its darkest.
@@ -71,6 +72,8 @@ pub struct FrameStats {
     /// wireframe overlay).
     pub triangles: u64,
     pub vertices: u64,
+    /// Gaussian splats drawn.
+    pub splats: u64,
 }
 
 /// User-visible render settings. The window saves them between runs
@@ -334,6 +337,7 @@ pub struct Renderer {
     /// wireframe; without it (WebGPU), each primitive gets a line list of
     /// its triangles' edges instead.
     polygon_lines: bool,
+    splats: SplatPipeline,
 }
 
 /// One primitive's GPU buffers.
@@ -385,6 +389,10 @@ pub struct GpuScene {
     /// The file's lights in the current pose.
     pub lights: Vec<GpuLight>,
     pub bounds: mv_core::Aabb,
+    /// The model's Gaussian splats, if it has any.
+    pub splats: Option<GpuSplats>,
+    /// What could not be uploaded (splats beyond what the GPU holds).
+    pub upload_note: Option<String>,
 }
 
 impl Renderer {
@@ -779,6 +787,7 @@ impl Renderer {
             polygon_lines: device
                 .features()
                 .contains(wgpu::Features::POLYGON_MODE_LINE),
+            splats: SplatPipeline::new(device, format),
         }
     }
 
@@ -1126,6 +1135,13 @@ impl Renderer {
             ],
         });
 
+        let (splats, upload_note) = match &scene.splats {
+            Some(s) => {
+                let (gpu, note) = self.splats.upload(device, s);
+                (Some(gpu), note)
+            }
+            None => (None, None),
+        };
         let mut gpu = GpuScene {
             primitives,
             materials: material_bgs,
@@ -1138,6 +1154,8 @@ impl Renderer {
             skin_bases,
             lights: Vec::new(),
             bounds: scene.bounds,
+            splats,
+            upload_note,
         };
         gpu.update(queue, scene, &Pose::rest(scene));
         gpu
@@ -1438,6 +1456,19 @@ impl Renderer {
         for (d, _) in &blended {
             draw_one(&mut pass, d, &self.pipelines[&key_of(d)]);
         }
+        let splats = scene.splats.as_ref().map_or(0, |s| s.count);
+        if let Some(s) = &scene.splats {
+            self.splats.draw(
+                queue,
+                &mut pass,
+                s,
+                camera.view(),
+                camera.proj(aspect),
+                camera.eye(),
+                viewport,
+                2f32.powf(settings.exposure),
+            );
+        }
         if wire {
             let pipeline = &self.pipelines[&WIRE];
             for d in order.iter().chain(blended.iter().map(|(d, _)| d)) {
@@ -1467,7 +1498,9 @@ impl Renderer {
             draw_calls: model_draws * (1 + wire as u32 + shadows as u32)
                 + xray.len() as u32
                 + settings.grid as u32
-                + ground as u32,
+                + ground as u32
+                + (splats > 0) as u32,
+            splats: splats as u64,
             ..Default::default()
         };
         for d in order.iter().chain(blended.iter().map(|(d, _)| d)) {

@@ -1,7 +1,7 @@
 //! Model Viewer: a desktop viewer for glTF models.
 //!
 //! ```text
-//! ModelViewer [model.glb|.gltf|.fbx|.usd|.usda|.usdc|.usdz|.vox|https://…]
+//! ModelViewer [model.glb|.gltf|.fbx|.usd|.usda|.usdc|.usdz|.vox|.ply|.splat|.spz|https://…]
 //! ModelViewer --screenshot out.png [--size 1280x800] [--no-ui] [--shading normals] model.glb
 //! ModelViewer --register [--all-users] | --unregister [--all-users]
 //! ModelViewer --update
@@ -38,6 +38,7 @@ mod renderer;
 #[cfg(not(target_arch = "wasm32"))]
 mod screenshot;
 mod skeleton;
+mod splats;
 mod stats;
 #[cfg(not(target_arch = "wasm32"))]
 mod thumbnail;
@@ -75,7 +76,8 @@ mod native {
 Usage:
   ModelViewer [model]
       Open a glTF (.glb, .gltf), FBX (.fbx), USD (.usd, .usda, .usdc,
-      .usdz) or MagicaVoxel (.vox) model: a file, or an https:// link to one
+      .usdz), MagicaVoxel (.vox), PLY (.ply) or Gaussian splat (.ply,
+      .splat, .spz) model: a file, or an https:// link to one
   ModelViewer --screenshot <out.png> [options] <model>
   ModelViewer --register [--all-users]
       Open model files with this program (Windows). With --all-users

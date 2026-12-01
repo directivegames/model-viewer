@@ -31,6 +31,9 @@ pub struct Env<'a> {
 /// Whether the model has materials and textures to list.
 #[derive(Debug, Clone, Copy)]
 pub struct Lists {
+    /// The model has triangles (lighting, shadows and the wireframe act on
+    /// them; Gaussian splats are drawn as captured).
+    pub meshes: bool,
     pub materials: bool,
     pub textures: bool,
     /// The file's lights light the model (they cast no shadows).
@@ -66,24 +69,37 @@ pub fn show(
                         ui.spacing_mut().item_spacing = egui::vec2(2.0, 4.0);
                         let shaded =
                             s.shading == Shading::Shaded && s.debug != DebugView::DrawCalls;
+                        const SPLATS: &str = "Splats are drawn as captured, without lighting";
+                        let meshes = lists.meshes;
                         wrap_for(ui, "Lighting", "L");
-                        ui.add_enabled_ui(shaded, |ui| {
+                        ui.add_enabled_ui(meshes && shaded, |ui| {
                             key_toggle(ui, "Lighting", "L", &mut s.lighting)
                         })
                         .response
-                        .on_disabled_hover_text("Lighting applies to the Shaded view");
+                        .on_disabled_hover_text(if meshes {
+                            "Lighting applies to the Shaded view"
+                        } else {
+                            SPLATS
+                        });
                         wrap_for(ui, "Shadows", "S");
-                        ui.add_enabled_ui(shaded && s.lighting && !lists.file_lights, |ui| {
-                            key_toggle(ui, "Shadows", "S", &mut s.shadows)
-                        })
+                        ui.add_enabled_ui(
+                            meshes && shaded && s.lighting && !lists.file_lights,
+                            |ui| key_toggle(ui, "Shadows", "S", &mut s.shadows),
+                        )
                         .response
-                        .on_disabled_hover_text(if lists.file_lights {
+                        .on_disabled_hover_text(if !meshes {
+                            "Splats cast no shadows"
+                        } else if lists.file_lights {
                             "The file's lights cast no shadows"
                         } else {
                             "Shadows need lighting, in the Shaded view"
                         });
                         wrap_for(ui, "Wireframe", "W");
-                        key_toggle(ui, "Wireframe", "W", &mut s.wireframe);
+                        ui.add_enabled_ui(meshes, |ui| {
+                            key_toggle(ui, "Wireframe", "W", &mut s.wireframe)
+                        })
+                        .response
+                        .on_disabled_hover_text("Splats have no triangles to outline");
                         key_toggle(ui, "Grid", "G", &mut s.grid);
                         // One debug view at a time: each turns the others off.
                         let views = [

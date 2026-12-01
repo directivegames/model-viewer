@@ -44,10 +44,23 @@ impl Camera {
         let right = forward.cross(world_up).normalize();
         let up = right.cross(forward);
 
-        let points: Vec<Vec3> = scene
+        let mut points: Vec<Vec3> = scene
             .draws()
             .flat_map(|(p, m)| p.positions.iter().map(move |&v| m.transform_point3(v)))
             .collect();
+        // Splats inside the scene's bounds (which leave out stray ones far
+        // away), a sample of them.
+        if let Some(splats) = &scene.splats {
+            let step = splats.len().div_ceil(50_000).max(1);
+            let b = scene.bounds;
+            points.extend(
+                splats
+                    .positions
+                    .iter()
+                    .step_by(step)
+                    .filter(|p| p.cmpge(b.min).all() && p.cmple(b.max).all()),
+            );
+        }
         let frame = Frame {
             points: &points,
             right,

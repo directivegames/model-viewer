@@ -810,6 +810,7 @@ impl App {
             .add_filter("FBX", &["fbx"])
             .add_filter("USD", &["usd", "usda", "usdc", "usdz"])
             .add_filter("MagicaVoxel", &["vox"])
+            .add_filter("PLY and Gaussian splats", &["ply", "splat", "spz"])
             .add_filter("All files", &["*"])
             .pick_file();
         if let Some(path) = picked {

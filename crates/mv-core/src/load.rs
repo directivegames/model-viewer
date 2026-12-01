@@ -53,10 +53,18 @@ pub enum Format {
     Usd,
     /// MagicaVoxel voxel models: `.vox`.
     Vox,
+    /// PLY: Gaussian splats, a mesh or a point cloud.
+    Ply,
+    /// antimatter15's `.splat` (Gaussian splats).
+    Splat,
+    /// Niantic's `.spz` (compressed Gaussian splats).
+    Spz,
 }
 
 /// Every file extension the loader reads (lower case, without the dot).
-pub const FILE_EXTENSIONS: &[&str] = &["glb", "gltf", "fbx", "usd", "usda", "usdc", "usdz", "vox"];
+pub const FILE_EXTENSIONS: &[&str] = &[
+    "glb", "gltf", "fbx", "usd", "usda", "usdc", "usdz", "vox", "ply", "splat", "spz",
+];
 
 impl Format {
     /// The format a file extension stands for.
@@ -66,12 +74,17 @@ impl Format {
             "fbx" => Format::Fbx,
             "usd" | "usda" | "usdc" | "usdz" => Format::Usd,
             "vox" => Format::Vox,
+            "ply" => Format::Ply,
+            "splat" => Format::Splat,
+            "spz" => Format::Spz,
             _ => return None,
         })
     }
 
     /// The format of a file from its first bytes. Anything that is not
-    /// recognisably FBX, USD or a voxel model is taken as glTF (JSON or GLB).
+    /// recognisably another format is taken as glTF (JSON or GLB). A
+    /// `.splat` file has no signature: data that is neither glTF nor
+    /// anything else, made of plausible splats, is taken as one.
     pub fn sniff(bytes: &[u8]) -> Format {
         let text = |prefix: &str| {
             let start = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
@@ -86,6 +99,21 @@ impl Format {
             Format::Usd
         } else if bytes.starts_with(b"VOX ") {
             Format::Vox
+        } else if bytes.starts_with(
+            b"ply
+",
+        ) || bytes.starts_with(
+            b"ply
+",
+        ) {
+            Format::Ply
+        } else if crate::spz::sniff(bytes) {
+            Format::Spz
+        } else if !bytes.starts_with(b"glTF")
+            && !text("{")
+            && crate::splat::looks_like_dot_splat(bytes)
+        {
+            Format::Splat
         } else {
             Format::Gltf
         }
@@ -103,6 +131,9 @@ pub fn load_path(path: &Path, options: &LoadOptions) -> Result<Scene> {
         Some(Format::Fbx) => crate::fbx::load_path(path, options),
         Some(Format::Usd) => crate::usd::load_path(path, options),
         Some(Format::Vox) => crate::vox::load_slice(&std::fs::read(path)?),
+        Some(Format::Ply) => crate::ply::load_slice(&std::fs::read(path)?),
+        Some(Format::Splat) => load_dot_splat(&std::fs::read(path)?),
+        Some(Format::Spz) => crate::spz::load_slice(&std::fs::read(path)?),
         Some(Format::Gltf) => {
             let bytes = std::fs::read(path)?;
             load_gltf(&bytes, Folder::from_dir(path.parent()), options)
@@ -168,9 +199,16 @@ fn load_in(bytes: &[u8], folder: Folder, options: &LoadOptions) -> Result<Scene>
         Format::Fbx => crate::fbx::load_slice(bytes, folder, options),
         Format::Usd => crate::usd::load_slice(bytes, folder, options),
         Format::Vox => crate::vox::load_slice(bytes),
+        Format::Ply => crate::ply::load_slice(bytes),
+        Format::Splat => load_dot_splat(bytes),
+        Format::Spz => crate::spz::load_slice(bytes),
         Format::Gltf => load_gltf(bytes, folder, options),
     };
     accept(scene, options)
+}
+
+fn load_dot_splat(bytes: &[u8]) -> Result<Scene> {
+    crate::splat::load_dot_splat(bytes)?.into_scene(".splat".into(), Vec::new())
 }
 
 /// Refuses an animation-only scene unless `options` accept one.
@@ -263,6 +301,7 @@ fn load_gltf(bytes: &[u8], folder: Folder, options: &LoadOptions) -> Result<Scen
         images,
         lights,
         cameras,
+        splats: None,
         bounds: Aabb::EMPTY,
         info,
         warnings,
@@ -298,7 +337,11 @@ pub(crate) fn finish(mut scene: Scene) -> Result<Scene> {
             }
         }
     }
-    if scene.info.triangles == 0 {
+    if let Some(splats) = &scene.splats {
+        scene.info.splats = splats.len();
+        bounds.union(&splats.core_bounds());
+    }
+    if scene.info.triangles == 0 && scene.info.splats == 0 {
         if scene.animations.is_empty() {
             return Err(Error::Empty);
         }

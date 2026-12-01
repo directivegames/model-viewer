@@ -5,12 +5,14 @@
 //! command-line tools. It draws a three-quarter view framed tightly around the
 //! model, with base colour and emissive textures, vertex colours, alpha mask
 //! and blend, and simple key/fill/ambient lighting. A file with animations
-//! but no mesh shows its skeleton.
+//! but no mesh shows its skeleton. Gaussian splats are drawn as blended
+//! ellipses over the meshes.
 
 mod camera;
 mod raster;
 pub mod shell;
 mod skeleton;
+mod splat;
 mod texture;
 
 use std::path::Path;
@@ -104,5 +106,8 @@ pub fn render(scene: &Scene, options: &ThumbOptions) -> RgbaImage {
     );
     let mut target = raster::Target::new(size * ss, size * ss);
     raster::draw_scene(&mut target, scene, &camera);
+    if let Some(splats) = &scene.splats {
+        splat::draw(&mut target, ss, splats, &camera);
+    }
     target.resolve(ss, options.background)
 }

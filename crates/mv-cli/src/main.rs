@@ -10,7 +10,7 @@ const USAGE: &str = "\
 Usage: mv-thumb <model> <out.png> [options]
 
 Models: glTF (.glb, .gltf), FBX (.fbx), USD (.usd, .usda, .usdc, .usdz),
-MagicaVoxel (.vox).
+MagicaVoxel (.vox), PLY (.ply), Gaussian splats (.ply, .splat, .spz).
 
 Options:
   --size <px>          Output width and height (default 256)

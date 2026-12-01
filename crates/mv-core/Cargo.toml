@@ -17,6 +17,10 @@ openusd = { version = "0.9.0", default-features = false }
 openusd-schemas = { version = "0.9.0", default-features = false, features = ["geom", "shade", "skel"] }
 # In-memory .usdz (thumbnails): its files are stored uncompressed.
 zip = { version = "9.9", default-features = false }
+# .spz splats: gzip (versions 2 and 3) and zstd (version 4); both pure
+# Rust, and already compiled for PNG and (on the web) Basis textures.
+flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
+ruzstd = "0.7.3"
 # The C and C++ libraries below also build for the web (wasm32) with clang,
 # without a C library: meshopt brings its own headers, ufbx is compiled
 # with UFBX_NO_LIBC (see `.cargo/config.toml` and `ufbx_libc.rs`), and

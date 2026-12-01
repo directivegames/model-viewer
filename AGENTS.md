@@ -52,16 +52,21 @@ screenshots (`docs/images/`, made with `--screenshot`, commands in
   `docs/formats.md` in step).
 - File formats: `mv-core` loads glTF (`load.rs`), FBX (`fbx.rs`, through the
   ufbx C library), USD (`usd.rs`, through the pure-Rust `openusd`, with UsdSkel skinning and
-  animation from `openusd-schemas`) and MagicaVoxel `.vox` (`vox.rs`, own
-  parser and greedy mesher) into
-  the same `Scene`. A new file extension goes in `mv_core::FILE_EXTENSIONS`,
+  animation from `openusd-schemas`), MagicaVoxel `.vox` (`vox.rs`, own
+  parser and greedy mesher), PLY (`ply.rs`: meshes, point clouds and
+  Gaussian splats) and the splat formats `.splat` and `.spz` (`splat.rs`,
+  `spz.rs`) into
+  the same `Scene`. Splats live in `Scene::splats`: the viewer draws them
+  with `splats.rs` and `splat.wgsl` (sorted on a worker thread, in the
+  browser right away), thumbnails with `mv-thumb/src/splat.rs`. A new file extension goes in `mv_core::FILE_EXTENSIONS`,
   `mv-shell-win`'s `register::FILE_TYPES` (a test keeps them equal), the
   macOS `Info.plist` types (and the Quick Look extension's) and `macos.rs`,
   the Linux MIME types (`platform/linux/*.xml`, `.desktop`, `.thumbnailer`),
   the open dialog, `remote.rs` (link sniffing), the README, the platform
   READMEs and `docs/formats.md`.
   `tests/models/Cube/make_cube.py` writes the FBX and USD test models,
-  `tests/models/Voxels/make_vox.py` the `.vox` ones.
+  `tests/models/Voxels/make_vox.py` the `.vox` ones,
+  `tests/models/Splats/make_splats.py` the splat and PLY ones.
   A file with animations but no meshes loads only with
   `LoadOptions::animation_only` (the viewer and thumbnails set it); the
   viewer shows its node hierarchy as the skeleton (`skeleton.rs`) and

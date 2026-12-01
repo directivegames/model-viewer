@@ -290,6 +290,7 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
             viewbar::Bones::Available
         };
         let lists = viewbar::Lists {
+            meshes: model.is_some_and(|m| m.info.triangles > 0),
             materials: model.is_some_and(|m| !m.materials.is_empty()),
             textures: model.is_some_and(|m| !m.textures.is_empty()),
             file_lights: settings.file_lights && model.is_some_and(|m| m.lights > 0),
@@ -387,9 +388,9 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
     } else if model.is_none() {
         // A model's textures come with it when its folder is dropped.
         let what = if cfg!(target_arch = "wasm32") {
-            "a glTF, FBX, USD or VOX file (or its folder)"
+            "a glTF, FBX, USD, VOX, PLY or splat file (or its folder)"
         } else {
-            "a glTF, FBX, USD or VOX file"
+            "a glTF, FBX, USD, VOX, PLY or splat file"
         };
         Some((
             format!("Drop {what} here, press {open_key}, or {url_key} to open a link"),
@@ -543,6 +544,9 @@ fn stats_overlay(
                         ("Vertices", thousands(s.frame.vertices as usize)),
                         ("Draw calls", s.frame.draw_calls.to_string()),
                     ];
+                    if s.frame.splats > 0 {
+                        rows.insert(1, ("Splats", thousands(s.frame.splats as usize)));
+                    }
                     if texture_bytes > 0 {
                         rows.push(("Textures", textures::megabytes(texture_bytes)));
                     }

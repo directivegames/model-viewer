@@ -8,6 +8,10 @@
 //! conventions (Y up, metres, metallic-roughness materials); see the `fbx`,
 //! `usd` and `vox` modules for what is kept.
 //!
+//! Gaussian splats (`.ply`, `.splat`, `.spz`) load into [`Scene::splats`]
+//! ([`splat::Splats`]); a `.ply` can also hold a mesh or a point cloud (drawn
+//! as small splats).
+//!
 //! Loading is tolerant: a texture that cannot be decoded or an external file
 //! that cannot be read is skipped with a [`Warning`] instead of failing the
 //! whole model, so thumbnails can still show the geometry.
@@ -27,7 +31,10 @@ mod error;
 pub mod extensions;
 mod fbx;
 mod load;
+mod ply;
 mod scene;
+pub mod splat;
+mod spz;
 #[cfg(target_arch = "wasm32")]
 mod ufbx_libc;
 mod uri;
