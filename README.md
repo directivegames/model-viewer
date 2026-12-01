@@ -87,16 +87,21 @@ and `.usdz` always work.
 
 ![Inside a Gaussian splat capture of a library, in fly mode](docs/images/splats.png)
 
+*An elegant library with a fireplace, one of [World Labs](https://www.worldlabs.ai/)'
+example worlds (2 million splats), seen from inside in fly mode. Open
+[the same file](https://wlt-ai-cdn.art/example_exports/elegant_library_with_fireplace/elegant_library_with_fireplace_2m.spz)
+with Ctrl+L (Cmd+L on a Mac) to try it.*
+
 Gaussian splatting captures, the photoreal 3D scans made from photos or
 video, open like any other model: in the app, in the browser and as
 thumbnails. Export them as `.ply` (also SuperSplat's compressed `.ply`),
 `.splat` or `.spz` from tools such as World Labs Marble, Polycam,
 Scaniverse, Luma or SuperSplat, or train them yourself with Gaussian
 splatting. Captures of millions of splats turn smoothly in the app, with
-their view-dependent colour. Splats are drawn as captured, so lighting, shadows, wireframe and
-the shading modes don't apply to them. Captures often have stray splats far
-out; the view frames the scene without them. To look around inside a
-captured room or street, use fly mode (**F**).
+their view-dependent colour. Splats are drawn as captured, so lighting,
+shadows, wireframe and the shading modes don't apply to them. Captures
+often have stray splats far out; the view frames the scene without them.
+To look around inside a captured room or street, use fly mode (**F**).
 
 ## Lighting
 
