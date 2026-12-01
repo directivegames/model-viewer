@@ -23,7 +23,6 @@ pub enum Command {
     /// with a transparent background (Ctrl/Cmd+Shift+S).
     SaveView,
     SaveViewTransparent,
-    Frame,
     Reset,
     Shading(Shading),
     Lighting,
@@ -43,6 +42,8 @@ pub enum Command {
     Skeleton,
     /// View from the file's next camera (C).
     NextCamera,
+    /// Fly mode (F): WASD move, the mouse looks around.
+    Fly,
     Vsync,
     /// Step a paused animation back / forward one frame (Left / Right).
     PrevFrame,
@@ -59,7 +60,6 @@ pub const ALL: [Command; 29] = [
     Command::CopyView,
     Command::SaveView,
     Command::SaveViewTransparent,
-    Command::Frame,
     Command::Reset,
     Command::Shading(Shading::Shaded),
     Command::Shading(Shading::BaseColor),
@@ -76,6 +76,7 @@ pub const ALL: [Command; 29] = [
     Command::DrawCalls,
     Command::Skeleton,
     Command::NextCamera,
+    Command::Fly,
     Command::Vsync,
     Command::PrevFrame,
     Command::NextFrame,
@@ -94,7 +95,6 @@ impl Command {
             Command::SaveView => "save-view",
             Command::SaveViewTransparent => "save-view-transparent",
             Command::Quit => "quit",
-            Command::Frame => "frame",
             Command::Reset => "reset",
             Command::Shading(Shading::Shaded) => "shading-shaded",
             Command::Shading(Shading::BaseColor) => "shading-base-colour",
@@ -111,6 +111,7 @@ impl Command {
             Command::DrawCalls => "draw-calls",
             Command::Skeleton => "skeleton",
             Command::NextCamera => "next-camera",
+            Command::Fly => "fly",
             Command::Vsync => "vsync",
             Command::PrevFrame => "previous-frame",
             Command::NextFrame => "next-frame",
@@ -127,7 +128,7 @@ impl Command {
     /// The command for a key pressed without Ctrl/Cmd (lower case).
     pub fn from_key(key: &str) -> Option<Command> {
         Some(match key {
-            "f" => Command::Frame,
+            "f" => Command::Fly,
             "r" => Command::Reset,
             "w" => Command::Wireframe,
             "g" => Command::Grid,

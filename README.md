@@ -44,8 +44,8 @@ nothing open, they're also listed in the middle of the window. On Windows
 you can drag a link straight from your browser onto the window, and on any
 system you can drop a `.url` or `.webloc` shortcut.
 
-Drag to orbit, right-drag to pan, scroll to zoom. Press **F** to frame the
-model and **R** to reset the view.
+Drag to orbit, right-drag to pan, scroll to zoom. Press **R** to reset the
+view, and **F** to fly through large scenes with W A S D and the mouse.
 
 Click a part of the model to see what it is: it's highlighted, and a card
 at the top right shows its node, mesh, material and triangle count. Press
@@ -82,6 +82,19 @@ Finder.
 
 A `.gltf` that keeps its data in separate files gets no thumbnail; `.glb`
 and `.usdz` always work.
+
+## Gaussian splats
+
+Gaussian splatting captures, the photoreal 3D scans made from photos or
+video, open like any other model: in the app, in the browser and as
+thumbnails. Export them as `.ply` (also SuperSplat's compressed `.ply`),
+`.splat` or `.spz` from tools such as World Labs Marble, Polycam,
+Scaniverse, Luma or SuperSplat, or train them yourself with Gaussian
+splatting. Captures of millions of splats turn smoothly in the app, with
+their view-dependent colour. Splats are drawn as captured, so lighting, shadows, wireframe and
+the shading modes don't apply to them. Captures often have stray splats far
+out; the view frames the scene without them. To look around inside a
+captured room or street, use fly mode (**F**).
 
 ## Lighting
 
@@ -172,10 +185,11 @@ shadow, for use in documents and slides.
 |---|---|
 | Click | Inspect a part |
 | Esc | Clear the selection |
-| `F`, double-click | Frame the model |
 | `R`, Home | Reset the view |
 | `1` `2` `3` `4` | Shaded, base colour, normals, UV checker |
 | `C` | View from the file's next camera |
+| `F` | Fly mode on or off (Esc also stops) |
+| `W` `A` `S` `D`, `Q` `E` | Flying: move; down, up (hold Shift to go faster) |
 | `L` `S` `W` `G` | Lighting, shadows, wireframe, grid |
 | `B` | Skeleton: off, bones, bones and names |
 | `M`, `T` | Materials list, textures list |
@@ -192,6 +206,16 @@ shadow, for use in documents and slides.
 | Ctrl+Shift+S (Cmd+Shift+S) | Save the view with a transparent background |
 
 Click an end of the axis gizmo (bottom right) to look along that axis.
+
+### Fly mode: `F`
+
+To move through a large scene (a building, a level, a splat capture) rather
+than orbit it, press **F** or click **Fly** in the bar at the top. **W A S D**
+move, **Q** and **E** go down and up, **Shift** goes four times as fast;
+the mouse pointer is hidden and moving the mouse looks around, and the
+wheel changes the speed. Press **F** or **Esc** to orbit again and get the
+pointer back. While flying, W, S and D move instead of switching
+the wireframe, shadows and draw calls.
 
 ## Updates
 

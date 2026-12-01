@@ -34,10 +34,14 @@ Controls
   (Nodes card)                   click a node to highlight everything under
                                  it; then Up / Down move through the tree and
                                  Left / Right close and open the selected node
-  Double-click, F                frame the model
   R, Home                        reset the view
   1 / 2 / 3 / 4                  shaded / base colour / normals / UV checker
   C                              view from the file's next camera
+  F                              fly mode, to move through large scenes:
+                                 W A S D move, Q / E down and up, Shift
+                                 faster, the mouse looks around (its pointer
+                                 is hidden), the wheel sets the speed; F or
+                                 Esc to orbit again
   (bar at the top)               Environment: the studio, an .hdr image of
                                  your own, or a plain background colour
   (View panel)                   Exposure: brighter or darker

@@ -111,6 +111,9 @@ pub struct Settings {
     pub environment_background: bool,
     /// Linear RGB.
     pub background: [f32; 3],
+    /// Fly mode (F): WASD move through the scene and dragging looks
+    /// around. Not saved: the viewer always starts orbiting.
+    pub fly: bool,
 }
 
 /// The debug views (M, T, D); one at a time.
@@ -149,6 +152,7 @@ impl Default for Settings {
             exposure: 0.0,
             environment_background: true,
             background: [0.045, 0.05, 0.06],
+            fly: false,
         }
     }
 }

@@ -27,7 +27,7 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_time::{Duration, Instant};
 use winit::application::ApplicationHandler;
-use winit::event::WindowEvent;
+use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
 use winit::platform::web::{EventLoopExtWebSys, WindowAttributesExtWebSys, WindowExtWebSys};
 use winit::window::{Window, WindowId};
@@ -229,9 +229,24 @@ impl ApplicationHandler<WebEvent> for WebApp {
         }
     }
 
+    /// Mouse motion while the mouse is locked for flying.
+    fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
+        let Some(state) = &mut self.state else { return };
+        if let DeviceEvent::MouseMotion { delta } = event
+            && let Outcome::Redraw = state.input.mouse_motion(&mut state.viewer, delta)
+        {
+            state.window.request_redraw();
+        }
+    }
+
     fn window_event(&mut self, _: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         let Some(state) = &mut self.state else { return };
-        let response = state.egui_state.on_window_event(&state.window, &event);
+        // While the mouse is locked for flying, the UI does not see it.
+        let response = if state.input.locked() && crate::input::is_pointer(&event) {
+            egui_winit::EventResponse::default()
+        } else {
+            state.egui_state.on_window_event(&state.window, &event)
+        };
         if response.repaint && !matches!(event, WindowEvent::RedrawRequested) {
             state.window.request_redraw();
         }
@@ -249,14 +264,22 @@ impl ApplicationHandler<WebEvent> for WebApp {
                     self.ui_action(action);
                 }
             }
-            _ => match state
-                .input
-                .handle(&mut state.viewer, &event, egui_pointer, egui_keys)
-            {
-                Outcome::None => {}
-                Outcome::Redraw => state.window.request_redraw(),
-                Outcome::Command(command) => self.run_command(command),
-            },
+            _ => {
+                if !egui_pointer {
+                    state
+                        .input
+                        .lock_on_click(&state.window, &state.viewer, &event);
+                }
+                let outcome =
+                    state
+                        .input
+                        .handle(&mut state.viewer, &event, egui_pointer, egui_keys);
+                match outcome {
+                    Outcome::None => {}
+                    Outcome::Redraw => state.window.request_redraw(),
+                    Outcome::Command(command) => self.run_command(command),
+                }
+            }
         }
     }
 }
@@ -414,6 +437,11 @@ impl WebApp {
             Command::CopyView | Command::SaveView | Command::SaveViewTransparent => {}
             _ => state.viewer.run_command(command),
         }
+        // The browser locks the pointer only during a key press or click:
+        // ask now, not on the next frame.
+        if command == Command::Fly {
+            state.sync_mouse_lock();
+        }
         state.window.request_redraw();
     }
 
@@ -495,6 +523,7 @@ impl State {
             format: self.config.view_formats.first().copied(),
             ..Default::default()
         });
+        self.sync_mouse_lock();
         let raw_input = self.egui_state.take_egui_input(&self.window);
         let out = self.viewer.frame(
             &self.gpu.device,
@@ -510,6 +539,15 @@ impl State {
         self.save_settings();
         self.window.request_redraw();
         out.actions
+    }
+
+    /// Locks or frees the mouse for fly mode; the UI forgets the pointer
+    /// when that changes.
+    fn sync_mouse_lock(&mut self) {
+        if self.input.sync_mouse_lock(&self.window, &mut self.viewer) {
+            let input = self.egui_state.egui_input_mut();
+            input.events.push(egui::Event::PointerGone);
+        }
     }
 
     /// Saves the view settings once they have stayed the same for a moment.

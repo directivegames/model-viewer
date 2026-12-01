@@ -141,6 +141,8 @@ pub struct UiModel<'a> {
     /// whether one is being loaded.
     pub environment: Option<&'a str>,
     pub environment_loading: bool,
+    /// The mouse is locked for flying: moving it looks around.
+    pub mouse_locked: bool,
 }
 
 /// What the stats overlay shows.
@@ -238,6 +240,7 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
         active_camera,
         environment,
         environment_loading,
+        mouse_locked,
     } = m;
 
     if let Some(u) = updates {
@@ -413,9 +416,62 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
                 egui::Color32::from_white_alpha(alpha),
             );
     }
+    // Bottom centre, above the timeline when there is one: the fly keys
+    // while flying, the notice above them.
+    let mut bottom = timeline.map_or(view_rect.bottom() - 16.0, |bar| bar.top() - 10.0);
+    if settings.fly && model.is_some() {
+        let hint = egui::Area::new(egui::Id::unique("fly_hint"))
+            .fade_in(false)
+            .pivot(egui::Align2::CENTER_BOTTOM)
+            .fixed_pos(egui::pos2(view_rect.center().x, bottom))
+            .order(egui::Order::Foreground)
+            .interactable(false)
+            .show(ui.ctx(), |ui| {
+                egui::Frame::new()
+                    .fill(style::OVERLAY)
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(egui::Margin::symmetric(12, 6))
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        let lines = [
+                            "Flying: W A S D move · Q / E down, up · Shift faster",
+                            if mouse_locked {
+                                "Mouse: look around · Wheel: speed · Esc: stop"
+                            } else if cfg!(target_arch = "wasm32") {
+                                // The browser locks the pointer on a click.
+                                "Click to look with the mouse, or drag · Wheel: speed · Esc: stop"
+                            } else {
+                                "Drag to look around · Wheel: speed · Esc: stop"
+                            },
+                        ];
+                        // As wide as the longer line, so centring stays
+                        // inside the box.
+                        let font = egui::TextStyle::Body.resolve(ui.style());
+                        let width = lines
+                            .iter()
+                            .map(|l| {
+                                let g = ui.painter().layout_no_wrap(
+                                    l.to_string(),
+                                    font.clone(),
+                                    style::TEXT,
+                                );
+                                g.size().x
+                            })
+                            .fold(0.0, f32::max);
+                        ui.set_width(width);
+                        ui.vertical_centered(|ui| {
+                            for line in lines {
+                                ui.add(
+                                    egui::Label::new(RichText::new(line).color(style::TEXT))
+                                        .extend(),
+                                );
+                            }
+                        });
+                    });
+            });
+        bottom = hint.response.rect.top() - 8.0;
+    }
     if let Some(text) = notice {
-        // Bottom centre, above the timeline when there is one.
-        let bottom = timeline.map_or(view_rect.bottom() - 16.0, |bar| bar.top() - 10.0);
         egui::Area::new(egui::Id::unique("notice"))
             .fade_in(false)
             .pivot(egui::Align2::CENTER_BOTTOM)

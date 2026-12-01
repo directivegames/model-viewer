@@ -652,7 +652,7 @@ footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--li
     "mv-viewer": {
       x: 30, y: 24, w: 210, h: 66, sub: "the app · web",
       role: "The ModelViewer app, and its web build",
-      text: "winit window, wgpu renderer, egui UI, orbit camera, animation timeline, updater, screenshot and thumbnail command-line modes, and --register. The same crate builds for wasm32 with web.rs in place of app.rs.",
+      text: "winit window, wgpu renderer, egui UI, orbit camera and fly mode (WASD, locked mouse), animation timeline, updater, screenshot and thumbnail command-line modes, and --register. The same crate builds for wasm32 with web.rs in place of app.rs.",
       files: "app.rs, viewer.rs, renderer.rs + shader.wgsl, splats.rs + splat.wgsl, input.rs, command.rs, ui/, env.rs, prepare.rs, remote.rs, update/, web.rs",
       rule: "Platform code lives here. Put input and view commands in input.rs and Viewer::run_command, which the web version shares."
     },
@@ -871,7 +871,7 @@ footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--li
     ["load", "Fix how FBX or USD converts", "mv-core/src/fbx.rs, usd.rs (test models: tests/models/Cube/make_cube.py)"],
     ["load", "Add a model check", "mv-core/src/check.rs (shown in the Checks card)"],
     ["view", "Add a keyboard shortcut or menu item", "mv-viewer/src/command.rs, then App::run_command or Viewer::run_command"],
-    ["view", "Change mouse or key handling in the view", "mv-viewer/src/input.rs (shared with the web version)"],
+    ["view", "Change mouse or key handling in the view", "mv-viewer/src/input.rs (shared with the web version; also fly mode's keys and mouse lock)"],
     ["view", "Change shading or a render pass", "renderer.rs + shader.wgsl (uniform structs must match the WGSL)"],
     ["view", "Change lighting or the environment", "mv-viewer/src/env.rs, group 3 in renderer.rs"],
     ["view", "Change the panel, view bar or lists", "mv-viewer/src/ui/ (style.rs for colours, widgets.rs for building blocks)"],

@@ -1,5 +1,5 @@
 //! The view settings bar at the top left of the 3D view: lighting, shadows,
-//! wireframe, grid, materials, textures, draw calls, skeleton and vsync
+//! wireframe, grid, fly mode, materials, textures, draw calls, skeleton and vsync
 //! (not in the web version, where the browser paces frames), each with
 //! its hotkey, and the environment and background colour.
 
@@ -101,6 +101,9 @@ pub fn show(
                         .response
                         .on_disabled_hover_text("Splats have no triangles to outline");
                         key_toggle(ui, "Grid", "G", &mut s.grid);
+                        key_toggle(ui, "Fly", "F", &mut s.fly).on_hover_text(
+                            "Fly through the scene: W A S D move, Q / E down and up,                              Shift faster, the mouse looks around, the wheel sets the                              speed. Esc gives the mouse back",
+                        );
                         // One debug view at a time: each turns the others off.
                         let views = [
                             (

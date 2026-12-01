@@ -246,6 +246,7 @@ fn view_from_json(v: &Value) -> Settings {
             (e as f32).clamp(-EXPOSURE_RANGE, EXPOSURE_RANGE)
         }),
         background,
+        fly: false,
     }
 }
 
@@ -398,8 +399,12 @@ mod tests {
             exposure: 1.5,
             environment_background: false,
             background: [0.25, 0.5, 0.05],
+            fly: false,
         };
         assert_eq!(view_from_json(&view_to_json(&s)), s);
+        // Fly mode is not saved.
+        let flying = Settings { fly: true, ..s };
+        assert_eq!(view_from_json(&view_to_json(&flying)), s);
         assert_eq!(view_to_json(&s)["background"], json!([0.25, 0.5, 0.05]));
     }
 

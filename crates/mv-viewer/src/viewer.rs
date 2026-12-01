@@ -31,6 +31,34 @@ struct CameraMove {
     start: Instant,
 }
 
+/// The movement keys held in fly mode (WASD, Q / E, Shift).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FlyKeys {
+    pub forward: bool,
+    pub back: bool,
+    pub left: bool,
+    pub right: bool,
+    pub down: bool,
+    pub up: bool,
+    /// Shift: four times as fast.
+    pub fast: bool,
+}
+
+impl FlyKeys {
+    /// The direction held (x right, y up, z forward), not normalised.
+    fn direction(&self) -> glam::Vec3 {
+        let axis = |neg: bool, pos: bool| pos as i32 as f32 - neg as i32 as f32;
+        glam::Vec3::new(
+            axis(self.left, self.right),
+            axis(self.down, self.up),
+            axis(self.back, self.forward),
+        )
+    }
+}
+
+/// Fly speed factors the wheel steps through stay within 1/this..this.
+const FLY_SPEED_RANGE: f32 = 64.0;
+
 /// Animation playback.
 #[derive(Debug, Clone)]
 pub struct AnimState {
@@ -96,6 +124,8 @@ pub struct Viewer {
     skeleton: Option<Skeleton>,
     joint_positions: Vec<glam::Vec3>,
     last_frame: Option<Instant>,
+    /// When fly mode last moved the camera (for the frame time).
+    last_fly: Option<Instant>,
     pub scene: Option<GpuScene>,
     pub summary: Option<ModelSummary>,
     pub camera: OrbitCamera,
@@ -147,6 +177,12 @@ pub struct Viewer {
     /// When the view was copied: the view flashes white, fading out.
     pub flash: Option<Instant>,
     camera_move: Option<CameraMove>,
+    /// The keys held while flying, set by `Input`.
+    pub fly_keys: FlyKeys,
+    /// The fly speed factor (the wheel in fly mode).
+    pub fly_speed: f32,
+    /// The mouse is locked for flying (set by `Input`).
+    pub mouse_locked: bool,
     pub egui_ctx: egui::Context,
     egui_renderer: egui_wgpu::Renderer,
     /// The 3D viewport (the area not covered by panels), in pixels.
@@ -175,6 +211,7 @@ impl Viewer {
             skeleton: None,
             joint_positions: Vec::new(),
             last_frame: None,
+            last_fly: None,
             scene: None,
             summary: None,
             camera: OrbitCamera::default(),
@@ -202,6 +239,9 @@ impl Viewer {
             notice: None,
             flash: None,
             camera_move: None,
+            fly_keys: FlyKeys::default(),
+            fly_speed: 1.0,
+            mouse_locked: false,
             egui_ctx,
             egui_renderer: egui_wgpu::Renderer::new(
                 device,
@@ -238,6 +278,7 @@ impl Viewer {
         let scene = self.renderer.upload(device, queue, &prepared);
         if keep {
             self.camera.scene_radius = scene.bounds.radius().max(1e-4);
+            self.camera.scene_center = scene.bounds.center();
         } else {
             self.camera = OrbitCamera::home(&scene.bounds, self.aspect());
             self.camera_move = None;
@@ -620,7 +661,6 @@ impl Viewer {
         use crate::command::Command;
         let v = self;
         match command {
-            Command::Frame => v.frame_model(),
             Command::Reset => v.reset_view(),
             Command::Shading(mode) => v.settings.shading = mode,
             Command::Lighting => v.settings.lighting ^= true,
@@ -639,6 +679,7 @@ impl Viewer {
                 v.settings.skeleton = v.settings.skeleton.shown(forced).next(!forced);
             }
             Command::NextCamera => v.next_camera(),
+            Command::Fly => v.set_fly(!v.settings.fly),
             Command::Vsync => v.settings.vsync ^= true,
             Command::PrevFrame => v.left_right(-1),
             Command::NextFrame => v.left_right(1),
@@ -861,16 +902,6 @@ impl Viewer {
         }
     }
 
-    /// Frames the model (F, double-click), gliding there.
-    pub fn frame_model(&mut self) {
-        if let Some(scene) = &self.scene {
-            let mut to = self.camera;
-            to.frame(&scene.bounds, self.aspect());
-            self.move_camera(to);
-            self.active_camera = None;
-        }
-    }
-
     /// Back to the home view (R, Home), gliding there.
     pub fn reset_view(&mut self) {
         if let Some(scene) = &self.scene {
@@ -878,6 +909,38 @@ impl Viewer {
             self.move_camera(to);
             self.active_camera = None;
         }
+    }
+
+    /// Turns fly mode on or off. Keys held are let go either way.
+    pub fn set_fly(&mut self, on: bool) {
+        self.settings.fly = on;
+        self.fly_keys = FlyKeys::default();
+    }
+
+    /// Changes the fly speed by `steps` wheel notches, and says so.
+    pub fn step_fly_speed(&mut self, steps: f32) {
+        self.fly_speed =
+            (self.fly_speed * 1.25f32.powf(steps)).clamp(1.0 / FLY_SPEED_RANGE, FLY_SPEED_RANGE);
+        let text = if self.fly_speed >= 1.0 {
+            format!("Fly speed: {:.1}×", self.fly_speed)
+        } else {
+            format!("Fly speed: 1/{:.1}", 1.0 / self.fly_speed)
+        };
+        self.notice = Some((text.replace(".0", ""), Instant::now()));
+    }
+
+    /// Moves the camera by the fly keys held, over `dt` seconds.
+    fn advance_fly(&mut self, dt: f32) {
+        if !self.settings.fly || self.scene.is_none() {
+            return;
+        }
+        let dir = self.fly_keys.direction();
+        if dir == glam::Vec3::ZERO {
+            return;
+        }
+        let boost = if self.fly_keys.fast { 4.0 } else { 1.0 };
+        let speed = self.camera.fly_speed() * self.fly_speed * boost;
+        self.camera_mut().fly(dir.normalize() * speed * dt);
     }
 
     /// Starts gliding from the current view to `to`.
@@ -926,6 +989,11 @@ impl Viewer {
         let ctx = self.egui_ctx.clone();
         let ui_visible = self.ui_visible;
         let now = Instant::now();
+        let dt = self
+            .last_fly
+            .map_or(0.0, |t| (now - t).as_secs_f32().min(0.1));
+        self.last_fly = Some(now);
+        self.advance_fly(dt);
         self.advance_camera(now);
         if self
             .notice
@@ -1018,6 +1086,7 @@ impl Viewer {
                     active_camera: self.active_camera,
                     environment: self.environment.as_deref(),
                     environment_loading: self.environment_loading,
+                    mouse_locked: self.mouse_locked,
                 },
             );
             central = ui.available_rect_before_wrap();
@@ -1031,8 +1100,9 @@ impl Viewer {
             central.width() * ppp,
             central.height() * ppp,
         ];
-        // Keep the model filling the view when the panel opens or the window resizes.
-        if (self.aspect() - old_aspect).abs() > 1e-3 && self.scene.is_some() {
+        // Keep the model filling the view when the panel opens or the
+        // window resizes; a flying eye stays where it is.
+        if (self.aspect() - old_aspect).abs() > 1e-3 && self.scene.is_some() && !self.settings.fly {
             let s = (old_aspect.min(1.0) / self.aspect().min(1.0)).max(1e-3);
             self.camera.distance *= s;
             if let Some(m) = &mut self.camera_move {
