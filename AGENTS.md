@@ -17,6 +17,13 @@ screenshots (`docs/images/`, made with `--screenshot`, commands in
   main, with clippy warnings as errors; pull requests that touch packaging
   or platform code also run the release build and smoke tests
   (`release.yml`, no release).
+- Every new feature ships on the desktop and in the web version alike, by
+  default: implement, build (clippy for `wasm32-unknown-unknown`) and check
+  both, unless the browser makes it technically impossible (as with
+  Explorer registration or the updater). Then say so in the change: gate
+  the code with `cfg(target_arch = "wasm32")`, hide what cannot work there
+  in the web UI, and list the gap under "What the web version does not do"
+  in `docs/development.md`.
 - `mv-core` and `mv-thumb` must stay platform-independent: no windowing, GPU or
   OS APIs. Platform code goes in `mv-viewer`, `mv-shell-win` and
   `platform/macos/`.
