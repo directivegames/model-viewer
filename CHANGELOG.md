@@ -3,6 +3,31 @@
 What changed in each release of Model Viewer, newest first. Each
 section is published as the release's notes on GitHub.
 
+## 0.9.0 (2026-12-01)
+
+Gaussian splats, PLY files, fly mode and a new icon.
+
+### New
+
+- **Gaussian splats:** captures from Gaussian splatting tools and scanning
+  apps (World Labs Marble, Polycam, Scaniverse, Luma, SuperSplat) open as
+  `.ply`, compressed `.ply`, `.splat` and `.spz`, with their
+  view-dependent colour, in the app, the web version and as thumbnails in
+  Explorer, Finder and Linux file managers. Captures of millions of
+  splats load in well under a second and turn smoothly.
+- **PLY meshes and point clouds** open too, with their vertex colours.
+- **Fly mode** for large scenes: press **F** or click **Fly** in the bar at
+  the top, then move with **W A S D**, go down and up with **Q** and **E**,
+  and look around with the mouse (hold **Shift** to go faster; the wheel
+  sets the speed). **F** or **Esc** goes back to orbiting.
+
+### Changes
+
+- A new app icon.
+- **F** now turns fly mode on and off instead of framing the model, and
+  double-clicking the view no longer frames it. **R** (or Home) still
+  brings back the starting view.
+
 ## 0.8.0 (2026-12-01)
 
 MagicaVoxel models, and a faster start.
