@@ -4,6 +4,11 @@ A fast, free 3D model viewer for Windows, macOS and Linux, with model
 thumbnails in Explorer, Finder and Linux file managers. Opens **glTF** (`.glb`, `.gltf`), **FBX**, **USD**
 (`.usd`, `.usda`, `.usdc`, `.usdz`) and **MagicaVoxel** (`.vox`).
 
+**Try it in your browser:** <https://directivegames.github.io/model-viewer/>
+(a preview; needs a browser with WebGPU, such as current Chrome, Edge or
+Safari). Drop a model or its folder on the page, or add `?url=<link>` to
+the address.
+
 ![Model Viewer showing the DamagedHelmet model](docs/images/viewer.png)
 
 ## Download
