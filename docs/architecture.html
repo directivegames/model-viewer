@@ -1,0 +1,905 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Model Viewer Architecture</title>
+<meta name="description" content="How Model Viewer is built: its crates, how a model is loaded and drawn, the platforms, thumbnails, the web version and releases.">
+<style>
+:root {
+  --bg: #13161a;
+  --panel: #1a1d22;
+  --card: #22262d;
+  --card-2: #2a2f37;
+  --line: #343a44;
+  --text: #dadee4;
+  --strong: #f4f6f8;
+  --muted: #8a929e;
+  --accent: #26a6ba;
+  --accent-strong: #46c8da;
+  --accent-soft: rgba(38, 166, 186, 0.16);
+  --warn: #f0be5a;
+  --good: #6ec88c;
+  --info: #82beff;
+  --rose: #ff786e;
+  --violet: #b49cff;
+  --shadow: 0 1px 0 rgba(255,255,255,0.03) inset, 0 8px 24px rgba(0,0,0,0.25);
+  --mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #f5f6f8;
+    --panel: #ffffff;
+    --card: #ffffff;
+    --card-2: #eef1f4;
+    --line: #d9dee5;
+    --text: #2a2f37;
+    --strong: #0f1216;
+    --muted: #66707d;
+    --accent: #1b8798;
+    --accent-strong: #136d7b;
+    --accent-soft: rgba(27, 135, 152, 0.12);
+    --warn: #a8700f;
+    --good: #2f8a50;
+    --info: #2a6fc4;
+    --rose: #c4463d;
+    --violet: #6c4fd1;
+    --shadow: 0 1px 2px rgba(15,18,22,0.06), 0 6px 18px rgba(15,18,22,0.06);
+  }
+}
+:root[data-theme="light"] {
+  --bg: #f5f6f8; --panel: #ffffff; --card: #ffffff; --card-2: #eef1f4; --line: #d9dee5;
+  --text: #2a2f37; --strong: #0f1216; --muted: #66707d; --accent: #1b8798; --accent-strong: #136d7b;
+  --accent-soft: rgba(27,135,152,0.12); --warn: #a8700f; --good: #2f8a50; --info: #2a6fc4;
+  --rose: #c4463d; --violet: #6c4fd1; --shadow: 0 1px 2px rgba(15,18,22,0.06), 0 6px 18px rgba(15,18,22,0.06);
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 64px; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.6 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--accent-strong); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code, .mono { font-family: var(--mono); font-size: 0.88em; }
+code {
+  background: var(--card-2);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 0.05em 0.35em;
+  color: var(--strong);
+  overflow-wrap: anywhere;
+}
+h1, h2, h3 { color: var(--strong); line-height: 1.25; margin: 0; }
+h2 { font-size: 1.45rem; letter-spacing: -0.01em; }
+h3 { font-size: 1.02rem; }
+p { margin: 0.6em 0; }
+
+/* Navigation */
+.topbar {
+  position: sticky; top: 0; z-index: 10;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--line);
+}
+.topbar-inner {
+  max-width: 1120px; margin: 0 auto; padding: 0 16px;
+  display: flex; align-items: center; gap: 18px; height: 54px;
+}
+.brand { display: flex; align-items: center; gap: 10px; color: var(--strong); font-weight: 650; white-space: nowrap; }
+.brand svg { flex: none; }
+.nav { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; flex: 1; }
+.nav::-webkit-scrollbar { display: none; }
+.nav a {
+  color: var(--muted); padding: 6px 10px; border-radius: 7px; white-space: nowrap; font-size: 0.9rem;
+}
+.nav a:hover, .nav a.active { color: var(--strong); background: var(--card-2); text-decoration: none; }
+.theme-btn {
+  flex: none; border: 1px solid var(--line); background: var(--card); color: var(--muted);
+  border-radius: 8px; width: 34px; height: 30px; cursor: pointer; font-size: 15px;
+}
+
+main { max-width: 1120px; margin: 0 auto; padding: 0 16px 80px; }
+section { padding-top: 56px; }
+.section-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 6px; flex-wrap: wrap; }
+.section-num { font-family: var(--mono); color: var(--accent); font-size: 0.85rem; }
+.lede { color: var(--muted); max-width: 780px; margin-bottom: 20px; }
+
+/* Hero */
+.hero { padding: 56px 0 8px; }
+.hero h1 { font-size: clamp(1.9rem, 4vw, 2.7rem); letter-spacing: -0.02em; }
+.hero p { font-size: 1.08rem; color: var(--muted); max-width: 820px; }
+.products { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin-top: 26px; }
+.product {
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px;
+  box-shadow: var(--shadow);
+}
+.product .tag { font-family: var(--mono); font-size: 0.75rem; color: var(--accent); }
+.product h3 { margin: 4px 0 6px; }
+.product p { margin: 0; color: var(--muted); font-size: 0.92rem; }
+
+/* Cards and grids */
+.card {
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px;
+  box-shadow: var(--shadow);
+}
+.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+.grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.card h3 { margin-bottom: 6px; }
+.card ul { margin: 6px 0 0; padding-left: 18px; }
+.card li { margin: 3px 0; }
+.muted { color: var(--muted); }
+.small { font-size: 0.88rem; }
+.pill {
+  display: inline-block; font-size: 0.74rem; font-family: var(--mono); padding: 1px 8px; border-radius: 99px;
+  border: 1px solid var(--line); color: var(--muted); background: var(--card-2); margin-right: 4px;
+}
+.pill.c { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+.pill.rs { color: var(--good); border-color: color-mix(in srgb, var(--good) 45%, var(--line)); }
+
+/* Crate map */
+.crate-layout { display: grid; grid-template-columns: 1fr; gap: 14px; }
+.detail .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 4px 24px; }
+@media (max-width: 760px) { .detail .cols { grid-template-columns: 1fr; } }
+.diagram { width: 100%; height: auto; display: block; }
+.map-wrap { overflow-x: auto; }
+@media (max-width: 640px) { .map-wrap .diagram { min-width: 640px; } .ticks .minor { display: none; } }
+.diagram text { font-family: var(--sans); }
+.node rect { fill: var(--card-2); stroke: var(--line); stroke-width: 1.2; transition: fill .15s, stroke .15s; }
+.node { cursor: pointer; outline: none; }
+.node .name { fill: var(--strong); font: 600 15px var(--mono); }
+.node .sub { fill: var(--muted); font-size: 12.5px; }
+.node:hover rect, .node:focus-visible rect { stroke: var(--accent); }
+.node.selected rect { fill: var(--accent-soft); stroke: var(--accent-strong); stroke-width: 2; }
+.node.dim { opacity: 0.35; }
+.node.ext rect { fill: transparent; stroke-dasharray: 4 3; }
+.node.ext .name { font: 500 13px var(--mono); }
+.edge { fill: none; stroke: var(--line); stroke-width: 1.6; transition: stroke .15s, opacity .15s; }
+.edge.on { stroke: var(--accent-strong); stroke-width: 2.2; }
+.edge.dim { opacity: 0.25; }
+.edge-label { fill: var(--muted); font-size: 11px; font-family: var(--mono); }
+.detail h3 { font-family: var(--mono); font-size: 1.1rem; }
+.detail .role { color: var(--accent-strong); font-weight: 600; margin: 2px 0 8px; }
+.detail dl { margin: 10px 0 0; display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; font-size: 0.9rem; }
+.detail dt { color: var(--muted); }
+.detail dd { margin: 0; }
+.hint { color: var(--muted); font-size: 0.85rem; margin-top: 8px; }
+
+/* Segmented control */
+.seg { display: inline-flex; background: var(--card-2); border: 1px solid var(--line); border-radius: 9px; padding: 3px; gap: 2px; flex-wrap: wrap; }
+.seg button {
+  border: 0; background: transparent; color: var(--muted); font: 600 0.88rem var(--sans);
+  padding: 6px 14px; border-radius: 7px; cursor: pointer;
+}
+.seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.seg button:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 1px; }
+
+/* Pipeline */
+.pipeline { display: grid; grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); gap: 10px; margin-top: 16px; counter-reset: step; }
+.step {
+  position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 11px; padding: 14px 14px 12px;
+  box-shadow: var(--shadow); counter-increment: step;
+}
+.step::before {
+  content: counter(step); position: absolute; top: -10px; left: 12px; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--accent); color: #fff; font: 700 12px/22px var(--sans); text-align: center;
+}
+.step h3 { font-size: 0.95rem; margin: 4px 0 4px; }
+.step p { margin: 0; font-size: 0.86rem; color: var(--muted); }
+.step .where { margin-top: 8px; font-family: var(--mono); font-size: 0.76rem; color: var(--accent-strong); }
+.step.swap { border-color: var(--accent); }
+.where-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 14px; }
+
+/* Frame passes */
+.passes { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.pass {
+  display: grid; grid-template-columns: 32px 1fr; gap: 12px; align-items: start;
+  background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 11px 14px;
+}
+.pass .n {
+  width: 28px; height: 28px; border-radius: 8px; background: var(--accent-soft); color: var(--accent-strong);
+  font: 700 13px/28px var(--mono); text-align: center;
+}
+.pass b { color: var(--strong); }
+.pass .note { color: var(--muted); font-size: 0.88rem; }
+.pass.target { border-style: dashed; }
+
+table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; }
+tbody tr:hover { background: color-mix(in srgb, var(--card-2) 60%, transparent); }
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.table-wrap table th:first-child, .table-wrap table td:first-child { padding-left: 14px; }
+
+/* Timeline */
+.timeline { display: grid; gap: 10px; }
+.lane { display: grid; grid-template-columns: 130px 1fr; gap: 12px; align-items: center; }
+.lane-name { font-size: 0.86rem; color: var(--muted); text-align: right; }
+.track { position: relative; height: 30px; background: var(--card-2); border-radius: 7px; border: 1px solid var(--line); }
+.bar {
+  position: absolute; top: 3px; bottom: 3px; border-radius: 5px; font-size: 0.72rem; color: #fff; padding: 0 6px;
+  display: flex; align-items: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.bar.gpu { background: #2f8fb4; }
+.bar.cpu { background: #5a9e62; }
+.bar.wait { background: repeating-linear-gradient(135deg, #6b7380 0 6px, #59606b 6px 12px); }
+.bar.win { background: #8a6fc8; }
+.bar.frame { background: #d08a2c; }
+.axis { display: grid; grid-template-columns: 130px 1fr; gap: 12px; }
+.ticks { position: relative; height: 18px; font-size: 0.72rem; color: var(--muted); font-family: var(--mono); }
+.ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.marker { position: absolute; top: -6px; bottom: -6px; width: 2px; background: var(--rose); }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.82rem; color: var(--muted); margin-top: 12px; }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: 5px; }
+@media (max-width: 640px) {
+  .lane, .axis { grid-template-columns: 76px 1fr; }
+  .lane-name { font-size: 0.76rem; }
+  .bar { font-size: 0.62rem; padding: 0 3px; }
+}
+
+/* Thumbnail flow */
+.flow { display: grid; gap: 8px; }
+.flow-row { display: flex; align-items: stretch; gap: 8px; flex-wrap: wrap; }
+.chip {
+  background: var(--card-2); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; font-size: 0.86rem;
+  flex: 1 1 140px;
+}
+.chip b { display: block; color: var(--strong); font-size: 0.88rem; }
+.chip span { color: var(--muted); font-size: 0.8rem; }
+.arrow { color: var(--muted); align-self: center; flex: none; }
+@media (max-width: 640px) { .arrow { transform: rotate(90deg); width: 100%; text-align: center; } }
+
+.callout {
+  border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 10px 10px 0;
+  padding: 10px 14px; margin: 14px 0; font-size: 0.92rem;
+}
+.callout.warn { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); }
+footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--line); margin-top: 60px; padding-top: 18px; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="#top" aria-label="Model Viewer architecture, top">
+      <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
+        <rect x="1" y="1" width="30" height="30" rx="8" fill="#1d2228" stroke="#26a6ba" stroke-width="1.5"/>
+        <path d="M16 7 L25 12 L25 21 L16 26 L7 21 L7 12 Z" fill="none" stroke="#46c8da" stroke-width="1.6" stroke-linejoin="round"/>
+        <path d="M7 12 L16 17 L25 12 M16 17 L16 26" fill="none" stroke="#46c8da" stroke-width="1.6" stroke-linejoin="round"/>
+      </svg>
+      Model Viewer
+    </a>
+    <nav class="nav" aria-label="Sections">
+      <a href="#crates">Crates</a>
+      <a href="#loading">Loading</a>
+      <a href="#rendering">Rendering</a>
+      <a href="#app">The app</a>
+      <a href="#platforms">Platforms</a>
+      <a href="#thumbnails">Thumbnails</a>
+      <a href="#web">Web</a>
+      <a href="#shipping">Shipping</a>
+      <a href="#where">Where to change</a>
+    </nav>
+    <button class="theme-btn" id="theme" type="button" aria-label="Switch light or dark">◐</button>
+  </div>
+</header>
+
+<main id="top">
+
+<section class="hero">
+  <h1>How Model Viewer is built</h1>
+  <p>One Rust workspace turns glTF, FBX and USD files into the same in-memory scene, then draws it
+  four ways: a desktop app on the GPU, file-browser thumbnails on the CPU, a command-line renderer,
+  and the same desktop app compiled for the browser.</p>
+  <div class="products">
+    <div class="product">
+      <div class="tag">mv-viewer · ModelViewer</div>
+      <h3>Desktop app</h3>
+      <p>Windows, macOS, Linux. winit window, wgpu renderer, egui UI, updates from GitHub releases.</p>
+    </div>
+    <div class="product">
+      <div class="tag">mv-thumb + shell handlers</div>
+      <h3>Thumbnails</h3>
+      <p>Explorer, Finder (Quick Look) and Linux file managers, drawn on the CPU: no GPU in those sandboxes.</p>
+    </div>
+    <div class="product">
+      <div class="tag">mv-viewer · wasm32</div>
+      <h3>Web version</h3>
+      <p>The same viewer with WebGPU in a browser tab, published on GitHub Pages.</p>
+    </div>
+    <div class="product">
+      <div class="tag">mv-cli · ModelViewer --screenshot</div>
+      <h3>Command line</h3>
+      <p>Model → PNG on the CPU (<code>mv-cli</code>) or with the viewer's own renderer (<code>--screenshot</code>).</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ CRATES -->
+<section id="crates">
+  <div class="section-head"><span class="section-num">01</span><h2>The crates</h2></div>
+  <p class="lede">Everything platform-independent sits at the bottom: <code>mv-core</code> loads models,
+  <code>mv-thumb</code> draws them without a GPU. Platform code lives only in the crates at the top.
+  Click a crate to see what it does and what it depends on.</p>
+
+  <div class="crate-layout">
+    <div class="card map-wrap" style="padding:10px">
+      <svg class="diagram" id="crate-map" viewBox="0 0 960 500" role="group" aria-label="Crate dependency map">
+        <g id="edges"></g>
+        <g id="nodes"></g>
+      </svg>
+    </div>
+    <div class="card detail" id="crate-detail" aria-live="polite"></div>
+  </div>
+  <div class="hint">Dashed boxes are third-party libraries. <span class="pill c">C/C++</span> ones are compiled by
+  their build scripts (MSVC, Xcode, gcc; clang for the web); <span class="pill rs">Rust</span> ones are pure Rust.</div>
+</section>
+
+<!-- ============================================================ LOADING -->
+<section id="loading">
+  <div class="section-head"><span class="section-num">02</span><h2>From a file to the screen</h2></div>
+  <p class="lede">Every format ends in the same <code>mv_core::Scene</code>: meshes with decoded vertex data,
+  flattened instances, the node tree, skins and animations, materials, decoded RGBA8 images, lights,
+  cameras and bounds. Everything after the parse step is format-blind.</p>
+
+  <div class="seg" role="group" aria-label="File format">
+    <button type="button" data-format="gltf" aria-pressed="true">glTF</button>
+    <button type="button" data-format="fbx" aria-pressed="false">FBX</button>
+    <button type="button" data-format="usd" aria-pressed="false">USD</button>
+  </div>
+
+  <div class="pipeline" id="pipeline">
+    <div class="step">
+      <h3>Get the bytes</h3>
+      <p>A path, a dropped file, or a link. Links download to a temporary folder (desktop) or arrive through <code>fetch</code> (web).</p>
+      <div class="where">app.rs, remote.rs, web.rs</div>
+    </div>
+    <div class="step">
+      <h3>Tell the format</h3>
+      <p>By extension, else by sniffing the content (<code>Format::sniff</code>): glTF JSON or GLB, FBX magic, USD crate/zip/text.</p>
+      <div class="where">mv-core · load.rs</div>
+    </div>
+    <div class="step swap" id="parse-step">
+      <h3 id="parse-title"></h3>
+      <p id="parse-text"></p>
+      <div class="where" id="parse-where"></div>
+    </div>
+    <div class="step">
+      <h3>Finish the scene</h3>
+      <p>Bounds, triangle and vertex counts, flat normals where missing. Animation-only files are refused unless asked for.</p>
+      <div class="where">mv-core · load.rs</div>
+    </div>
+    <div class="step">
+      <h3>Check it</h3>
+      <p>Format-independent findings for the Checks card: bad normals or UVs, zero-area triangles, weights, huge textures.</p>
+      <div class="where">mv-core · check.rs</div>
+    </div>
+    <div class="step">
+      <h3>Prepare</h3>
+      <p>On a worker thread: texture mip chains (colour textures averaged in linear light).</p>
+      <div class="where">mv-viewer · prepare.rs</div>
+    </div>
+    <div class="step">
+      <h3>Upload &amp; draw</h3>
+      <p>Vertex and index buffers, material bind groups, textures; then every frame draws it.</p>
+      <div class="where">renderer.rs, viewer.rs</div>
+    </div>
+  </div>
+
+  <div class="grid-2" style="margin-top:16px">
+    <div class="card">
+      <h3>Files beside the model</h3>
+      <p class="small">A <code>.gltf</code>'s buffers and images, and FBX and USD textures, are separate files.
+      The loader reads them through a <code>Folder</code>:</p>
+      <ul class="small">
+        <li><b>Disk</b>: the model's folder (desktop, and downloaded links rewritten to a temp folder).</li>
+        <li><b>Memory</b>: files handed over as bytes (the web version: a dropped folder, picked files, or fetched beside a link), matched by path, else by name.</li>
+        <li><b>None</b>: only what is inside the file (Explorer's thumbnail stream).</li>
+      </ul>
+      <p class="small muted">What is still missing comes back in <code>Scene::missing_files</code>, so a linked FBX or USD model can fetch its textures and load again.</p>
+    </div>
+    <div class="card">
+      <h3>Tolerant by design</h3>
+      <p class="small">A texture that will not decode or a file that is not there becomes a <code>Warning</code>, not an error:
+      thumbnails still show the geometry, and the viewer lists the warnings with the checks.
+      Only a file with nothing to draw (and no animation) fails to load.</p>
+      <p class="small muted">Supported glTF extensions are listed in <code>mv-core/src/extensions.rs</code>, kept in step with <code>docs/formats.md</code>.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ RENDERING -->
+<section id="rendering">
+  <div class="section-head"><span class="section-num">03</span><h2>One frame</h2></div>
+  <p class="lede"><code>Viewer::frame</code> is shared by the window, the web page and screenshot mode. It poses the
+  model, draws the 3D view with the wgpu renderer (4× MSAA) into any colour target, then draws the egui overlay on top.</p>
+
+  <div class="grid-2">
+    <ol class="passes">
+      <li class="pass"><span class="n">0</span><div><b>Pose</b> <span class="note">— sample the current animation into node transforms and joint matrices (<code>mv_core::anim</code>). Skinning happens in the vertex shader from a storage buffer of joints.</span></div></li>
+      <li class="pass"><span class="n">1</span><div><b>Shadow map</b> <span class="note">— every draw's depth as seen from the key light (alpha-tested draws use their own pipeline).</span></div></li>
+      <li class="pass target"><span class="n">2</span><div><b>Scene pass</b> <span class="note">— MSAA colour + depth, resolved to the target:</span>
+        <div class="note" style="margin-top:6px">
+          a. environment background (when shown)<br>
+          b. opaque draws, grouped by pipeline<br>
+          c. ground shadow, then the grid<br>
+          d. blended draws, back to front<br>
+          e. wireframe (outlines, or a line list where the GPU cannot draw outlines, as in WebGPU)<br>
+          f. highlighted parts, again where hidden (x-ray) and on top
+        </div></div></li>
+      <li class="pass"><span class="n">3</span><div><b>egui</b> <span class="note">— panel, view bar, stats, gizmo, timeline, lists, skeleton overlay, notices.</span></div></li>
+      <li class="pass"><span class="n">4</span><div><b>Present</b> <span class="note">— to the window (vsync unless turned off), or read back for screenshots, Copy View and Save View (<code>readback.rs</code>: waited for on the desktop, awaited in the browser).</span></div></li>
+    </ol>
+    <div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Group</th><th>Bound per</th><th>Holds</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">0</td><td>frame</td><td>Globals (camera, light, settings), the file's lights</td></tr>
+            <tr><td class="mono">1</td><td>draw</td><td>Draw uniforms (dynamic offset), joint matrices, highlighted draws</td></tr>
+            <tr><td class="mono">2</td><td>material</td><td>Material factors, base colour, metal-rough, normal, occlusion and emissive textures with their samplers</td></tr>
+            <tr><td class="mono">3</td><td>scene</td><td>Shadow map, environment (prefiltered reflections), split-sum BRDF table</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout small">Image-based lighting is prepared on the CPU (<code>env.rs</code>): the studio or an <code>.hdr</code> image,
+      GGX-blurred reflection levels, nine spherical-harmonics coefficients for diffuse light, and the BRDF table.
+      Uniform structs in <code>renderer.rs</code> match <code>shader.wgsl</code> field for field; a unit test validates the shader with naga.</div>
+      <div class="callout small">Clicking the model is picked on the CPU (<code>pick.rs</code>): a ray through the posed geometry, so it matches what is drawn without a GPU readback.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ APP -->
+<section id="app">
+  <div class="section-head"><span class="section-num">04</span><h2>The app around the viewer</h2></div>
+  <p class="lede">The desktop window is a winit event loop (<code>app.rs</code>). Slow work runs on threads and comes back
+  as <code>UserEvent</code>s through the loop's proxy, so the window never waits on a file or the network.</p>
+
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:baseline">
+      <h3>Startup, by thread</h3>
+      <span class="muted small">Release build with a model on the command line, Windows laptop (RTX 3070 Laptop, Vulkan); typical warm run</span>
+    </div>
+    <div class="timeline" id="timeline" style="margin-top:14px"></div>
+    <div class="legend">
+      <span><i style="background:#2f8fb4"></i>GPU setup</span>
+      <span><i style="background:#5a9e62"></i>CPU work</span>
+      <span><i style="background:#8a6fc8"></i>window</span>
+      <span><i style="background:repeating-linear-gradient(135deg,#6b7380 0 4px,#59606b 4px 8px)"></i>waiting</span>
+      <span><i style="background:#d08a2c"></i>first frame</span>
+    </div>
+    <p class="small muted" style="margin-top:10px">The GPU (Vulkan only on Windows, DX12 if there is no Vulkan driver), the lighting environment and the model
+    all start with the program, while the window is created; their results are held until the window exists,
+    so the first frame already shows the model. Creating the window waits while the Vulkan driver loads, and showing it takes Windows about 140 ms.</p>
+  </div>
+
+  <div class="grid-3" style="margin-top:14px">
+    <div class="card">
+      <h3>One path for commands</h3>
+      <p class="small">Keys (<code>input.rs</code>), the native menu (<code>menu.rs</code>, muda), the egui menu bar on Linux and the web, and UI buttons all become a
+      <code>Command</code> (<code>command.rs</code>). <code>App::run_command</code> handles the app's own (open, save, quit, updates) and passes view
+      commands to <code>Viewer::run_command</code>, which the web version shares.</p>
+    </div>
+    <div class="card">
+      <h3>Threads and events</h3>
+      <ul class="small">
+        <li><b>Loading</b> → <code>Loaded</code>, with <code>Downloading</code> progress for links</li>
+        <li><b>Environment</b> → <code>EnvironmentReady</code></li>
+        <li><b>File watcher</b> (polls twice a second) → <code>FileChanged</code> → reload, keeping the view</li>
+        <li><b>Updater</b> → <code>UpdateChanged</code></li>
+        <li><b>Menu, Finder, drops</b> → <code>Menu</code>, <code>Open</code></li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>State kept between runs</h3>
+      <p class="small"><code>prefs.rs</code>: view settings, window placement, recent files, the environment image and update settings,
+      in one JSON file (<code>%APPDATA%</code>, <code>~/Library/Application Support</code>, <code>~/.config</code>), or the browser's local storage.
+      Saves are debounced so dragging a slider does not write every frame.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ PLATFORMS -->
+<section id="platforms">
+  <div class="section-head"><span class="section-num">05</span><h2>Platforms</h2></div>
+  <p class="lede">The same viewer everywhere; the differences sit at the edges.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th></th><th>Windows</th><th>macOS</th><th>Linux</th><th>Web</th></tr></thead>
+      <tbody>
+        <tr><td>GPU</td><td>Vulkan, else DX12</td><td>Metal</td><td>Vulkan (no OpenGL: storage buffers)</td><td>WebGPU (no WebGL2)</td></tr>
+        <tr><td>Menu</td><td>native (muda); app handles keys</td><td>native (muda); menu handles Cmd keys</td><td>egui menu bar</td><td>egui menu bar</td></tr>
+        <tr><td>Opening files</td><td>command line, drops, links from a browser (<code>drop_win.rs</code>)</td><td>Finder's open event (<code>macos.rs</code>), drops</td><td>command line, drops (XWayland preferred so drops arrive)</td><td>drops (files or folders), picker, links, <code>?url=</code></td></tr>
+        <tr><td>Thumbnails</td><td>Explorer DLL (<code>mv-shell-win</code>)</td><td>Quick Look extension (<code>mv-quicklook</code>)</td><td><code>.thumbnailer</code> → <code>ModelViewer --thumbnail</code></td><td>—</td></tr>
+        <tr><td>File types</td><td>registry, per user or all users</td><td><code>Info.plist</code>, default app from the panel</td><td>MIME types and menu entry (<code>install.sh</code>)</td><td>—</td></tr>
+        <tr><td>Package</td><td>Inno Setup installer</td><td>universal app in a disk image</td><td><code>.tar.gz</code> + <code>install.sh</code></td><td>GitHub Pages</td></tr>
+        <tr><td>Updates</td><td>runs the new setup silently</td><td>replaces the app from the disk image</td><td>runs the new <code>install.sh</code></td><td>always the latest</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ============================================================ THUMBNAILS -->
+<section id="thumbnails">
+  <div class="section-head"><span class="section-num">06</span><h2>Thumbnails without a GPU</h2></div>
+  <p class="lede">File browsers render thumbnails in sandboxed helper processes with no window and often no GPU.
+  <code>mv-thumb</code> is a small CPU rasteriser (z-buffer, perspective-correct, base colour and emissive textures, alpha mask)
+  with an automatic three-quarter camera; animation-only files are drawn as bone shapes.</p>
+
+  <div class="flow card">
+    <div class="flow-row">
+      <div class="chip"><b>Explorer</b><span>dllhost.exe loads the DLL</span></div><span class="arrow">→</span>
+      <div class="chip"><b>IThumbnailProvider</b><span>file as a stream, no folder</span></div><span class="arrow">→</span>
+      <div class="chip"><b>guard (catch_unwind)</b><span>never panic across COM</span></div><span class="arrow">→</span>
+      <div class="chip"><b>mv-core → mv-thumb</b><span>HBITMAP back to Explorer</span></div>
+    </div>
+    <div class="flow-row">
+      <div class="chip"><b>Finder / Quick Look</b><span>Swift QLThumbnailProvider</span></div><span class="arrow">→</span>
+      <div class="chip"><b>mv_quicklook_render</b><span>C interface, static library</span></div><span class="arrow">→</span>
+      <div class="chip"><b>catch_unwind</b><span>status code, never a panic</span></div><span class="arrow">→</span>
+      <div class="chip"><b>mv-core → mv-thumb</b><span>RGBA back to Swift</span></div>
+    </div>
+    <div class="flow-row">
+      <div class="chip"><b>GNOME Files, Nemo…</b><span>run the .thumbnailer command</span></div><span class="arrow">→</span>
+      <div class="chip"><b>ModelViewer --thumbnail</b><span>no window, no display</span></div><span class="arrow">→</span>
+      <div class="chip"><b>mv-core → mv-thumb</b><span>PNG written for the file manager</span></div>
+    </div>
+  </div>
+  <div class="callout warn small">Thumbnail code runs inside other programs. It must never panic across the FFI boundary:
+  errors become failure codes, and the release profile keeps <code>panic = "unwind"</code> so <code>catch_unwind</code> works.</div>
+</section>
+
+<!-- ============================================================ WEB -->
+<section id="web">
+  <div class="section-head"><span class="section-num">07</span><h2>The web version</h2></div>
+  <p class="lede"><code>mv-viewer</code> also builds for <code>wasm32-unknown-unknown</code>. <code>web.rs</code> replaces <code>app.rs</code>;
+  everything else (viewer, renderer, UI, input) is the same code.</p>
+  <div class="grid-3">
+    <div class="card">
+      <h3>The C libraries in a browser</h3>
+      <p class="small">wasm32 has no C library. clang compiles ufbx with <code>UFBX_NO_LIBC</code> (its memory, string and math functions come from
+      <code>ufbx_libc.rs</code>) and meshoptimizer against its stand-in headers (flags in <code>.cargo/config.toml</code>).
+      KTX2 uses <code>basisu</code>, a pure-Rust port of the Basis transcoder, checked byte for byte against the C++ one.</p>
+    </div>
+    <div class="card">
+      <h3>One thread, no blocking</h3>
+      <p class="small">GPU setup and readback are async (<code>gpu::open_async</code>, <code>Readback::read</code>). Loading runs between frames after
+      "Loading…" is drawn. <code>web_time::Instant</code> replaces std's, which panics in the browser.</p>
+    </div>
+    <div class="card">
+      <h3>Browser plumbing</h3>
+      <p class="small">Drops walk folders (<code>webkitGetAsEntry</code>); files beside the model go to <code>load_slice_with_files</code>.
+      Copy View uses the async clipboard, Save View a download. The browser's own keys (reload, zoom, dev tools, paste) are let through before winit sees them.</p>
+    </div>
+  </div>
+  <p class="small muted" style="margin-top:12px"><code>cargo xtask web</code> builds <code>target/web/</code> (needs clang with llvm-ar and the
+  Cargo.lock version of wasm-bindgen-cli); <code>.github/workflows/web.yml</code> publishes it to GitHub Pages from every push to <code>main</code> that touches the viewer.</p>
+</section>
+
+<!-- ============================================================ SHIPPING -->
+<section id="shipping">
+  <div class="section-head"><span class="section-num">08</span><h2>Building, releasing, updating</h2></div>
+  <div class="grid-3">
+    <div class="card">
+      <h3>CI</h3>
+      <p class="small"><code>ci.yml</code>: format, clippy (warnings are errors) and tests on Windows, macOS and Linux, plus clippy for the
+      web build, on every push and pull request. Pull requests that touch packaging also run the release build and smoke tests.</p>
+    </div>
+    <div class="card">
+      <h3>Release</h3>
+      <p class="small">Pushing a <code>v&lt;version&gt;</code> tag runs <code>release.yml</code>: the Windows installer, the macOS disk image and the
+      Linux <code>.tar.gz</code>, smoke-tested, with <code>SHA256SUMS.txt</code>, published as a GitHub release whose notes are the
+      version's section of <code>CHANGELOG.md</code>. Locally: <code>cargo xtask dist</code>.</p>
+    </div>
+    <div class="card">
+      <h3>Update</h3>
+      <p class="small">At start (if enabled) a worker thread asks GitHub for the latest release. Installing downloads the file for this
+      platform, checks it against <code>SHA256SUMS.txt</code>, and lets the platform's installer replace the app (<code>update/</code>).</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ WHERE -->
+<section id="where">
+  <div class="section-head"><span class="section-num">09</span><h2>Where to change what</h2></div>
+  <div class="seg" role="group" aria-label="Filter" id="where-filter" style="margin-bottom:12px">
+    <button type="button" data-area="all" aria-pressed="true">All</button>
+    <button type="button" data-area="load" aria-pressed="false">Loading</button>
+    <button type="button" data-area="view" aria-pressed="false">Viewer</button>
+    <button type="button" data-area="platform" aria-pressed="false">Platform</button>
+    <button type="button" data-area="ship" aria-pressed="false">Shipping</button>
+  </div>
+  <div class="table-wrap">
+    <table id="where-table">
+      <thead><tr><th>I want to…</th><th>Look at</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</section>
+
+<footer>
+  Model Viewer architecture · written against version 0.7.0. More detail in
+  <code>docs/development.md</code>, <code>docs/formats.md</code>, <code>docs/packaging.md</code> and <code>AGENTS.md</code>.
+  When a module moves or a crate's job changes, update this page with it.
+</footer>
+</main>
+
+<script>
+(function () {
+  // ---------------------------------------------------------------- theme
+  var root = document.documentElement;
+  try { var saved = localStorage.getItem("mv-arch-theme"); if (saved) root.dataset.theme = saved; } catch (e) {}
+  document.getElementById("theme").addEventListener("click", function () {
+    var dark = root.dataset.theme ? root.dataset.theme === "dark"
+      : window.matchMedia("(prefers-color-scheme: dark)").matches;
+    root.dataset.theme = dark ? "light" : "dark";
+    try { localStorage.setItem("mv-arch-theme", root.dataset.theme); } catch (e) {}
+  });
+
+  // ---------------------------------------------------------------- crate map
+  var NS = "http://www.w3.org/2000/svg";
+  var crates = {
+    "mv-viewer": {
+      x: 30, y: 24, w: 210, h: 66, sub: "the app · web",
+      role: "The ModelViewer app, and its web build",
+      text: "winit window, wgpu renderer, egui UI, orbit camera, animation timeline, updater, screenshot and thumbnail command-line modes, and --register. The same crate builds for wasm32 with web.rs in place of app.rs.",
+      files: "app.rs, viewer.rs, renderer.rs + shader.wgsl, input.rs, command.rs, ui/, env.rs, prepare.rs, remote.rs, update/, web.rs",
+      rule: "Platform code lives here. Put input and view commands in input.rs and Viewer::run_command, which the web version shares."
+    },
+    "mv-shell-win": {
+      x: 270, y: 24, w: 210, h: 66, sub: "Explorer · Windows only",
+      role: "ModelViewerShell.dll: Explorer's thumbnail handler",
+      text: "An in-process COM server (IInitializeWithStream + IThumbnailProvider) run by Explorer in dllhost.exe, and the registry code the app uses for file types (per user or for all users).",
+      files: "provider.rs, thumbnail.rs, register.rs, log.rs",
+      rule: "Never panic across COM: parse and render under guard (catch_unwind). Keep FILE_TYPES equal to mv_core::FILE_EXTENSIONS (a test checks)."
+    },
+    "mv-quicklook": {
+      x: 510, y: 24, w: 210, h: 66, sub: "Quick Look thumbnails",
+      role: "Static library for the macOS Quick Look extension",
+      text: "A C interface (mv_quicklook_render) that the Swift QLThumbnailProvider in platform/macos/quicklook/ links and calls. Nothing in it is macOS-specific, so it is tested on every platform.",
+      files: "src/lib.rs, include/mv_quicklook.h",
+      rule: "Return status codes; never let a panic cross into Swift."
+    },
+    "mv-cli": {
+      x: 750, y: 24, w: 180, h: 66, sub: "model → PNG",
+      role: "Command-line thumbnail renderer",
+      text: "Renders a model to a PNG with mv-thumb, the same way file browsers see it. Used to check thumbnail output on every test model.",
+      files: "src/main.rs",
+      rule: "A thin wrapper; rendering changes belong in mv-thumb."
+    },
+    "xtask": {
+      x: 770, y: 176, w: 160, h: 66, sub: "dev commands",
+      role: "Developer commands",
+      text: "cargo xtask dist (installers, disk image, Linux package), cargo xtask notices (third-party licences from Cargo.lock), cargo xtask web (the web build).",
+      files: "xtask/src/main.rs",
+      rule: "Not compiled into anything that ships."
+    },
+    "mv-thumb": {
+      x: 480, y: 176, w: 240, h: 66, sub: "CPU thumbnail renderer",
+      role: "Draws a Scene to RGBA8 without a GPU",
+      text: "Z-buffered, perspective-correct rasteriser with an automatic three-quarter camera, base colour and emissive textures, vertex colours and alpha mask. Animation-only files are drawn as bone shapes.",
+      files: "raster.rs, camera.rs, texture.rs, skeleton.rs, shell.rs (size rules shared by Explorer and Quick Look)",
+      rule: "Platform-independent: no windowing, GPU or OS APIs."
+    },
+    "mv-core": {
+      x: 300, y: 300, w: 360, h: 70, sub: "glTF · FBX · USD → one Scene",
+      role: "Model loading, the shared foundation",
+      text: "Turns glTF (.glb, .gltf), FBX and USD (.usd, .usda, .usdc, .usdz) into one render-ready Scene: decoded meshes, instances, node tree, skins, animations, materials, RGBA8 images, lights, cameras, bounds. Also animation sampling and CPU skinning, and the model checks.",
+      files: "load.rs (glTF + entry points), data.rs, draco.rs, fbx.rs, usd.rs, scene.rs, anim.rs, check.rs, uri.rs, extensions.rs",
+      rule: "Platform-independent and offline: no windowing, GPU, OS or network. Problems are warnings, not failures, wherever the model can still be shown."
+    },
+    "mv-basisu": {
+      x: 30, y: 420, w: 190, h: 58, sub: "KTX2 decoding",
+      role: "KTX2 / Basis Universal textures to RGBA8",
+      text: "The official Basis Universal transcoder (vendored C++, unmodified) and zstd behind a small C shim. In the web build it switches to basisu, the pure-Rust port, which a test compares with the official one.",
+      files: "src/lib.rs, src/shim.cpp, build.rs, vendor/",
+      rule: "The vendored sources stay unmodified (see vendor/NOTICE.md)."
+    },
+    "gltf": { x: 250, y: 430, w: 104, h: 40, ext: true, lang: "rs", sub: "", role: "glTF parsing (third party)", text: "The gltf crate parses the JSON and GLB container; mv-core reads accessors itself (data.rs) for quantization, sparse data and meshopt.", files: "", rule: "" },
+    "draco-core": { x: 366, y: 430, w: 120, h: 40, ext: true, lang: "rs", sub: "", role: "Draco mesh decoding (third party)", text: "Pure-Rust decoder for KHR_draco_mesh_compression.", files: "", rule: "" },
+    "openusd": { x: 498, y: 430, w: 110, h: 40, ext: true, lang: "rs", sub: "", role: "USD (third party)", text: "Pure-Rust USD: composes the stage (references, payloads, variants, instancing); openusd-schemas adds geometry, shading and UsdSkel.", files: "", rule: "" },
+    "ufbx": { x: 620, y: 430, w: 92, h: 40, ext: true, lang: "c", sub: "", role: "FBX (third party, C)", text: "Single-file C library: binary and ASCII FBX, converted on load to Y-up metres. Built without a C library for the web.", files: "", rule: "" },
+    "meshopt": { x: 724, y: 430, w: 104, h: 40, ext: true, lang: "c", sub: "", role: "meshoptimizer (third party, C++)", text: "Decodes EXT/KHR_meshopt_compression buffer views and filters.", files: "", rule: "" },
+    "image": { x: 840, y: 430, w: 92, h: 40, ext: true, lang: "rs", sub: "", role: "Image decoding (third party)", text: "PNG, JPEG, WebP, BMP and TGA textures; KTX2 goes to mv-basisu.", files: "", rule: "" }
+  };
+  var deps = [
+    ["mv-viewer", "mv-core", ""], ["mv-viewer", "mv-thumb", "desktop"], ["mv-viewer", "mv-shell-win", ""],
+    ["mv-shell-win", "mv-thumb", ""], ["mv-quicklook", "mv-thumb", ""], ["mv-cli", "mv-thumb", ""],
+    ["mv-thumb", "mv-core", ""], ["mv-core", "mv-basisu", ""],
+    ["mv-core", "gltf", ""], ["mv-core", "draco-core", ""], ["mv-core", "openusd", ""],
+    ["mv-core", "ufbx", ""], ["mv-core", "meshopt", ""], ["mv-core", "image", ""]
+  ];
+  var edgeLayer = document.getElementById("edges");
+  var nodeLayer = document.getElementById("nodes");
+  function el(tag, attrs, parent) {
+    var e = document.createElementNS(NS, tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  var edgeEls = [];
+  deps.forEach(function (d) {
+    var a = crates[d[0]], b = crates[d[1]];
+    var x1 = a.x + a.w / 2, y1 = a.y + a.h, x2 = b.x + b.w / 2, y2 = b.y;
+    if (d[0] === "mv-core" && b.ext) { x1 = Math.min(Math.max(x2, a.x + 30), a.x + a.w - 30); }
+    if (d[0] === "mv-viewer" && d[1] === "mv-shell-win") { x1 = a.x + a.w; y1 = a.y + a.h / 2; x2 = b.x; y2 = b.y + b.h / 2; }
+    var path;
+    if (y1 === y2) path = "M" + x1 + "," + y1 + " L" + x2 + "," + y2;
+    else { var my = (y1 + y2) / 2; path = "M" + x1 + "," + y1 + " C" + x1 + "," + my + " " + x2 + "," + my + " " + x2 + "," + y2; }
+    var p = el("path", { d: path, "class": "edge", "marker-end": "url(#arrow)" }, edgeLayer);
+    p.dataset.from = d[0]; p.dataset.to = d[1];
+    edgeEls.push(p);
+    if (d[2]) {
+      var t = el("text", { x: (x1 + x2) / 2 + 6, y: (y1 + y2) / 2 - 4, "class": "edge-label" }, edgeLayer);
+      t.textContent = d[2];
+    }
+  });
+  var defs = el("defs", {}, document.getElementById("crate-map"));
+  var marker = el("marker", { id: "arrow", viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "7", markerHeight: "7", orient: "auto-start-reverse" }, defs);
+  el("path", { d: "M0,1 L9,5 L0,9 z", style: "fill: var(--muted)" }, marker);
+
+  var nodeEls = {};
+  Object.keys(crates).forEach(function (name) {
+    var c = crates[name];
+    var g = el("g", { "class": "node" + (c.ext ? " ext" : ""), tabindex: "0", role: "button", "aria-label": name + ": " + c.role }, nodeLayer);
+    el("rect", { x: c.x, y: c.y, width: c.w, height: c.h, rx: 10 }, g);
+    var ty = c.sub ? c.y + c.h / 2 - 4 : c.y + c.h / 2 + 5;
+    var t = el("text", { x: c.x + c.w / 2, y: ty, "text-anchor": "middle", "class": "name" }, g);
+    t.textContent = name;
+    if (c.sub) {
+      var s = el("text", { x: c.x + c.w / 2, y: c.y + c.h / 2 + 15, "text-anchor": "middle", "class": "sub" }, g);
+      s.textContent = c.sub;
+    }
+    if (c.ext) {
+      el("circle", { cx: c.x + 10, cy: c.y + 10, r: 3.5, style: "fill: var(" + (c.lang === "c" ? "--warn" : "--good") + ")" }, g);
+    }
+    g.addEventListener("click", function () { select(name); });
+    g.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(name); } });
+    nodeEls[name] = g;
+  });
+
+  function related(name) {
+    var set = {}; set[name] = true;
+    edgeEls.forEach(function (e) { if (e.dataset.from === name) set[e.dataset.to] = true; if (e.dataset.to === name) set[e.dataset.from] = true; });
+    return set;
+  }
+  function select(name) {
+    var c = crates[name], near = related(name);
+    Object.keys(nodeEls).forEach(function (n) {
+      nodeEls[n].classList.toggle("selected", n === name);
+      nodeEls[n].classList.toggle("dim", !near[n]);
+    });
+    edgeEls.forEach(function (e) {
+      var on = e.dataset.from === name || e.dataset.to === name;
+      e.classList.toggle("on", on); e.classList.toggle("dim", !on);
+    });
+    var uses = deps.filter(function (d) { return d[0] === name; }).map(function (d) { return d[1] + (d[2] ? " (" + d[2] + ")" : ""); });
+    var usedBy = deps.filter(function (d) { return d[1] === name; }).map(function (d) { return d[0]; });
+    var html = "<h3>" + name + "</h3><div class='role'>" + c.role + "</div><div class='cols'><p class='small'>" + c.text + "</p><dl>";
+    if (c.files) html += "<dt>Key files</dt><dd class='mono small'>" + c.files + "</dd>";
+    if (uses.length) html += "<dt>Uses</dt><dd>" + uses.join(", ") + "</dd>";
+    if (usedBy.length) html += "<dt>Used by</dt><dd>" + usedBy.join(", ") + "</dd>";
+    if (c.rule) html += "<dt>Rule</dt><dd>" + c.rule + "</dd>";
+    html += "</dl></div>";
+    document.getElementById("crate-detail").innerHTML = html;
+  }
+  select("mv-core");
+
+  // ---------------------------------------------------------------- loading pipeline
+  var parse = {
+    gltf: ["Parse glTF",
+      "The gltf crate reads the JSON or GLB; mv-core decodes buffers (meshopt), Draco primitives, accessors of any type, sparse data, images (PNG, JPEG, WebP, KTX2) and the material extensions.",
+      "mv-core · load.rs, data.rs, draco.rs"],
+    fbx: ["Parse FBX",
+      "ufbx reads binary or ASCII FBX from memory and converts it to glTF's conventions: Y up, metres (on the root node), standard scale inheritance. Meshes, skins, animation, materials and embedded or nearby textures.",
+      "mv-core · fbx.rs (ufbx)"],
+    usd: ["Parse USD",
+      "openusd composes the stage (references, payloads, variants, instancing) from .usd/.usda/.usdc or an in-memory .usdz; meshes, subsets, UsdPreviewSurface materials, UsdSkel skins and animation.",
+      "mv-core · usd.rs (openusd)"]
+  };
+  function showFormat(f) {
+    document.getElementById("parse-title").textContent = parse[f][0];
+    document.getElementById("parse-text").textContent = parse[f][1];
+    document.getElementById("parse-where").textContent = parse[f][2];
+    document.querySelectorAll("[data-format]").forEach(function (b) { b.setAttribute("aria-pressed", b.dataset.format === f); });
+  }
+  document.querySelectorAll("[data-format]").forEach(function (b) { b.addEventListener("click", function () { showFormat(b.dataset.format); }); });
+  showFormat("gltf");
+
+  // ---------------------------------------------------------------- startup timeline
+  var END = 800;
+  var lanes = [
+    ["Main thread", [[0, 10, "wait", "loop"], [10, 410, "wait", "creating the window (waits on the driver)"], [410, 470, "gpu", "surface, viewer"], [470, 610, "win", "show window"], [610, 715, "frame", "upload · 1st frame"]]],
+    ["GPU thread", [[0, 400, "gpu", "Vulkan instance, adapter, device"]]],
+    ["Environment", [[0, 180, "cpu", "studio + GGX blur"]]],
+    ["Model", [[0, 310, "cpu", "load + mips"]]]
+  ];
+  var tl = document.getElementById("timeline");
+  lanes.forEach(function (lane) {
+    var row = document.createElement("div"); row.className = "lane";
+    var name = document.createElement("div"); name.className = "lane-name"; name.textContent = lane[0];
+    var track = document.createElement("div"); track.className = "track";
+    lane[1].forEach(function (b) {
+      var bar = document.createElement("div");
+      bar.className = "bar " + b[2];
+      bar.style.left = (b[0] / END * 100) + "%";
+      bar.style.width = ((b[1] - b[0]) / END * 100) + "%";
+      bar.textContent = b[3];
+      bar.title = b[3] + ": " + b[0] + "–" + b[1] + " ms";
+      track.appendChild(bar);
+    });
+    if (lane[0] === "Main thread") {
+      var m = document.createElement("div"); m.className = "marker"; m.style.left = (715 / END * 100) + "%";
+      m.title = "first frame with the model, ~0.7 s (it was ~1.15–1.4 s when everything ran one after another)";
+      track.appendChild(m);
+    }
+    row.appendChild(name); row.appendChild(track); tl.appendChild(row);
+  });
+  var axis = document.createElement("div"); axis.className = "axis";
+  axis.appendChild(document.createElement("div"));
+  var ticks = document.createElement("div"); ticks.className = "ticks";
+  for (var t = 0; t <= END; t += 200) {
+    var s = document.createElement("span"); s.style.left = (t / END * 100) + "%"; s.textContent = t + " ms";
+    if (t !== 0 && t !== END && t !== 400) s.className = "minor";
+    if (t === 0) s.style.transform = "none";
+    if (t === END) s.style.transform = "translateX(-100%)";
+    ticks.appendChild(s);
+  }
+  axis.appendChild(ticks); tl.appendChild(axis);
+
+  // ---------------------------------------------------------------- where to change what
+  var rows = [
+    ["load", "Support a new glTF extension", "mv-core/src/load.rs, extensions.rs, docs/formats.md"],
+    ["load", "Add a file extension", "mv_core::FILE_EXTENSIONS, mv-shell-win register::FILE_TYPES, macOS Info.plist + macos.rs, the open dialog, README, docs/formats.md"],
+    ["load", "Fix how FBX or USD converts", "mv-core/src/fbx.rs, usd.rs (test models: tests/models/Cube/make_cube.py)"],
+    ["load", "Add a model check", "mv-core/src/check.rs (shown in the Checks card)"],
+    ["view", "Add a keyboard shortcut or menu item", "mv-viewer/src/command.rs, then App::run_command or Viewer::run_command"],
+    ["view", "Change mouse or key handling in the view", "mv-viewer/src/input.rs (shared with the web version)"],
+    ["view", "Change shading or a render pass", "renderer.rs + shader.wgsl (uniform structs must match the WGSL)"],
+    ["view", "Change lighting or the environment", "mv-viewer/src/env.rs, group 3 in renderer.rs"],
+    ["view", "Change the panel, view bar or lists", "mv-viewer/src/ui/ (style.rs for colours, widgets.rs for building blocks)"],
+    ["view", "Check a rendering or UI change", "ModelViewer --screenshot out.png [options] model"],
+    ["platform", "Change file-browser thumbnails", "mv-thumb (all platforms); handlers in mv-shell-win, mv-quicklook, mv-viewer/src/thumbnail.rs"],
+    ["platform", "Change Windows drag and drop", "mv-viewer/src/drop_win.rs"],
+    ["platform", "Change opening from Finder or default-app handling", "mv-viewer/src/macos.rs"],
+    ["platform", "Change the web page", "mv-viewer/src/web.rs, platform/web/index.html"],
+    ["platform", "Change links and downloads", "mv-viewer/src/remote.rs (desktop), web.rs (browser)"],
+    ["ship", "Change installers or packages", "xtask/src/main.rs, platform/windows/installer.iss, platform/macos/bundle.sh, platform/linux/install.sh"],
+    ["ship", "Change how updates install", "mv-viewer/src/update/ (asset names are a contract: docs/packaging.md)"],
+    ["ship", "Release a version", "CHANGELOG.md section, version in Cargo.toml, push a v<version> tag"]
+  ];
+  var tbody = document.querySelector("#where-table tbody");
+  function fill(area) {
+    tbody.innerHTML = "";
+    rows.forEach(function (r) {
+      if (area !== "all" && r[0] !== area) return;
+      var tr = document.createElement("tr");
+      var a = document.createElement("td"); a.textContent = r[1];
+      var b = document.createElement("td"); b.className = "mono small"; b.textContent = r[2];
+      tr.appendChild(a); tr.appendChild(b); tbody.appendChild(tr);
+    });
+    document.querySelectorAll("[data-area]").forEach(function (btn) { btn.setAttribute("aria-pressed", btn.dataset.area === area); });
+  }
+  document.querySelectorAll("[data-area]").forEach(function (btn) { btn.addEventListener("click", function () { fill(btn.dataset.area); }); });
+  fill("all");
+
+  // ---------------------------------------------------------------- active section in the nav
+  var links = Array.prototype.slice.call(document.querySelectorAll(".nav a"));
+  if ("IntersectionObserver" in window) {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) {
+        if (en.isIntersecting) links.forEach(function (l) { l.classList.toggle("active", l.getAttribute("href") === "#" + en.target.id); });
+      });
+    }, { rootMargin: "-40% 0px -55% 0px" });
+    document.querySelectorAll("main section[id]").forEach(function (s) { io.observe(s); });
+  }
+})();
+</script>
+</body>
+</html>

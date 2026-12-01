@@ -1,7 +1,9 @@
 # Development
 
 How to build, check and package Model Viewer. For using it, see the
-[README](../README.md). Design notes and roadmap: [PLAN.md](PLAN.md).
+[README](../README.md). How the parts fit together (crates, loading,
+rendering, platforms, thumbnails, the web version): [architecture.html](architecture.html),
+an illustrated page to open in a browser. Design notes and roadmap: [PLAN.md](PLAN.md).
 Packaging and releases: [packaging.md](packaging.md). macOS bundle and
 checklist: [macos.md](macos.md).
 

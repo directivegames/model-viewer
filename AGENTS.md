@@ -3,7 +3,9 @@
 Rust cargo workspace for a 3D model viewer (glTF, FBX, USD) with
 Explorer/Finder thumbnails.
 Design and roadmap: `docs/PLAN.md`. Build, checks and tools:
-`docs/development.md`. `README.md` is for end users: short, with
+`docs/development.md`. Architecture overview: `docs/architecture.html`
+(one self-contained page; keep it in step when a crate's job, a module's
+place or the startup or frame order changes). `README.md` is for end users: short, with
 screenshots (`docs/images/`, made with `--screenshot`, commands in
 `docs/development.md`); developer detail goes in `docs/`.
 
