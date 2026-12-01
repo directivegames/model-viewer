@@ -41,7 +41,9 @@ use crate::renderer::Settings;
 use crate::ui::UiAction;
 use crate::viewer::Viewer;
 
-const APP_NAME: &str = "Model Viewer";
+/// The window title, with the version: "Model Viewer 0.7.0" (after the
+/// model's name when one is open).
+const APP_NAME: &str = concat!("Model Viewer ", env!("CARGO_PKG_VERSION"));
 /// How long view settings must stay the same before they are saved.
 const SAVE_AFTER: Duration = Duration::from_millis(500);
 

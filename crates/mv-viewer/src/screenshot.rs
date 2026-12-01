@@ -79,7 +79,7 @@ impl Default for ShotOptions {
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
 pub fn run(model: &Path, out: &Path, opts: &ShotOptions) -> Result<(), String> {
-    let gpu = gpu::open(gpu::instance(), None)?;
+    let gpu = gpu::open()?;
     let (device, queue) = (&gpu.device, &gpu.queue);
     let size = (opts.width.max(1), opts.height.max(1));
 

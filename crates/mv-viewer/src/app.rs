@@ -1,6 +1,6 @@
 //! The window: winit event handling, egui input, camera controls, loading.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -20,7 +20,9 @@ use crate::renderer::Settings;
 use crate::ui::UiAction;
 use crate::viewer::Viewer;
 
-const APP_NAME: &str = "Model Viewer";
+/// The window title, with the version: "Model Viewer 0.7.0" (after the
+/// model's name when one is open).
+const APP_NAME: &str = concat!("Model Viewer ", env!("CARGO_PKG_VERSION"));
 
 pub enum UserEvent {
     /// A file or link to open (from Finder on macOS, dropped on Windows).
@@ -49,6 +51,9 @@ pub enum UserEvent {
 }
 
 pub fn run(initial: Option<PathBuf>) -> Result<(), String> {
+    // Startup work that needs no window runs while the window is made:
+    // opening the GPU (the longest part), the environment and the model.
+    let gpu = std::thread::spawn(gpu::open);
     let mut builder = EventLoop::<UserEvent>::with_user_event();
     #[cfg(target_os = "linux")]
     prefer_x11(&mut builder);
@@ -74,11 +79,22 @@ pub fn run(initial: Option<PathBuf>) -> Result<(), String> {
         let proxy = changed.lock().unwrap_or_else(|e| e.into_inner());
         let _ = proxy.send_event(UserEvent::FileChanged(path));
     });
+    let proxy = event_loop.create_proxy();
+    // The saved environment image, else the studio.
+    spawn_environment(&proxy, crate::prefs::load_environment());
+    // An internet shortcut (.url, .webloc) opens its link.
+    let initial = initial.map(|p| crate::remote::shortcut_link(&p).map_or(p, PathBuf::from));
+    if let Some(path) = &initial {
+        spawn_load(&proxy, path.clone());
+    }
     let mut app = App {
-        proxy: event_loop.create_proxy(),
+        proxy,
         watcher,
         reloading: false,
         initial,
+        loading_initial: true,
+        gpu: Some(gpu),
+        pending: Vec::new(),
         state: None,
         fatal: None,
         updater,
@@ -139,7 +155,16 @@ fn x11_libraries_present() -> bool {
 
 struct App {
     proxy: EventLoopProxy<UserEvent>,
+    /// The model to open once the window is there.
     initial: Option<PathBuf>,
+    /// `initial` is already loading (it came from the command line, and
+    /// started with the program).
+    loading_initial: bool,
+    /// The GPU being opened on another thread, until the window takes it.
+    gpu: Option<std::thread::JoinHandle<Result<Gpu, String>>>,
+    /// Events that came before the window: the environment and the model
+    /// started with the program.
+    pending: Vec<UserEvent>,
     state: Option<State>,
     fatal: Option<String>,
     updater: crate::update::Updater,
@@ -218,7 +243,11 @@ impl ApplicationHandler<UserEvent> for App {
         if self.state.is_some() {
             return;
         }
-        match State::new(event_loop) {
+        let early = match self.gpu.take().map(|t| t.join()) {
+            Some(Ok(gpu)) => gpu,
+            _ => Err("the GPU could not be opened".into()),
+        };
+        match State::new(event_loop, early) {
             Ok(state) => {
                 #[cfg(any(windows, target_os = "macos"))]
                 match crate::menu::MenuBar::new() {
@@ -244,12 +273,21 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 self.state = Some(state);
                 self.set_recent(crate::prefs::load_recent());
-                // The saved environment image, else the studio.
-                self.load_environment(crate::prefs::load_environment());
+                if let Some(state) = &mut self.state {
+                    // Started with the program (see `run`).
+                    state.viewer.environment_loading = true;
+                }
                 self.refresh_updates();
                 self.updater.start();
                 if let Some(path) = self.initial.take() {
-                    self.open(path);
+                    if std::mem::take(&mut self.loading_initial) {
+                        self.show_loading(&path);
+                    } else {
+                        self.open(path);
+                    }
+                }
+                for event in std::mem::take(&mut self.pending) {
+                    self.user_event(event_loop, event);
                 }
             }
             Err(e) => {
@@ -288,11 +326,17 @@ impl ApplicationHandler<UserEvent> for App {
             // Finder's documents may arrive before the window exists.
             match self.state {
                 Some(_) => self.open(path),
-                None => self.initial = Some(path),
+                None => {
+                    self.initial = Some(path);
+                    self.loading_initial = false;
+                }
             }
             return;
         }
-        let Some(state) = &mut self.state else { return };
+        let Some(state) = &mut self.state else {
+            self.pending.push(event);
+            return;
+        };
         match event {
             UserEvent::Open(_) | UserEvent::Menu(_) => unreachable!("handled above"),
             UserEvent::Loaded(path, result) => {
@@ -660,15 +704,7 @@ impl App {
         let Some(state) = &mut self.state else { return };
         state.viewer.environment_loading = true;
         state.window.request_redraw();
-        let proxy = self.proxy.clone();
-        std::thread::spawn(move || {
-            let src = match &path {
-                Some(p) => crate::env::load_hdr(p),
-                None => Ok(crate::env::studio(crate::camera::OrbitCamera::key_light())),
-            };
-            let result = src.map(|e| Box::new(crate::env::prepare(&e)));
-            let _ = proxy.send_event(UserEvent::EnvironmentReady(path, result));
-        });
+        spawn_environment(&self.proxy, path);
     }
 
     /// Shows the recent list in the menu and on the empty view.
@@ -716,19 +752,20 @@ impl App {
     fn open(&mut self, path: PathBuf) {
         // An internet shortcut (.url, .webloc) opens its link.
         let path = crate::remote::shortcut_link(&path).map_or(path, PathBuf::from);
+        if self.state.is_none() {
+            return;
+        }
+        self.show_loading(&path);
+        spawn_load(&self.proxy, path);
+    }
+
+    /// Shows that `path` is loading (until its `Loaded` event).
+    fn show_loading(&mut self, path: &Path) {
         let Some(state) = &mut self.state else { return };
-        state.viewer.loading = Some(model_name(&path));
+        state.viewer.loading = Some(model_name(path));
         state.viewer.download = None;
         state.viewer.error = None;
         state.window.request_redraw();
-        let proxy = self.proxy.clone();
-        std::thread::spawn(move || {
-            let result = prepare::load(&path, &mut |progress| {
-                let _ = proxy.send_event(UserEvent::Downloading(path.clone(), progress));
-            })
-            .map(Box::new);
-            let _ = proxy.send_event(UserEvent::Loaded(path, result));
-        });
     }
 
     /// Starts an administrator step on a worker thread (Windows shows its
@@ -780,8 +817,34 @@ impl App {
     }
 }
 
+/// Prepares an environment (`None`: the studio) on another thread; its
+/// `EnvironmentReady` event follows.
+fn spawn_environment(proxy: &EventLoopProxy<UserEvent>, path: Option<PathBuf>) {
+    let proxy = proxy.clone();
+    std::thread::spawn(move || {
+        let src = match &path {
+            Some(p) => crate::env::load_hdr(p),
+            None => Ok(crate::env::studio(crate::camera::OrbitCamera::key_light())),
+        };
+        let result = src.map(|e| Box::new(crate::env::prepare(&e)));
+        let _ = proxy.send_event(UserEvent::EnvironmentReady(path, result));
+    });
+}
+
+/// Loads a model on another thread; its `Loaded` event follows.
+fn spawn_load(proxy: &EventLoopProxy<UserEvent>, path: PathBuf) {
+    let proxy = proxy.clone();
+    std::thread::spawn(move || {
+        let result = prepare::load(&path, &mut |progress| {
+            let _ = proxy.send_event(UserEvent::Downloading(path.clone(), progress));
+        })
+        .map(Box::new);
+        let _ = proxy.send_event(UserEvent::Loaded(path, result));
+    });
+}
+
 impl State {
-    fn new(event_loop: &ActiveEventLoop) -> Result<State, String> {
+    fn new(event_loop: &ActiveEventLoop, early: Result<Gpu, String>) -> Result<State, String> {
         // Hidden until the menu bar is attached; see `State::show`.
         let mut attrs = Window::default_attributes()
             .with_visible(false)
@@ -815,11 +878,7 @@ impl State {
             }
         });
 
-        let instance = gpu::instance();
-        let surface = instance
-            .create_surface(window.clone())
-            .map_err(|e| format!("cannot create a drawing surface: {e}"))?;
-        let gpu = gpu::open(instance, Some(&surface))?;
+        let (gpu, surface) = gpu::for_window(early, window.clone())?;
 
         let caps = surface.get_capabilities(&gpu.adapter);
         let format = caps
