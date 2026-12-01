@@ -1,7 +1,7 @@
 Model Viewer @VERSION@ for Windows
 
 A viewer for 3D models with thumbnails in Explorer: glTF (.glb, .gltf),
-FBX (.fbx) and USD (.usd, .usda, .usdc, .usdz).
+FBX (.fbx), USD (.usd, .usda, .usdc, .usdz) and MagicaVoxel (.vox).
 Needs Windows 10 or 11 (64-bit) and a graphics card with Direct3D 12 or
 Vulkan.
 
@@ -18,7 +18,7 @@ Getting started
    (Ctrl+O), by dropping a file on the window, or with:
    ModelViewer.exe model.glb
    To open a model from the web, use Open URL... (Ctrl+L) and paste a
-   link to a .glb, .gltf, .fbx or .usdz file.
+   link to a .glb, .gltf, .fbx, .usdz or .vox file.
 3. If another program was already chosen for these files, pick Model
    Viewer once in Default apps (the "Default apps..." button in the
    Details panel under Explorer). The same section turns thumbnails on or

@@ -21,7 +21,7 @@ const PROGRESS_EVERY: Duration = Duration::from_millis(100);
 /// Leftover download folders (from a crash) older than this are removed.
 const STALE_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 
-const MODEL_EXTENSIONS: [&str; 7] = ["glb", "gltf", "fbx", "usd", "usda", "usdc", "usdz"];
+const MODEL_EXTENSIONS: [&str; 8] = ["glb", "gltf", "fbx", "usd", "usda", "usdc", "usdz", "vox"];
 
 /// The URL in `path`, if it is an `http://` or `https://` link rather than
 /// a file.
@@ -328,10 +328,10 @@ fn model_file_name(f: &Fetched) -> Result<String, String> {
         Some(ext) => Ok(format!("{}.{ext}", safe_stem(&from_url))),
         None if looks_like_html(f) => Err(
             "the link is a web page, not a model file; use a direct link to a .glb, .gltf, \
-             .fbx or .usdz file"
+             .fbx, .usdz or .vox file"
                 .into(),
         ),
-        None => Err("the link is not a glTF, FBX or USD file".into()),
+        None => Err("the link is not a glTF, FBX, USD or MagicaVoxel file".into()),
     }
 }
 
@@ -354,6 +354,8 @@ fn sniff(bytes: &[u8]) -> Option<&'static str> {
         Some("usda")
     } else if text("PK\x03\x04") {
         Some("usdz")
+    } else if text("VOX ") {
+        Some("vox")
     } else if bytes.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'{')
         && String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]).contains("\"asset\"")
     {
@@ -681,6 +683,7 @@ URL=https://example.com/a.glb
         assert_eq!(sniff(b"PXR-USDC"), Some("usdc"));
         assert_eq!(sniff(b"#usda 1.0"), Some("usda"));
         assert_eq!(sniff(b"PK\x03\x04...."), Some("usdz"));
+        assert_eq!(sniff(b"VOX \x96\0\0\0MAIN"), Some("vox"));
         assert_eq!(
             sniff(b"  {\"asset\": {\"version\": \"2.0\"}}"),
             Some("gltf")

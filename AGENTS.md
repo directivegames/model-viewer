@@ -44,13 +44,17 @@ screenshots (`docs/images/`, made with `--screenshot`, commands in
   `crates/mv-core/src/extensions.rs` (keep it and the table in
   `docs/formats.md` in step).
 - File formats: `mv-core` loads glTF (`load.rs`), FBX (`fbx.rs`, through the
-  ufbx C library) and USD (`usd.rs`, through the pure-Rust `openusd`, with UsdSkel skinning and
-  animation from `openusd-schemas`) into
+  ufbx C library), USD (`usd.rs`, through the pure-Rust `openusd`, with UsdSkel skinning and
+  animation from `openusd-schemas`) and MagicaVoxel `.vox` (`vox.rs`, own
+  parser and greedy mesher) into
   the same `Scene`. A new file extension goes in `mv_core::FILE_EXTENSIONS`,
   `mv-shell-win`'s `register::FILE_TYPES` (a test keeps them equal), the
-  macOS `Info.plist` types and `macos.rs`, the open dialog, the README and
-  `docs/formats.md`.
-  `tests/models/Cube/make_cube.py` writes the FBX and USD test models.
+  macOS `Info.plist` types (and the Quick Look extension's) and `macos.rs`,
+  the Linux MIME types (`platform/linux/*.xml`, `.desktop`, `.thumbnailer`),
+  the open dialog, `remote.rs` (link sniffing), the README, the platform
+  READMEs and `docs/formats.md`.
+  `tests/models/Cube/make_cube.py` writes the FBX and USD test models,
+  `tests/models/Voxels/make_vox.py` the `.vox` ones.
   A file with animations but no meshes loads only with
   `LoadOptions::animation_only` (the viewer and thumbnails set it); the
   viewer shows its node hierarchy as the skeleton (`skeleton.rs`) and

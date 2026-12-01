@@ -2,8 +2,9 @@
 
 ## Goal
 
-A desktop viewer for 3D models: glTF 2.0 (`.glb`, `.gltf`), then FBX and USD
-(`.usd`, `.usda`, `.usdc`, `.usdz`), converted on load to the same scene.
+A desktop viewer for 3D models: glTF 2.0 (`.glb`, `.gltf`), then FBX, USD
+(`.usd`, `.usda`, `.usdc`, `.usdz`) and MagicaVoxel (`.vox`), converted on
+load to the same scene.
 
 - Runs on Windows, macOS and Linux.
 - Nothing for users to install: libraries are compiled into the binaries.

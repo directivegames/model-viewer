@@ -49,4 +49,13 @@
     <generic-icon name="model"/>
     <glob pattern="*.usdz" weight="60"/>
   </mime-type>
+  <!-- No shared type exists for MagicaVoxel files; recognised by content too. -->
+  <mime-type type="model/x-vox">
+    <comment>MagicaVoxel model</comment>
+    <generic-icon name="model"/>
+    <magic priority="80">
+      <match type="string" offset="0" value="VOX "/>
+    </magic>
+    <glob pattern="*.vox"/>
+  </mime-type>
 </mime-info>

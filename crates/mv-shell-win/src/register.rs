@@ -3,7 +3,7 @@
 //! Two scopes:
 //!
 //! - [`Scope::User`] (`HKEY_CURRENT_USER`, no administrator rights): the
-//!   file associations ([`FILE_TYPES`]: glTF, FBX, USD), "Open with", and the entry in
+//!   file associations ([`FILE_TYPES`]: glTF, FBX, USD, MagicaVoxel), "Open with", and the entry in
 //!   Settings → Default apps.
 //! - [`Scope::Machine`] (`HKEY_LOCAL_MACHINE`, administrator): the same, plus
 //!   the Explorer thumbnail handler. Explorer runs thumbnail handlers in an
@@ -48,7 +48,7 @@ pub struct FileType {
 
 /// Every extension `mv_core` loads (`mv_core::FILE_EXTENSIONS`); a test
 /// keeps the two lists in step.
-pub const FILE_TYPES: [FileType; 7] = [
+pub const FILE_TYPES: [FileType; 8] = [
     FileType {
         extension: ".glb",
         prog_id: "ModelViewer.glb",
@@ -83,6 +83,11 @@ pub const FILE_TYPES: [FileType; 7] = [
         extension: ".usdz",
         prog_id: "ModelViewer.usdz",
         description: "USDZ model",
+    },
+    FileType {
+        extension: ".vox",
+        prog_id: "ModelViewer.vox",
+        description: "MagicaVoxel model",
     },
 ];
 

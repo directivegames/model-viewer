@@ -300,5 +300,107 @@ fn formats_from_content_and_extension() {
     assert_eq!(Format::sniff(b"Kaydara FBX Binary  \0"), Format::Fbx);
     assert_eq!(Format::sniff(b"PXR-USDC"), Format::Usd);
     assert_eq!(Format::from_extension("USDZ"), Some(Format::Usd));
+    assert_eq!(Format::sniff(&read("Voxels/vox/Voxels.vox")), Format::Vox);
+    assert_eq!(Format::from_extension("VOX"), Some(Format::Vox));
     assert_eq!(Format::from_extension("obj"), None);
+}
+
+fn assert_bounds(s: &mv_core::Scene, min: [f32; 3], max: [f32; 3], what: &str) {
+    let close = |a: glam::Vec3, b: [f32; 3]| (a - glam::Vec3::from(b)).abs().max_element() < 1e-4;
+    assert!(
+        close(s.bounds.min, min) && close(s.bounds.max, max),
+        "{what}: bounds {:?}",
+        s.bounds
+    );
+}
+
+/// MagicaVoxel: the scene graph (placement, a quarter turn, a model used
+/// twice, hidden nodes and layers), materials and greedy meshing.
+#[test]
+fn vox_scene() {
+    let s = load_path(&model("Voxels/vox/Voxels.vox"), &LoadOptions::default()).unwrap();
+    assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+    // The slab and the pillar twice; not the hidden ones.
+    assert_eq!(s.instances.len(), 3);
+    assert_eq!(s.meshes.len(), 2);
+    assert_eq!(s.instances[1].mesh, s.instances[2].mesh);
+    assert_eq!(s.instances[0].node_name.as_deref(), Some("slab"));
+    assert_bounds(&s, [-4.0, 0.0, -2.0], [4.0, 4.0, 2.0], "Voxels.vox");
+    // A pillar is three voxels in a row: one box after merging.
+    let pillar = &s.meshes[s.instances[1].mesh];
+    assert_eq!(
+        pillar
+            .primitives
+            .iter()
+            .map(|p| p.triangle_count())
+            .sum::<usize>(),
+        12
+    );
+    // Diffuse, metal, emissive and glass.
+    assert_eq!(s.materials.len(), 4);
+    let find = |prefix: &str| {
+        s.materials
+            .iter()
+            .find(|m| m.name.as_deref().unwrap_or("").starts_with(prefix))
+            .unwrap()
+    };
+    assert_eq!(find("metal").metallic, 1.0);
+    assert!(find("emissive").emissive.max_element() > 0.5);
+    let glass = find("glass");
+    assert_eq!(glass.alpha_mode, AlphaMode::Blend);
+    assert!((glass.base_color.w - 0.4).abs() < 1e-5);
+    // Every face has its palette colour.
+    let red = s.meshes[s.instances[0].mesh]
+        .primitives
+        .iter()
+        .find(|p| {
+            p.material
+                == s.materials
+                    .iter()
+                    .position(|m| m.name.as_deref() == Some("voxel"))
+        })
+        .unwrap();
+    let c = red.colors.as_ref().unwrap()[0];
+    assert!(c.x > 0.5 && c.y < 0.05 && c.z < 0.05, "{c:?}");
+}
+
+/// An old file: no scene graph and no palette chunk.
+#[test]
+fn vox_legacy() {
+    let bytes = std::fs::read(model("Voxels/vox/Legacy.vox")).unwrap();
+    let s = load_slice(&bytes, None, &LoadOptions::default()).unwrap();
+    assert_eq!(s.info.triangles, 12);
+    assert_bounds(&s, [-1.0, -1.0, -1.0], [1.0, 1.0, 1.0], "Legacy.vox");
+    // Palette index 2 of the default palette: 0xffccffff, a pale yellow.
+    let c = s.meshes[0].primitives[0].colors.as_ref().unwrap()[0];
+    assert!(
+        c.x > 0.99 && c.y > 0.99 && (c.z - 0.6038).abs() < 0.01,
+        "{c:?}"
+    );
+}
+
+/// Cut-short and malformed files are errors, not panics.
+#[test]
+fn vox_rejects_garbage() {
+    let full = std::fs::read(model("Voxels/vox/Voxels.vox")).unwrap();
+    for len in 0..full.len() {
+        let _ = load_slice(&full[..len], None, &LoadOptions::default());
+    }
+    let header = [b"VOX ".as_slice(), &150u32.to_le_bytes(), b"MAIN"].concat();
+    assert!(load_slice(&header, None, &LoadOptions::default()).is_err());
+    // A model claiming to be larger than any voxel editor makes.
+    let mut huge = header.clone();
+    huge.extend(0u32.to_le_bytes());
+    huge.extend(24u32.to_le_bytes());
+    huge.extend(b"SIZE");
+    huge.extend(12u32.to_le_bytes());
+    huge.extend(0u32.to_le_bytes());
+    for side in [100_000u32, 100_000, 100_000] {
+        huge.extend(side.to_le_bytes());
+    }
+    huge.extend(b"XYZI");
+    huge.extend(4u32.to_le_bytes());
+    huge.extend(0u32.to_le_bytes());
+    huge.extend(0u32.to_le_bytes());
+    assert!(load_slice(&huge, None, &LoadOptions::default()).is_err());
 }

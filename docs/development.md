@@ -211,7 +211,7 @@ that touches the viewer (or by hand from the Actions tab).
 
 | Crate | What it is |
 |---|---|
-| `mv-core` | Loads glTF, FBX and USD into one render-ready scene (meshes, instances, materials, decoded textures, animation, bounds). |
+| `mv-core` | Loads glTF, FBX, USD and MagicaVoxel `.vox` into one render-ready scene (meshes, instances, materials, decoded textures, animation, bounds). |
 | `mv-thumb` | CPU rasteriser that renders a scene to an RGBA image with an automatic framing camera. |
 | `mv-cli` | `mv-thumb` command: model file → PNG. |
 | `mv-viewer` | `ModelViewer` app: winit window, wgpu renderer, egui overlay, orbit camera, updater, screenshot mode, `--register`. |

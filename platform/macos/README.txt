@@ -1,7 +1,7 @@
 Model Viewer @VERSION@ for macOS
 
 A viewer for 3D models with thumbnails in Finder: glTF (.glb, .gltf),
-FBX (.fbx) and USD (.usd, .usda, .usdc, .usdz).
+FBX (.fbx), USD (.usd, .usda, .usdc, .usdz) and MagicaVoxel (.vox).
 Needs macOS 11 or later.
 
 Getting started
@@ -9,7 +9,8 @@ Getting started
 1. Drag ModelViewer.app to Applications (on the disk image, onto the
    Applications folder next to it).
 2. Open it once. This registers it for model files and turns on its
-   Quick Look thumbnails (glTF and FBX; macOS draws USD thumbnails itself).
+   Quick Look thumbnails (glTF, FBX and .vox; macOS draws USD thumbnails
+   itself).
 3. Double-click a model in Finder, or use Open With > Model Viewer. To make
    it the default, click "Make Model Viewer the default" under Finder in
    the viewer's Details panel (macOS 12 or later), or: Get Info on a
@@ -56,7 +57,7 @@ Controls
                                  transparent background)
   Cmd+O                          open a file
   Cmd+L                          open a model from a link (.glb, .gltf,
-                                 .fbx or .usdz)
+                                 .fbx, .usdz or .vox)
   F5                             reload the model (it also reloads by itself
                                  when the file changes; switch that off with
                                  Reload on change in the Model panel)

@@ -40,6 +40,19 @@ example `Maya 2014 (FBX 7.4 binary)` or `USD (Z up, 0.01 m per unit)`.
 | Textures | embedded, or next to the file (also in `textures/`); PNG, JPEG, TGA, BMP, WebP | inside the `.usdz`, or resolved as USD does |
 | Animation | node animation; skinning; blend shapes, without their animated weights | skinning (`UsdSkel`, four joints per point) with `SkelAnimation`; animated transforms; one clip over the stage's time codes; not yet: blend shapes, animated points |
 
+## MagicaVoxel (`.vox`)
+
+Voxel models from MagicaVoxel and the many tools that write its format
+are turned into meshes on load (`crates/mv-core/src/vox.rs`):
+
+| | |
+|---|---|
+| Geometry | each model's visible voxel faces (faces between two voxels are left out), merged into rectangles of one colour; flat normals; the palette colour per vertex |
+| Scene | the scene graph's transforms (translation and quarter-turn rotations), groups and shapes, with a model placed several times drawn from one mesh; hidden objects and hidden layers are left out; files without a scene graph show their first model |
+| Materials | diffuse voxels are matte; metal (metalness, roughness), glass (transparency, drawn blended) and emissive voxels get their own material per colour; MagicaVoxel's render settings (lights, sky, camera) are not used |
+| Units | Z up turned to Y up; one voxel is one metre, as in MagicaVoxel's own OBJ export |
+| Not yet | animation frames (the first frame is shown) |
+
 ## Models on the web
 
 **File → Open URL** (or a link on the command line) downloads the model

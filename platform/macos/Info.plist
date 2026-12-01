@@ -97,6 +97,18 @@
 				<string>com.pixar.universal-scene-description-mobile</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>MagicaVoxel Model</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Default</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.ephtracy.magicavoxel.vox</string>
+			</array>
+		</dict>
 	</array>
 
 	<!-- macOS has no glTF types of its own (files get dyn.* identifiers), so
@@ -212,6 +224,28 @@
 				<key>public.mime-type</key>
 				<array>
 					<string>model/vnd.usdz+zip</string>
+				</array>
+			</dict>
+		</dict>
+		<!-- MagicaVoxel's .vox has no declared type anywhere; this one is named
+		     after its author (ephtracy). -->
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.ephtracy.magicavoxel.vox</string>
+			<key>UTTypeDescription</key>
+			<string>MagicaVoxel Model</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+				<string>public.3d-content</string>
+			</array>
+			<key>UTTypeReferenceURL</key>
+			<string>https://github.com/ephtracy/voxel-model</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>vox</string>
 				</array>
 			</dict>
 		</dict>

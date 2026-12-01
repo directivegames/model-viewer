@@ -1,8 +1,8 @@
 # Model Viewer
 
 A fast, free 3D model viewer for Windows, macOS and Linux, with model
-thumbnails in Explorer, Finder and Linux file managers. Opens **glTF** (`.glb`, `.gltf`), **FBX** and **USD**
-(`.usd`, `.usda`, `.usdc`, `.usdz`).
+thumbnails in Explorer, Finder and Linux file managers. Opens **glTF** (`.glb`, `.gltf`), **FBX**, **USD**
+(`.usd`, `.usda`, `.usdc`, `.usdz`) and **MagicaVoxel** (`.vox`).
 
 ![Model Viewer showing the DamagedHelmet model](docs/images/viewer.png)
 
@@ -204,6 +204,8 @@ yourself; updates work automatically after that.
 - **FBX**, binary and ASCII, with skinning and node animation.
 - **USD**, including `.usdz`, with `UsdPreviewSurface` materials, skinning
   and animation.
+- **MagicaVoxel** `.vox` voxel models, with their scene, colours and metal,
+  glass and emissive materials.
 
 The full list is in [docs/formats.md](docs/formats.md).
 

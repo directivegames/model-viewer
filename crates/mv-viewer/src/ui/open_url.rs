@@ -42,7 +42,9 @@ pub fn dialog(ctx: &egui::Context, p: &mut UrlPrompt, actions: &mut Vec<UiAction
                 .strong()
                 .color(style::STRONG),
         );
-        ui.label(RichText::new("A link to a .glb, .gltf, .fbx or .usdz file.").color(style::MUTED));
+        ui.label(
+            RichText::new("A link to a .glb, .gltf, .fbx, .usdz or .vox file.").color(style::MUTED),
+        );
         let edit = ui.add(
             egui::TextEdit::singleline(&mut p.text)
                 .hint_text("https://…")

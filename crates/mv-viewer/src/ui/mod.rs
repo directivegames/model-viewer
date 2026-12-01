@@ -387,9 +387,9 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
     } else if model.is_none() {
         // A model's textures come with it when its folder is dropped.
         let what = if cfg!(target_arch = "wasm32") {
-            "a glTF, FBX or USD file (or its folder)"
+            "a glTF, FBX, USD or VOX file (or its folder)"
         } else {
-            "a glTF, FBX or USD file"
+            "a glTF, FBX, USD or VOX file"
         };
         Some((
             format!("Drop {what} here, press {open_key}, or {url_key} to open a link"),

@@ -9,7 +9,8 @@ use mv_thumb::ThumbOptions;
 const USAGE: &str = "\
 Usage: mv-thumb <model> <out.png> [options]
 
-Models: glTF (.glb, .gltf), FBX (.fbx), USD (.usd, .usda, .usdc, .usdz).
+Models: glTF (.glb, .gltf), FBX (.fbx), USD (.usd, .usda, .usdc, .usdz),
+MagicaVoxel (.vox).
 
 Options:
   --size <px>          Output width and height (default 256)

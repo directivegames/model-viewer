@@ -51,10 +51,12 @@ pub enum Format {
     Fbx,
     /// Universal Scene Description: `.usd`, `.usda`, `.usdc` or `.usdz`.
     Usd,
+    /// MagicaVoxel voxel models: `.vox`.
+    Vox,
 }
 
 /// Every file extension the loader reads (lower case, without the dot).
-pub const FILE_EXTENSIONS: &[&str] = &["glb", "gltf", "fbx", "usd", "usda", "usdc", "usdz"];
+pub const FILE_EXTENSIONS: &[&str] = &["glb", "gltf", "fbx", "usd", "usda", "usdc", "usdz", "vox"];
 
 impl Format {
     /// The format a file extension stands for.
@@ -63,12 +65,13 @@ impl Format {
             "glb" | "gltf" => Format::Gltf,
             "fbx" => Format::Fbx,
             "usd" | "usda" | "usdc" | "usdz" => Format::Usd,
+            "vox" => Format::Vox,
             _ => return None,
         })
     }
 
     /// The format of a file from its first bytes. Anything that is not
-    /// recognisably FBX or USD is taken as glTF (JSON or GLB).
+    /// recognisably FBX, USD or a voxel model is taken as glTF (JSON or GLB).
     pub fn sniff(bytes: &[u8]) -> Format {
         let text = |prefix: &str| {
             let start = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
@@ -81,13 +84,15 @@ impl Format {
             || bytes.starts_with(b"PK\x03\x04")
         {
             Format::Usd
+        } else if bytes.starts_with(b"VOX ") {
+            Format::Vox
         } else {
             Format::Gltf
         }
     }
 }
 
-/// Loads a model file (glTF, FBX or USD, see [`Format`]). External buffers
+/// Loads a model file (glTF, FBX, USD or `.vox`, see [`Format`]). External buffers
 /// and images are resolved relative to the file's folder.
 pub fn load_path(path: &Path, options: &LoadOptions) -> Result<Scene> {
     let format = path
@@ -97,6 +102,7 @@ pub fn load_path(path: &Path, options: &LoadOptions) -> Result<Scene> {
     let scene = match format {
         Some(Format::Fbx) => crate::fbx::load_path(path, options),
         Some(Format::Usd) => crate::usd::load_path(path, options),
+        Some(Format::Vox) => crate::vox::load_slice(&std::fs::read(path)?),
         Some(Format::Gltf) => {
             let bytes = std::fs::read(path)?;
             load_gltf(&bytes, Folder::from_dir(path.parent()), options)
@@ -161,6 +167,7 @@ fn load_in(bytes: &[u8], folder: Folder, options: &LoadOptions) -> Result<Scene>
     let scene = match Format::sniff(bytes) {
         Format::Fbx => crate::fbx::load_slice(bytes, folder, options),
         Format::Usd => crate::usd::load_slice(bytes, folder, options),
+        Format::Vox => crate::vox::load_slice(bytes),
         Format::Gltf => load_gltf(bytes, folder, options),
     };
     accept(scene, options)

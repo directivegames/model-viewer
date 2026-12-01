@@ -15,6 +15,7 @@ repository's tests.
 | AlphaBlendModeTest | `glTF-Binary/AlphaBlendModeTest.glb` | `OPAQUE` / `MASK` / `BLEND` alpha modes | CC-BY-4.0 |
 | CesiumMan | `usdz/CesiumMan.usdz` (from [usd-wg/assets](https://github.com/usd-wg/assets)) | USD skinning (`UsdSkel`) and a `SkelAnimation` | CC-BY-4.0; Cesium logo is a trademark |
 | Cube | `fbx/Cube.fbx` (ASCII, external `.png`), `usda/Cube.usda` (external `.png`), `usdz/Cube.usdz` (packaged) | FBX and USD: unit and up-axis conversion, a `materialBind` subset, textures, FBX animation | MIT OR Apache-2.0 (written here by `make_cube.py`) |
+| Voxels | `vox/Voxels.vox` (scene graph), `vox/Legacy.vox` (old format) | MagicaVoxel: scene graph placement and rotation, a model used twice, hidden nodes and layers, metal, glass and emissive materials, the default palette | MIT OR Apache-2.0 (written here by `make_vox.py`) |
 
 DamagedHelmet carries a non-commercial licence for part of its content. It is
 here only as a test fixture; do not ship it.

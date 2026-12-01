@@ -809,6 +809,7 @@ impl App {
             .add_filter("glTF", &["glb", "gltf"])
             .add_filter("FBX", &["fbx"])
             .add_filter("USD", &["usd", "usda", "usdc", "usdz"])
+            .add_filter("MagicaVoxel", &["vox"])
             .add_filter("All files", &["*"])
             .pick_file();
         if let Some(path) = picked {

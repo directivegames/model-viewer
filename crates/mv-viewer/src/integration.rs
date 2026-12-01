@@ -39,7 +39,7 @@ mod imp {
             "the current user"
         };
         let mut notes = vec![format!(
-            "Registered {} for glTF, FBX and USD files ({who}).",
+            "Registered {} for glTF, FBX, USD and VOX files ({who}).",
             exe.display()
         )];
         if status.thumbnails() {
@@ -69,7 +69,7 @@ mod imp {
             "the current user"
         };
         Ok(vec![format!(
-            "Unregistered for {who}: Explorer no longer uses Model Viewer for glTF, FBX and USD files."
+            "Unregistered for {who}: Explorer no longer uses Model Viewer for glTF, FBX, USD and VOX files."
         )])
     }
 
@@ -142,8 +142,8 @@ mod imp {
             .flatten()
             .next();
         let text = match (status.registered(), status.this_exe) {
-            (false, _) => "Not registered for glTF, FBX and USD files.".to_string(),
-            (true, true) => "Registered for glTF, FBX and USD files.".to_string(),
+            (false, _) => "Not registered for glTF, FBX, USD and VOX files.".to_string(),
+            (true, true) => "Registered for glTF, FBX, USD and VOX files.".to_string(),
             (true, false) => format!(
                 "Registered to another copy: {}",
                 other.map_or("", String::as_str)
@@ -203,7 +203,7 @@ mod finder {
         let defaults = macos::default_apps();
         let mut notes = Vec::new();
         let status = if !defaults.supported {
-            "Checking the default app for glTF, FBX and USD files needs macOS 12 or later."
+            "Checking the default app for glTF, FBX, USD and VOX files needs macOS 12 or later."
                 .to_string()
         } else {
             for (ext, handler) in &defaults.handlers {
@@ -214,7 +214,7 @@ mod finder {
                 }
             }
             if notes.is_empty() {
-                "Model Viewer opens glTF, FBX and USD files from Finder.".to_string()
+                "Model Viewer opens glTF, FBX, USD and VOX files from Finder.".to_string()
             } else if defaults.bundled {
                 "Model Viewer is not the default app for all model files.".to_string()
             } else {
@@ -237,7 +237,9 @@ mod finder {
     pub fn make_default(done: impl FnOnce(String) + Send + 'static) {
         macos::make_default(move |result| {
             done(match result {
-                Ok(()) => "Model Viewer is now the default app for glTF, FBX and USD files.".into(),
+                Ok(()) => {
+                    "Model Viewer is now the default app for glTF, FBX, USD and VOX files.".into()
+                }
                 Err(e) => e,
             })
         });

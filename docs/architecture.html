@@ -293,7 +293,7 @@ footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--li
 
 <section class="hero">
   <h1>How Model Viewer is built</h1>
-  <p>One Rust workspace turns glTF, FBX and USD files into the same in-memory scene, then draws it
+  <p>One Rust workspace turns glTF, FBX, USD and MagicaVoxel files into the same in-memory scene, then draws it
   four ways: a desktop app on the GPU, file-browser thumbnails on the CPU, a command-line renderer,
   and the same desktop app compiled for the browser.</p>
   <div class="products">
@@ -351,6 +351,7 @@ footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--li
     <button type="button" data-format="gltf" aria-pressed="true">glTF</button>
     <button type="button" data-format="fbx" aria-pressed="false">FBX</button>
     <button type="button" data-format="usd" aria-pressed="false">USD</button>
+    <button type="button" data-format="vox" aria-pressed="false">VOX</button>
   </div>
 
   <div class="pipeline" id="pipeline">
@@ -361,7 +362,7 @@ footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--li
     </div>
     <div class="step">
       <h3>Tell the format</h3>
-      <p>By extension, else by sniffing the content (<code>Format::sniff</code>): glTF JSON or GLB, FBX magic, USD crate/zip/text.</p>
+      <p>By extension, else by sniffing the content (<code>Format::sniff</code>): glTF JSON or GLB, FBX magic, USD crate/zip/text, <code>VOX</code>.</p>
       <div class="where">mv-core · load.rs</div>
     </div>
     <div class="step swap" id="parse-step">
@@ -688,10 +689,10 @@ footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--li
       rule: "Platform-independent: no windowing, GPU or OS APIs."
     },
     "mv-core": {
-      x: 300, y: 300, w: 360, h: 70, sub: "glTF · FBX · USD → one Scene",
+      x: 300, y: 300, w: 360, h: 70, sub: "glTF · FBX · USD · VOX → Scene",
       role: "Model loading, the shared foundation",
-      text: "Turns glTF (.glb, .gltf), FBX and USD (.usd, .usda, .usdc, .usdz) into one render-ready Scene: decoded meshes, instances, node tree, skins, animations, materials, RGBA8 images, lights, cameras, bounds. Also animation sampling and CPU skinning, and the model checks.",
-      files: "load.rs (glTF + entry points), data.rs, draco.rs, fbx.rs, usd.rs, scene.rs, anim.rs, check.rs, uri.rs, extensions.rs",
+      text: "Turns glTF (.glb, .gltf), FBX, USD (.usd, .usda, .usdc, .usdz) and MagicaVoxel (.vox) into one render-ready Scene: decoded meshes, instances, node tree, skins, animations, materials, RGBA8 images, lights, cameras, bounds. Also animation sampling and CPU skinning, and the model checks.",
+      files: "load.rs (glTF + entry points), data.rs, draco.rs, fbx.rs, usd.rs, vox.rs, scene.rs, anim.rs, check.rs, uri.rs, extensions.rs",
       rule: "Platform-independent and offline: no windowing, GPU, OS or network. Problems are warnings, not failures, wherever the model can still be shown."
     },
     "mv-basisu": {
@@ -801,7 +802,10 @@ footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--li
       "mv-core · fbx.rs (ufbx)"],
     usd: ["Parse USD",
       "openusd composes the stage (references, payloads, variants, instancing) from .usd/.usda/.usdc or an in-memory .usdz; meshes, subsets, UsdPreviewSurface materials, UsdSkel skins and animation.",
-      "mv-core · usd.rs (openusd)"]
+      "mv-core · usd.rs (openusd)"],
+    vox: ["Mesh the voxels",
+      "MagicaVoxel's chunks are read directly: each model's visible faces are merged into one-colour rectangles (greedy meshing), the scene graph places the models, and metal, glass and emissive materials come from its MATL chunks.",
+      "mv-core · vox.rs"]
   };
   function showFormat(f) {
     document.getElementById("parse-title").textContent = parse[f][0];

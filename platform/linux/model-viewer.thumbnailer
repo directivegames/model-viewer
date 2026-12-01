@@ -1,4 +1,4 @@
 [Thumbnailer Entry]
 TryExec=ModelViewer
 Exec=ModelViewer --thumbnail %s %i %o
-MimeType=model/gltf-binary;model/gltf+json;model/x-fbx;model/x-usd;model/vnd.usda;model/x-usdc;model/vnd.usdz+zip;
+MimeType=model/gltf-binary;model/gltf+json;model/x-fbx;model/x-usd;model/vnd.usda;model/x-usdc;model/vnd.usdz+zip;model/x-vox;

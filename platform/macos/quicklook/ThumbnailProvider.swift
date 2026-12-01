@@ -1,4 +1,4 @@
-// Quick Look thumbnail extension for glTF and FBX files (macOS makes USD
+// Quick Look thumbnail extension for glTF, FBX and .vox files (macOS makes USD
 // thumbnails itself).
 //
 // Finder asks the extension for a thumbnail; the extension renders it with
