@@ -1,0 +1,155 @@
+{
+	// Open with File > Open Workspace from File…, or `code model-viewer.code-workspace`.
+	"folders": [
+		{
+			"name": "model-viewer",
+			"path": "."
+		}
+	],
+	"settings": {
+		// CI treats clippy warnings as errors; see them while editing.
+		"rust-analyzer.check.command": "clippy",
+		"rust-analyzer.check.allTargets": true,
+		// A separate target folder (target/rust-analyzer), so checks while
+		// editing do not lock or rebuild what `cargo build` uses.
+		"rust-analyzer.cargo.targetDir": true,
+		"[rust]": {
+			"editor.defaultFormatter": "rust-lang.rust-analyzer",
+			"editor.formatOnSave": true
+		},
+		"[toml]": {
+			"editor.defaultFormatter": "tamasfe.even-better-toml"
+		},
+		// Matches .gitattributes (eol=lf).
+		"files.eol": "\n",
+		"files.insertFinalNewline": true,
+		"files.trimTrailingWhitespace": true,
+		"files.watcherExclude": {
+			"**/target/**": true,
+			"**/out/**": true
+		},
+		"search.exclude": {
+			"**/target": true,
+			"**/out": true,
+			"crates/mv-basisu/vendor": true,
+			"Cargo.lock": true
+		}
+	},
+	"extensions": {
+		"recommendations": [
+			"rust-lang.rust-analyzer",
+			"tamasfe.even-better-toml",
+			"vadimcn.vscode-lldb",
+			"wgsl-analyzer.wgsl-analyzer"
+		]
+	},
+	"tasks": {
+		"version": "2.0.0",
+		"tasks": [
+			{
+				"label": "build viewer",
+				"type": "shell",
+				"command": "cargo build -p mv-viewer",
+				"group": { "kind": "build", "isDefault": true },
+				"problemMatcher": ["$rustc"]
+			},
+			{
+				"label": "run viewer (Duck)",
+				"type": "shell",
+				"command": "cargo run -p mv-viewer -- tests/models/Duck/glTF-Binary/Duck.glb",
+				"problemMatcher": ["$rustc"]
+			},
+			{
+				// What AGENTS.md asks for before every commit. A sequence of
+				// tasks rather than `&&`, which Windows PowerShell 5.1 lacks.
+				"label": "check before commit (fmt, clippy, test)",
+				"dependsOrder": "sequence",
+				"dependsOn": ["fmt", "clippy workspace", "test workspace"],
+				"group": { "kind": "test", "isDefault": true },
+				"problemMatcher": []
+			},
+			{
+				"label": "fmt",
+				"type": "shell",
+				"command": "cargo fmt --all",
+				"problemMatcher": []
+			},
+			{
+				"label": "test workspace",
+				"type": "shell",
+				"command": "cargo test --workspace",
+				"group": "test",
+				"problemMatcher": ["$rustc"]
+			},
+			{
+				"label": "clippy workspace",
+				"type": "shell",
+				"command": "cargo clippy --workspace --all-targets",
+				"problemMatcher": ["$rustc"]
+			},
+			{
+				"label": "screenshot (Duck → out/duck.png)",
+				"type": "shell",
+				"command": "cargo run --release -p mv-viewer -- --screenshot out/duck.png tests/models/Duck/glTF-Binary/Duck.glb",
+				"problemMatcher": ["$rustc"]
+			},
+			{
+				"label": "thumbnail (Duck → out/duck_thumb.png)",
+				"type": "shell",
+				"command": "cargo run --release -p mv-cli -- tests/models/Duck/glTF-Binary/Duck.glb out/duck_thumb.png",
+				"problemMatcher": ["$rustc"]
+			},
+			{
+				"label": "web build (cargo xtask web)",
+				"detail": "Needs clang with llvm-ar and wasm-bindgen-cli; see docs/development.md",
+				"type": "shell",
+				"command": "cargo xtask web",
+				"problemMatcher": ["$rustc"]
+			},
+			{
+				"label": "installers (cargo xtask dist)",
+				"type": "shell",
+				"command": "cargo xtask dist",
+				"problemMatcher": ["$rustc"]
+			}
+		]
+	},
+	"launch": {
+		"version": "0.2.0",
+		"configurations": [
+			{
+				"name": "Debug viewer (Duck)",
+				"type": "lldb",
+				"request": "launch",
+				"cargo": {
+					"args": ["build", "-p", "mv-viewer", "--bin", "ModelViewer"],
+					"filter": { "name": "ModelViewer", "kind": "bin" }
+				},
+				"args": ["tests/models/Duck/glTF-Binary/Duck.glb"],
+				"cwd": "${workspaceFolder}"
+			},
+			{
+				"name": "Debug viewer (empty window)",
+				"type": "lldb",
+				"request": "launch",
+				"cargo": {
+					"args": ["build", "-p", "mv-viewer", "--bin", "ModelViewer"],
+					"filter": { "name": "ModelViewer", "kind": "bin" }
+				},
+				"args": [],
+				"cwd": "${workspaceFolder}"
+			},
+			{
+				"name": "Debug mv-core tests",
+				"type": "lldb",
+				"request": "launch",
+				"cargo": {
+					"args": ["test", "--no-run", "-p", "mv-core", "--lib"],
+					"filter": { "kind": "lib" }
+				},
+				"args": [],
+				"cwd": "${workspaceFolder}"
+			}
+		]
+	}
+}

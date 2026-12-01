@@ -7,6 +7,15 @@ an illustrated page to open in a browser. Design notes and roadmap: [PLAN.md](PL
 Packaging and releases: [packaging.md](packaging.md). macOS bundle and
 checklist: [macos.md](macos.md).
 
+## Editor
+
+`model-viewer.code-workspace` sets up VS Code:
+- rust-analyzer runs clippy, in its own target folder;
+- format on save, with LF line endings;
+- tasks for building, the pre-commit checks, screenshots, thumbnails, the web build and installers;
+- CodeLLDB debug configurations for the viewer and the `mv-core` tests;
+- recommended extensions.
+
 ## Build
 
 Requires a Rust toolchain (see `rust-version` in `Cargo.toml`) and a C/C++
