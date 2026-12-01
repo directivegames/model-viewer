@@ -7,6 +7,8 @@ section is published as the release's notes on GitHub.
 
 Gaussian splats, PLY files, fly mode and a new icon.
 
+![Inside a Gaussian splat capture of a library (one of World Labs' example worlds), in fly mode](https://raw.githubusercontent.com/directivegames/model-viewer/a74736a9d2bea84e96cac85828a0bd78826ba06f/docs/images/splats.png)
+
 ### New
 
 - **Gaussian splats:** captures from Gaussian splatting tools and scanning
@@ -23,7 +25,10 @@ Gaussian splats, PLY files, fly mode and a new icon.
 
 ### Changes
 
-- A new app icon.
+- A new app icon:
+
+  <img src="https://raw.githubusercontent.com/directivegames/model-viewer/a74736a9d2bea84e96cac85828a0bd78826ba06f/assets/icon/icon-256.png" width="128" alt="The new Model Viewer icon">
+
 - **F** now turns fly mode on and off instead of framing the model, and
   double-clicking the view no longer frames it. **R** (or Home) still
   brings back the starting view.
