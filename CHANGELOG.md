@@ -3,6 +3,24 @@
 What changed in each release of Model Viewer, newest first. Each
 section is published as the release's notes on GitHub.
 
+## 0.8.0 (2026-12-01)
+
+MagicaVoxel models, and a faster start.
+
+### New
+
+- **MagicaVoxel `.vox` files** open like any other model, with thumbnails
+  in Explorer, Finder and Linux file managers, and in the web version.
+  The scene is arranged as in MagicaVoxel, with its colours and its metal,
+  glass and glowing materials; one voxel is one metre. Animated models
+  show their first frame.
+
+### Changes
+
+- **Faster start:** the window shows the model about twice as fast as
+  before (around 0.7 s instead of 1.3 s on a Windows laptop).
+- The window title shows the version, as in "Model Viewer 0.8.0".
+
 ## 0.7.0 (2026-11-30)
 
 Model Viewer in your browser, and dropping models on Linux.
