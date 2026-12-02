@@ -1,5 +1,9 @@
 # Model Viewer
 
+[![CI](https://github.com/directivegames/model-viewer/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/directivegames/model-viewer/actions/workflows/ci.yml?query=branch%3Amain)
+[![Release](https://github.com/directivegames/model-viewer/actions/workflows/release.yml/badge.svg?event=push)](https://github.com/directivegames/model-viewer/actions/workflows/release.yml?query=event%3Apush)
+[![Web version](https://github.com/directivegames/model-viewer/actions/workflows/web.yml/badge.svg?branch=main)](https://github.com/directivegames/model-viewer/actions/workflows/web.yml?query=branch%3Amain)
+
 A fast, free 3D model viewer for Windows, macOS and Linux, with model
 thumbnails in Explorer, Finder and Linux file managers. Opens **glTF** (`.glb`, `.gltf`), **FBX**, **USD**
 (`.usd`, `.usda`, `.usdc`, `.usdz`), **MagicaVoxel** (`.vox`), **PLY** and
