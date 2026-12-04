@@ -84,6 +84,29 @@ fn animation_only_needs_the_option() {
     );
 }
 
+/// One triangle in the second scene; the first has no `nodes` (valid glTF,
+/// written by Blender for an empty scene).
+const SCENE_WITHOUT_NODES: &str = r#"{
+    "asset": {"version": "2.0"},
+    "scene": 1,
+    "scenes": [{"name": "empty"}, {"nodes": [0]}],
+    "nodes": [{"mesh": 0}],
+    "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+    "buffers": [{"byteLength": 36,
+        "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA"}],
+    "bufferViews": [{"buffer": 0, "byteLength": 36}],
+    "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+        "min": [0, 0, 0], "max": [1, 1, 0]}]
+}"#;
+
+#[test]
+fn scene_without_nodes() {
+    let bytes = SCENE_WITHOUT_NODES.as_bytes();
+    let s = load_slice(bytes, None, &LoadOptions::default()).unwrap();
+    assert_eq!(s.info.triangles, 1);
+    assert!(referenced_files(bytes).is_empty());
+}
+
 #[test]
 fn glb_from_memory() {
     let bytes = std::fs::read(model("Duck/glTF-Binary/Duck.glb")).unwrap();

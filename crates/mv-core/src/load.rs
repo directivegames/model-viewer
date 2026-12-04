@@ -174,7 +174,7 @@ pub fn referenced_files(bytes: &[u8]) -> Vec<String> {
     if Format::sniff(bytes) != Format::Gltf {
         return Vec::new();
     }
-    let Ok(gltf) = gltf::Gltf::from_slice_without_validation(bytes) else {
+    let Ok(gltf) = read(bytes) else {
         return Vec::new();
     };
     let buffers = gltf.buffers().filter_map(|b| match b.source() {
@@ -399,7 +399,7 @@ fn node_bounds(scene: &Scene) -> Aabb {
 /// from an extension, and accessors without a buffer view (valid glTF: their
 /// values are zeros, possibly replaced by sparse data).
 fn parse(bytes: &[u8]) -> Result<(gltf::Document, Option<Vec<u8>>, Vec<Warning>)> {
-    let gltf::Gltf { document, blob } = gltf::Gltf::from_slice_without_validation(bytes)?;
+    let gltf::Gltf { document, blob } = read(bytes)?;
     let root = document.as_json();
     let mut fatal = Vec::new();
     root.validate(root, gltf::json::Path::new, &mut |path, error| {
@@ -439,6 +439,40 @@ fn parse(bytes: &[u8]) -> Result<(gltf::Document, Option<Vec<u8>>, Vec<Warning>)
         )));
     }
     Ok((document, blob, warnings))
+}
+
+/// Reads the container and the JSON without validating them. A scene
+/// without `nodes` is valid glTF (an empty scene; Blender writes one for
+/// each extra scene), but the `gltf` crate requires the field: when the
+/// JSON does not deserialize, fill in empty `nodes` and try again.
+fn read(bytes: &[u8]) -> std::result::Result<gltf::Gltf, gltf::Error> {
+    let first = match gltf::Gltf::from_slice_without_validation(bytes) {
+        Err(e @ gltf::Error::Deserialize(_)) => e,
+        other => return other,
+    };
+    let (json, blob) = if bytes.starts_with(b"glTF") {
+        let glb = gltf::binary::Glb::from_slice(bytes)?;
+        (glb.json, glb.bin.map(|b| b.into_owned()))
+    } else {
+        (std::borrow::Cow::Borrowed(bytes), None)
+    };
+    let Ok(mut value) = gltf::json::deserialize::from_slice::<Value>(&json) else {
+        return Err(first);
+    };
+    let scenes = value.get_mut("scenes").and_then(Value::as_array_mut);
+    for scene in scenes
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_object_mut)
+    {
+        scene
+            .entry("nodes")
+            .or_insert_with(|| Value::Array(Vec::new()));
+    }
+    // Report the original error if something else is wrong too.
+    let root = gltf::json::deserialize::from_value(value).map_err(|_| first)?;
+    let document = gltf::Document::from_json_without_validation(root);
+    Ok(gltf::Gltf { document, blob })
 }
 
 /// `textures[3].source` → 3.
