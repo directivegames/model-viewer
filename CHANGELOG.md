@@ -3,6 +3,15 @@
 What changed in each release of Model Viewer, newest first. Each
 section is published as the release's notes on GitHub.
 
+## 0.9.1 (2026-12-04)
+
+### Fixes
+
+- glTF files that contain an empty scene (as Blender exports them when a
+  file has an extra scene with nothing in it) now open, in the app, the
+  web version and as thumbnails, instead of failing with "missing field
+  `nodes`".
+
 ## 0.9.0 (2026-12-01)
 
 Gaussian splats, PLY files, fly mode and a new icon.
