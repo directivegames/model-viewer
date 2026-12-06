@@ -24,3 +24,6 @@ panic = "unwind"
 # dependencies fast even in debug builds.
 [profile.dev.package."*"]
 opt-level = 3
+# No debug info for them: nobody steps through them, and it made the
+# target folder several times larger.
+debug = false
