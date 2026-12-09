@@ -10,7 +10,7 @@
 # rustup target add aarch64-apple-darwin.
 #
 # Environment:
-#   BUNDLE_ID      bundle identifier (default local.modelviewer.ModelViewer);
+#   BUNDLE_ID      bundle identifier (default io.github.directivegames.modelviewer);
 #                  the extension's is "$BUNDLE_ID.thumbnail"
 #   SIGN_IDENTITY  codesign identity (default "-": ad hoc, this Mac only)
 #
@@ -20,7 +20,7 @@ set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
-BUNDLE_ID="${BUNDLE_ID:-local.modelviewer.ModelViewer}"
+BUNDLE_ID="${BUNDLE_ID:-io.github.directivegames.modelviewer}"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 export MACOSX_DEPLOYMENT_TARGET=11.0
 

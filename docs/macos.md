@@ -62,9 +62,10 @@ then compiles the extension with `swiftc`. It writes the bundle, signs it ad
 hoc and writes `target/macos/ModelViewer.app`. There is no Xcode project.
 
 - `BUNDLE_ID` sets the bundle identifier (default
-  `local.modelviewer.ModelViewer`). Change it before distributing.
+  `io.github.directivegames.modelviewer`).
 - `SIGN_IDENTITY` signs with a certificate instead of ad hoc, for example
-  `SIGN_IDENTITY="Apple Development: …"`.
+  `SIGN_IDENTITY="Developer ID Application: Directive Games Limited (63VNMJ4FJ2)"`,
+  as releases are (see [packaging.md](packaging.md#signing)).
 
 `cargo build --release` alone also works on macOS. It builds the bare
 `ModelViewer` binary, which can be run from a terminal without the bundle.
@@ -81,7 +82,7 @@ extension. Then check each part:
 
 ```sh
 # Is the extension registered? (+ means enabled; the id is $BUNDLE_ID.thumbnail)
-pluginkit -m -v -i local.modelviewer.ModelViewer.thumbnail
+pluginkit -m -v -i io.github.directivegames.modelviewer.thumbnail
 
 # Which type does macOS give the files? Expect org.khronos.glb / .gltf.
 mdls -name kMDItemContentType -name kMDItemContentTypeTree model.glb
@@ -109,7 +110,7 @@ systems: Privacy & Security → Extensions → Quick Look). Then run
 - **Ad-hoc signing** works only on the Mac that built the app. A copy
   downloaded on another Mac is quarantined and Gatekeeper refuses it. Use
   right-click → Open, or `xattr -dr com.apple.quarantine ModelViewer.app`.
-  Real distribution needs a Developer ID certificate and notarization.
+  Releases are signed with a Developer ID and notarized, so they open.
 - **`.gltf` with external files**: the extension runs in the App Sandbox, and
   Quick Look gives it access only to the file itself. A `.gltf` whose buffers
   or images are separate files probably gets no thumbnail. `.glb` and

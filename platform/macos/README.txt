@@ -69,10 +69,11 @@ Controls
 
 "ModelViewer.app cannot be opened"
 ----------------------------------
-Copies that are not signed with a Developer ID and notarized are blocked
-by Gatekeeper when downloaded. Right-click the app and choose Open, or in
-System Settings > Privacy & Security choose "Open Anyway", if you trust
-where the download came from.
+Releases are signed by Directive Games Limited and notarized by Apple, so
+they open without a warning. A copy built elsewhere, without a Developer
+ID, is blocked by Gatekeeper when downloaded: right-click the app and
+choose Open, or in System Settings > Privacy & Security choose "Open
+Anyway", if you trust where it came from.
 
 Model Viewer is licensed under the MIT licence or the Apache License 2.0,
 at your option (LICENSE-MIT.txt, LICENSE-APACHE.txt). Third-party

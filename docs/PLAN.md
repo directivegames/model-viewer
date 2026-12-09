@@ -106,5 +106,5 @@ Later: AVIF textures; image-based lighting; clearcoat and sheen; more formats
   it is added with `objc2` to winit's app delegate class at run time
   (`class_addMethod`), which depends on winit creating the delegate in
   `EventLoop::build` (true for 0.30). Recheck when upgrading winit.
-- **Signing.** Unsigned builds trigger SmartScreen/Gatekeeper warnings on other
-  machines. Real signing needs certificates.
+- **Signing.** The Windows build is unsigned, so SmartScreen warns on other
+  machines; that needs a certificate. The macOS build is signed and notarized.

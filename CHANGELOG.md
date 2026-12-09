@@ -7,6 +7,12 @@ section is published as the release's notes on GitHub.
 
 ### Changes
 
+- The Mac app is signed by Directive Games and notarized by Apple, so it
+  opens without a warning. Its bundle identifier is now
+  `io.github.directivegames.modelviewer`, so macOS sees it as a new app
+  once: set Model Viewer as the default app for `.glb` and `.gltf` files
+  again (in the app's macOS panel or Finder's Get Info), and its settings
+  start afresh.
 - The macOS version is for Apple silicon only: Intel Macs are no longer
   supported. The disk image is now `ModelViewer-VERSION-macos-arm64.dmg`,
   and Macs with Apple silicon update to it as before.

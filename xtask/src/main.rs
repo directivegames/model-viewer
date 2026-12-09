@@ -59,7 +59,9 @@ Environment (dist):
   SIGN_IDENTITY        macOS: codesign identity (default ad hoc), see bundle.sh
   MV_NOTARY_PROFILE    macOS: notarytool keychain profile; notarizes and
                        staples the app and the disk image (needs a Developer
-                       ID SIGN_IDENTITY)";
+                       ID SIGN_IDENTITY)
+  MV_NOTARY_KEYCHAIN   macOS: the keychain that holds that profile (default:
+                       the login keychain)";
 
 /// Cargo target directory of release builds for packaging. Separate from
 /// `target/`, so that a running `target/release/ModelViewer.exe` (or the
@@ -484,7 +486,8 @@ fn macos_dmg(version: &str, stage: &Path, dist: &Path) -> Result<PathBuf, String
         run(Command::new("xcrun")
             .args(["notarytool", "submit"])
             .arg(&dmg)
-            .args(["--keychain-profile", &profile, "--wait"]))?;
+            .args(["--keychain-profile", &profile, "--wait"])
+            .args(notary_keychain()))?;
         run(Command::new("xcrun").args(["stapler", "staple"]).arg(&dmg))?;
     }
     run(Command::new("hdiutil").arg("verify").arg(&dmg))?;
@@ -626,9 +629,20 @@ fn notarize_app(stage: &Path, profile: &str) -> Result<(), String> {
     run(Command::new("xcrun")
         .args(["notarytool", "submit"])
         .arg(&zip)
-        .args(["--keychain-profile", profile, "--wait"]))?;
+        .args(["--keychain-profile", profile, "--wait"])
+        .args(notary_keychain()))?;
     let _ = std::fs::remove_file(&zip);
     run(Command::new("xcrun").args(["stapler", "staple"]).arg(&app))
+}
+
+/// `--keychain <path>` when `$MV_NOTARY_KEYCHAIN` names the keychain that
+/// holds the notary profile, as in the release workflow; otherwise the
+/// login keychain is searched.
+fn notary_keychain() -> Vec<String> {
+    match std::env::var("MV_NOTARY_KEYCHAIN") {
+        Ok(keychain) if !keychain.is_empty() => vec!["--keychain".into(), keychain],
+        _ => Vec::new(),
+    }
 }
 
 fn write_text(path: &Path, text: &str) -> Result<(), String> {

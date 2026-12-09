@@ -204,7 +204,8 @@ release. Formatting, clippy and the tests run for every pull request in
 The tag must match `version` in `Cargo.toml`, or the build fails. Running the
 workflow by hand (Actions → Release → Run workflow) builds the installers
 as workflow artifacts without making a release, for checking a build. The
-builds are unsigned (macOS ad hoc); the release notes say so.
+macOS build is signed and notarized (see Signing below); the Windows build is
+unsigned, and the release notes say so.
 
 ## What the updater relies on
 
@@ -256,7 +257,7 @@ the settings file out of your profile.
     applications menu, open a model from the file manager, check
     thumbnails, `uninstall.sh`.
 - [ ] Tag and push (`git tag v<version>`, `git push origin v<version>`).
-- [ ] Sign (below), or keep the release notes' unsigned-build warning.
+- [ ] Windows: sign (below), or keep the release notes' unsigned-build warning.
 - [ ] Ship no test models. `tests/models/DamagedHelmet` is non-commercial.
 
 ## Signing
@@ -320,17 +321,25 @@ cargo xtask dist
 - **Notarization:** with `MV_NOTARY_PROFILE` set, `dist` submits the app
   (zipped by `ditto`; `notarytool submit --wait`) and staples the ticket to
   it (`stapler staple`), then does the same for the disk image.
-- **Bundle identifier:** set `BUNDLE_ID` to a reverse-DNS name you own. The
-  default `local.modelviewer.ModelViewer` is a placeholder.
-
-Not tested: the macOS build has not run yet (see [macos.md](macos.md)), and
-no Apple certificate was available.
+- **Bundle identifier:** `io.github.directivegames.modelviewer` (`BUNDLE_ID`
+  in `bundle.sh`); the extension's is that with `.thumbnail`. Releases up to
+  0.9.1 used the placeholder `local.modelviewer.ModelViewer`, so macOS saw the
+  signed app as a new one: it forgot the default app for `.glb` and `.gltf`
+  and started the app's settings afresh.
+- **In the release workflow:** Directive Games Limited's Developer ID, from
+  organization secrets shared with this repository: `APPLE_CERTIFICATE` (the
+  `.p12`, base64), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_TEAM_ID`, `APPLE_ID`
+  and `APPLE_APP_SPECIFIC_PASSWORD`. The certificate goes into a temporary
+  keychain; the build step alone gets the notary account, stores it there as
+  a notarytool profile, and sets `MV_NOTARY_PROFILE` and
+  `MV_NOTARY_KEYCHAIN`. A tag fails without the certificate, and every signed
+  build is checked for the team's signature and the hardened runtime on the
+  app and the extension, the extension's sandbox, and the stapled tickets.
 
 ## Later
 
 - **MSIX:** a packaged app could register the thumbnail handler without
   the administrator step, but needs a trusted signature to install.
 - **Disk image layout:** a background picture and icon positions.
-- **Signing in CI:** pass certificates to the release workflow as secrets
-  (Windows `MV_SIGN` with Trusted Signing, macOS `SIGN_IDENTITY` +
-  `MV_NOTARY_PROFILE` with an imported keychain).
+- **Signing in CI on Windows:** pass a certificate to the release workflow as
+  a secret (`MV_SIGN` with Trusted Signing).
