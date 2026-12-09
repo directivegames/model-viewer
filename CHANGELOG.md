@@ -3,6 +3,14 @@
 What changed in each release of Model Viewer, newest first. Each
 section is published as the release's notes on GitHub.
 
+## Unreleased
+
+### Changes
+
+- The macOS version is for Apple silicon only: Intel Macs are no longer
+  supported. The disk image is now `ModelViewer-VERSION-macos-arm64.dmg`,
+  and Macs with Apple silicon update to it as before.
+
 ## 0.9.1 (2026-12-04)
 
 ### Fixes

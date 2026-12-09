@@ -24,7 +24,7 @@ Get the latest version from the
 | | |
 |---|---|
 | **Windows** | Run `ModelViewer-<version>-windows-x64-setup.exe`. Install just for you, or for all users. |
-| **macOS** | Open `ModelViewer-<version>-macos-universal.dmg` and drag Model Viewer to Applications. |
+| **macOS** (Apple silicon; Intel Macs are not supported) | Open `ModelViewer-<version>-macos-arm64.dmg` and drag Model Viewer to Applications. |
 | **Linux** | Unpack `ModelViewer-<version>-linux-x64.tar.gz` and run `./install.sh` (just for you) or `sudo ./install.sh` (for everyone). Needs Vulkan graphics drivers and glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36 or newer). |
 
 The app isn't code-signed yet, so the first time you open it Windows

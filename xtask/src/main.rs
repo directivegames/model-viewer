@@ -2,7 +2,7 @@
 //! `.cargo/config.toml`).
 //!
 //! ```text
-//! cargo xtask dist [--universal] [--no-installer]
+//! cargo xtask dist [--no-installer]
 //!                                  release installer in target/dist/
 //! cargo xtask notices [-o <file>] [--target <triple>]...
 //! cargo xtask web [--debug]        the web version in target/web/
@@ -18,11 +18,11 @@ const PRODUCT: &str = "Model Viewer";
 
 const USAGE: &str = "\
 Usage:
-  cargo xtask dist [--universal] [--no-installer]
+  cargo xtask dist [--no-installer]
       Build the release installer for this platform in target/dist/ from the
       files staged in target/dist/<name>/:
       Windows: ModelViewer.exe + ModelViewerShell.dll; macOS: ModelViewer.app
-      (via platform/macos/bundle.sh; --universal for Apple silicon + Intel);
+      (via platform/macos/bundle.sh, for Apple silicon only);
       Linux: ModelViewer, install.sh and share/ (menu entry, icon, file
       types, thumbnailer; platform/linux/).
       All with README.txt, THIRD-PARTY-NOTICES.txt and the licence texts.
@@ -322,11 +322,9 @@ fn write_notices(root: &Path, targets: &[String], out: &Path) -> Result<String, 
 }
 
 fn dist(args: &[String]) -> Result<(), String> {
-    let mut universal = false;
     let mut no_installer = false;
     for a in args {
         match a.as_str() {
-            "--universal" => universal = true,
             "--no-installer" => no_installer = true,
             other => return Err(format!("unknown option {other}\n\n{USAGE}")),
         }
@@ -336,16 +334,10 @@ fn dist(args: &[String]) -> Result<(), String> {
     let dist = root.join("target").join("dist");
 
     let build = if cfg!(windows) {
-        if universal {
-            return Err("--universal is for macOS".into());
-        }
         build_windows(&root, &version)?
     } else if cfg!(target_os = "macos") {
-        build_macos(&root, &version, universal)?
+        build_macos(&root, &version)?
     } else if cfg!(target_os = "linux") {
-        if universal {
-            return Err("--universal is for macOS".into());
-        }
         build_linux(&root, &version)?
     } else {
         return Err("dist supports Windows, macOS and Linux".into());
@@ -595,30 +587,13 @@ fn build_windows(root: &Path, version: &str) -> Result<Build, String> {
     })
 }
 
-/// Builds ModelViewer.app with platform/macos/bundle.sh.
-fn build_macos(root: &Path, version: &str, universal: bool) -> Result<Build, String> {
-    let mut cmd = Command::new(root.join("platform/macos/bundle.sh"));
-    if universal {
-        cmd.arg("--universal");
-    }
-    run(&mut cmd)?;
-    let (arch, targets) = if universal {
-        (
-            "universal",
-            vec!["aarch64-apple-darwin".into(), "x86_64-apple-darwin".into()],
-        )
-    } else {
-        let host = host_target()?;
-        let arch = if host.starts_with("aarch64") {
-            "arm64"
-        } else {
-            "x86_64"
-        };
-        (arch, vec![host])
-    };
+/// Builds ModelViewer.app with platform/macos/bundle.sh, for Apple silicon
+/// only: Model Viewer does not support Intel Macs.
+fn build_macos(root: &Path, version: &str) -> Result<Build, String> {
+    run(&mut Command::new(root.join("platform/macos/bundle.sh")))?;
     Ok(Build {
-        name: format!("ModelViewer-{version}-macos-{arch}"),
-        targets,
+        name: format!("ModelViewer-{version}-macos-arm64"),
+        targets: vec!["aarch64-apple-darwin".into()],
         files: vec![(
             root.join("target/macos/ModelViewer.app"),
             PathBuf::from("ModelViewer.app"),

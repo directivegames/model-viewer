@@ -3,11 +3,11 @@
 # types, and the Quick Look thumbnail extension (PlugIns/
 # ModelViewerThumbnail.appex), signed ad hoc (or with $SIGN_IDENTITY).
 #
-#   platform/macos/bundle.sh [--universal]
+#   platform/macos/bundle.sh
 #
-# --universal  builds for Apple silicon and Intel (needs both Rust targets:
-#              rustup target add aarch64-apple-darwin x86_64-apple-darwin);
-#              otherwise only for this Mac's architecture.
+# Builds for Apple silicon only: Model Viewer does not support Intel Macs.
+# On an Intel Mac, add the target first:
+# rustup target add aarch64-apple-darwin.
 #
 # Environment:
 #   BUNDLE_ID      bundle identifier (default local.modelviewer.ModelViewer);
@@ -24,24 +24,13 @@ BUNDLE_ID="${BUNDLE_ID:-local.modelviewer.ModelViewer}"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 export MACOSX_DEPLOYMENT_TARGET=11.0
 
-universal=0
+target=aarch64-apple-darwin
 for arg in "$@"; do
     case "$arg" in
-        --universal) universal=1 ;;
         -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown option: $arg" >&2; exit 2 ;;
     esac
 done
-
-if [[ $universal == 1 ]]; then
-    targets=(aarch64-apple-darwin x86_64-apple-darwin)
-else
-    case "$(uname -m)" in
-        arm64) targets=(aarch64-apple-darwin) ;;
-        x86_64) targets=(x86_64-apple-darwin) ;;
-        *) echo "unsupported architecture $(uname -m)" >&2; exit 1 ;;
-    esac
-fi
 
 version="$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -n 1)"
 out="$root/target/macos"
@@ -51,36 +40,28 @@ work="$out/build"
 rm -rf "$app" "$work"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$appex/Contents/MacOS" "$work"
 
-viewers=()
-thumbs=()
-for target in "${targets[@]}"; do
-    echo "== Rust ($target)"
-    cargo build --manifest-path "$root/Cargo.toml" --release --target "$target" \
-        -p mv-viewer -p mv-quicklook
-    lib="$root/target/$target/release"
-    viewers+=("$lib/ModelViewer")
+echo "== Rust ($target)"
+cargo build --manifest-path "$root/Cargo.toml" --release --target "$target" \
+    -p mv-viewer -p mv-quicklook
+lib="$root/target/$target/release"
 
-    echo "== Quick Look extension ($target)"
-    swift_arch="${target%%-*}"
-    [[ $swift_arch == aarch64 ]] && swift_arch=arm64
-    # An app extension has no main(); NSExtensionMain (Foundation) is its
-    # entry point. The Rust library contains C++ (Basis Universal,
-    # meshoptimizer), hence libc++.
-    swiftc -O -target "$swift_arch-apple-macos$MACOSX_DEPLOYMENT_TARGET" \
-        -parse-as-library -application-extension \
-        -module-name ModelViewerThumbnail \
-        -import-objc-header "$root/crates/mv-quicklook/include/mv_quicklook.h" \
-        "$here/quicklook/ThumbnailProvider.swift" \
-        -L "$lib" -lmv_quicklook -lc++ -liconv \
-        -framework QuickLookThumbnailing -framework CoreGraphics -framework Foundation \
-        -Xlinker -e -Xlinker _NSExtensionMain \
-        -o "$work/ModelViewerThumbnail-$target"
-    thumbs+=("$work/ModelViewerThumbnail-$target")
-done
+echo "== Quick Look extension ($target)"
+# An app extension has no main(); NSExtensionMain (Foundation) is its
+# entry point. The Rust library contains C++ (Basis Universal,
+# meshoptimizer), hence libc++.
+swiftc -O -target "arm64-apple-macos$MACOSX_DEPLOYMENT_TARGET" \
+    -parse-as-library -application-extension \
+    -module-name ModelViewerThumbnail \
+    -import-objc-header "$root/crates/mv-quicklook/include/mv_quicklook.h" \
+    "$here/quicklook/ThumbnailProvider.swift" \
+    -L "$lib" -lmv_quicklook -lc++ -liconv \
+    -framework QuickLookThumbnailing -framework CoreGraphics -framework Foundation \
+    -Xlinker -e -Xlinker _NSExtensionMain \
+    -o "$work/ModelViewerThumbnail"
 
 echo "== Bundle"
-lipo -create "${viewers[@]}" -output "$app/Contents/MacOS/ModelViewer"
-lipo -create "${thumbs[@]}" -output "$appex/Contents/MacOS/ModelViewerThumbnail"
+cp "$lib/ModelViewer" "$app/Contents/MacOS/ModelViewer"
+cp "$work/ModelViewerThumbnail" "$appex/Contents/MacOS/ModelViewerThumbnail"
 fill() { sed -e "s/@BUNDLE_ID@/$BUNDLE_ID/g" -e "s/@VERSION@/$version/g" "$1" > "$2"; }
 fill "$here/Info.plist" "$app/Contents/Info.plist"
 fill "$here/quicklook/Info.plist" "$appex/Contents/Info.plist"

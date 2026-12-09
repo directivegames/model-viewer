@@ -1,8 +1,8 @@
 # macOS
 
 > **Tested in CI and on a real Mac, not yet used interactively.** The
-> release workflow (`.github/workflows/release.yml`) builds the universal app
-> on a GitHub macOS runner and smoke-tests it: a Metal render, a Finder-style
+> release workflow (`.github/workflows/release.yml`) builds the app for Apple
+> silicon on a GitHub macOS runner and smoke-tests it: a Metal render, a Finder-style
 > open of a `.glb` (LaunchServices launches the app and sends the file), and
 > a Quick Look thumbnail through `qlmanage`. The render (in more modes), the
 > open event and the thumbnail also passed on a real Mac (macOS 27, Apple
@@ -51,12 +51,11 @@
 Needs Rust and the Xcode command line tools (`xcode-select --install`).
 
 ```sh
-platform/macos/bundle.sh              # this Mac's architecture
-platform/macos/bundle.sh --universal  # Apple silicon + Intel
+platform/macos/bundle.sh
 ```
 
-`--universal` needs both Rust targets:
-`rustup target add aarch64-apple-darwin x86_64-apple-darwin`.
+It builds for Apple silicon only: Model Viewer does not support Intel Macs.
+On an Intel Mac, add the target first: `rustup target add aarch64-apple-darwin`.
 
 The script runs `cargo build --release` for `mv-viewer` and `mv-quicklook`,
 then compiles the extension with `swiftc`. It writes the bundle, signs it ad
@@ -128,7 +127,7 @@ systems: Privacy & Security → Extensions → Quick Look). Then run
 Verified by the release workflow on a GitHub macOS runner (Apple silicon,
 macOS 26), every run:
 
-- [x] `bundle.sh --universal` completes: Rust build with the C++ parts,
+- [x] `bundle.sh` completes: Rust build with the C++ parts,
       `swiftc` link of the extension, `plutil`, ad-hoc `codesign --verify
       --strict --deep`; both binaries contain arm64 and x86_64.
 - [x] `ModelViewer --screenshot` renders the Duck on Metal, matching Windows.
@@ -167,4 +166,4 @@ Not yet verified (needs a person at a Mac):
       on a Mac where the disk image was downloaded (quarantine).
 - [ ] Thumbnails of skinned models (rest pose), KTX2 and Draco models, and a
       large file (time and memory inside the extension).
-- [ ] MSAA and Retina scaling in a window on a real Apple GPU; Intel Macs.
+- [ ] MSAA and Retina scaling in a window on a real Apple GPU.

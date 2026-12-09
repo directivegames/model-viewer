@@ -19,12 +19,40 @@
 # GPU), on macOS a Finder-style open, on Windows and Linux a self-update,
 # the uninstallers and all-users installs. The images are kept as smoke-*
 # artifacts.
+#
+# Compiling the dependencies is most of each build, so runs on main save
+# them in a cache, one per Cargo.lock, and releases start from it. A tag
+# can only read caches made on main, never ones from pull requests or other
+# tags, so a release builds only on what main built.
 
 name: Release
 
 on:
   push:
     tags: ["v*"]
+    # On main, builds and smoke-tests packaging changes and saves the
+    # dependency cache that releases start from (tags ignore these paths).
+    branches: [main]
+    paths:
+      - .github/workflows/release.yml
+      - .github/scripts/**
+      - platform/**
+      - xtask/**
+      - assets/icon/**
+      - crates/mv-quicklook/**
+      - crates/mv-shell-win/**
+      - crates/mv-viewer/build.rs
+      - crates/mv-viewer/src/macos.rs
+      - crates/mv-viewer/src/main.rs
+      - crates/mv-viewer/src/thumbnail.rs
+      - crates/mv-viewer/src/update/**
+      - crates/mv-viewer/src/app.rs
+      - crates/mv-basisu/**
+      - Cargo.toml
+      - Cargo.lock
+  # Keeps that cache from expiring (GitHub drops caches unused for a week).
+  schedule:
+    - cron: "17 4 * * 1"
   workflow_dispatch:
   # Build and smoke-test (no release) pull requests that change packaging
   # or platform integration.
@@ -79,8 +107,31 @@ jobs:
           if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
             choco install innosetup --yes --no-progress
           }
+      - name: Restore the dependency cache
+        id: cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/dist/build
+            target/debug
+          key: release-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: release-${{ runner.os }}-
       - name: Build the installer
         run: cargo xtask dist
+      - name: Save the dependency cache
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/dist/build
+            target/debug
+          key: ${{ steps.cache.outputs.cache-primary-key }}
       - name: Smoke test (install, render, thumbnail, update, uninstall; all users)
         shell: bash
         env:
@@ -187,23 +238,47 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Rust toolchain (Apple silicon + Intel)
+      - name: Rust toolchain (Apple silicon)
         run: |
           rustup update stable --no-self-update
           rustup default stable
-          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          rustup target add aarch64-apple-darwin
           rustc --version
           swiftc --version
       - name: Check the tag matches the version
         if: startsWith(github.ref, 'refs/tags/v')
         run: bash .github/scripts/check-version.sh "${GITHUB_REF_NAME#v}"
+      - name: Restore the dependency cache
+        id: cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/aarch64-apple-darwin
+            target/debug
+          key: release-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: release-${{ runner.os }}-
       - name: Build the disk image
-        run: cargo xtask dist --universal
+        run: cargo xtask dist
+      - name: Save the dependency cache
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/aarch64-apple-darwin
+            target/debug
+          key: ${{ steps.cache.outputs.cache-primary-key }}
       - name: Check the bundle
         run: |
           app=target/macos/ModelViewer.app
-          lipo -archs "$app/Contents/MacOS/ModelViewer"
-          lipo -archs "$app/Contents/PlugIns/ModelViewerThumbnail.appex/Contents/MacOS/ModelViewerThumbnail"
+          # Apple silicon only.
+          test "$(lipo -archs "$app/Contents/MacOS/ModelViewer")" = arm64
+          test "$(lipo -archs "$app/Contents/PlugIns/ModelViewerThumbnail.appex/Contents/MacOS/ModelViewerThumbnail")" = arm64
           codesign --verify --strict --deep --verbose=2 "$app"
           nm -gU "$app/Contents/PlugIns/ModelViewerThumbnail.appex/Contents/MacOS/ModelViewerThumbnail" | grep -c mv_quicklook || true
           "$app/Contents/MacOS/ModelViewer" --help
@@ -292,8 +367,31 @@ jobs:
       - name: Check the tag matches the version
         if: startsWith(github.ref, 'refs/tags/v')
         run: bash .github/scripts/check-version.sh "${GITHUB_REF_NAME#v}"
+      - name: Restore the dependency cache
+        id: cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/dist/build
+            target/debug
+          key: release-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: release-${{ runner.os }}-
       - name: Build the package
         run: cargo xtask dist
+      - name: Save the dependency cache
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/dist/build
+            target/debug
+          key: ${{ steps.cache.outputs.cache-primary-key }}
       - name: Smoke test (install, render, thumbnails, file types, update, uninstall; for everyone)
         run: |
           set -x
@@ -405,7 +503,7 @@ jobs:
           ### Downloads
 
           - **Windows** (x64, Windows 10/11): `ModelViewer-@VERSION@-windows-x64-setup.exe`: installs for you only (no administrator rights needed, except for Explorer thumbnails) or for all users, with a Start menu entry and an uninstaller.
-          - **macOS** (Apple silicon and Intel, macOS 11+): `ModelViewer-@VERSION@-macos-universal.dmg`: open it and drag `ModelViewer.app` to Applications.
+          - **macOS** (Apple silicon, macOS 11+): `ModelViewer-@VERSION@-macos-arm64.dmg`: open it and drag `ModelViewer.app` to Applications.
           - **Linux** (x64, glibc 2.35 or later, Vulkan): `ModelViewer-@VERSION@-linux-x64.tar.gz`: unpack it and run `./install.sh` (just you) or `sudo ./install.sh` (everyone; GNOME Files shows thumbnails only then).
 
           The builds are not code-signed: Windows SmartScreen and macOS Gatekeeper warn on first start. `README.txt` (on the disk image, and in the install folder) explains how to open them anyway. `SHA256SUMS.txt` lists the checksums.

@@ -2,7 +2,6 @@
 
 ```sh
 cargo xtask dist                 # installer for this platform, in target/dist/
-cargo xtask dist --universal     # macOS: Apple silicon + Intel in one app
 cargo xtask dist --no-installer  # stop after staging the files
 cargo xtask notices            # only THIRD-PARTY-NOTICES.txt
 ```
@@ -21,7 +20,7 @@ not shipped. `.cargo/config.toml` adds the `cargo xtask` alias, and plain
 | Platform | Installer | What it installs |
 |---|---|---|
 | Windows | `ModelViewer-<version>-windows-x64-setup.exe` (Inno Setup, `platform/windows/installer.iss`, see below) | `ModelViewer.exe`, `ModelViewerShell.dll`, `README.txt`, `THIRD-PARTY-NOTICES.txt`, `LICENSE-MIT.txt`, `LICENSE-APACHE.txt` |
-| macOS | `ModelViewer-<version>-macos-<arm64\|x86_64\|universal>.dmg` (disk image with an `Applications` link to drag the app onto) | `ModelViewer.app` (with the Quick Look extension), and next to it `README.txt`, `THIRD-PARTY-NOTICES.txt`, `LICENSE-MIT.txt`, `LICENSE-APACHE.txt` |
+| macOS | `ModelViewer-<version>-macos-arm64.dmg` (Apple silicon only) (disk image with an `Applications` link to drag the app onto) | `ModelViewer.app` (with the Quick Look extension), and next to it `README.txt`, `THIRD-PARTY-NOTICES.txt`, `LICENSE-MIT.txt`, `LICENSE-APACHE.txt` |
 | Linux | `ModelViewer-<version>-linux-x64.tar.gz` (one folder of that name; its `install.sh` installs it, see below) | `ModelViewer`, `README.txt`, the notices and licences in `<prefix>/lib/model-viewer/` with an `uninstall.sh`; `<prefix>/bin/ModelViewer`; from `platform/linux/`, the menu entry, the icon, the file types (shared-mime-info XML) and the `.thumbnailer` file in `<prefix>/share/` |
 
 Releases ship only these; there are no zips.
@@ -144,7 +143,11 @@ dependencies, check the `Components` list.
 ## GitHub releases
 
 `.github/workflows/release.yml` builds the installers on GitHub's runners
-and publishes them:
+and publishes them. Compiled dependencies come from a cache that runs on
+main save (on a push that changes packaging or `Cargo.lock`, and every
+Monday so it does not expire); a tag can only read caches made on main. If
+a release seems slow, check that the last main run of the Release workflow
+saved one, or start it from Actions on main.
 
 ```sh
 # Version in Cargo.toml must be 0.2.0.
@@ -154,7 +157,7 @@ git push origin v0.2.0
 
 - **windows** (`windows-latest`): installs Inno Setup (Chocolatey) if the
   image lacks it, then `cargo xtask dist`.
-- **macos** (`macos-latest`, Apple silicon): `cargo xtask dist --universal`,
+- **macos** (`macos-latest`, Apple silicon): `cargo xtask dist`,
   then checks the bundle (architectures, `codesign --verify`, the extension's
   Rust symbols, `ModelViewer --help`).
 - **linux** (`ubuntu-22.04`): `cargo xtask dist`.
@@ -211,8 +214,8 @@ Installed copies update themselves from the latest GitHub release
 - the tag `v<version>` (semver; pre-releases are never offered),
 - the names `ModelViewer-<version>-windows-x64-setup.exe` (an Inno Setup
   installer that takes the command line above) and
-  `ModelViewer-<version>-macos-universal.dmg` (or `-macos-arm64` /
-  `-macos-x86_64`), with `ModelViewer.app` at the top of the image, and
+  `ModelViewer-<version>-macos-arm64.dmg` (up to 0.9.1,
+  `-macos-universal.dmg`), with `ModelViewer.app` at the top of the image, and
   `ModelViewer-<version>-linux-x64.tar.gz` (one top folder holding
   `install.sh`, which takes `--prefix`),
 - `SHA256SUMS.txt` listing them (`sha256sum` format).
@@ -307,7 +310,7 @@ xcrun notarytool store-credentials modelviewer --apple-id <id> --team-id <team>
 
 SIGN_IDENTITY="Developer ID Application: <Name> (<TEAM>)" \
 MV_NOTARY_PROFILE=modelviewer \
-cargo xtask dist --universal
+cargo xtask dist
 ```
 
 - **Signing:** with a real identity, `bundle.sh` signs with the hardened
