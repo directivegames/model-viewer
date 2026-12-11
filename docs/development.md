@@ -137,12 +137,20 @@ cargo run --release -p mv-core --example survey -- <folder>...
 
 ## Updates
 
-The updater (`crates/mv-viewer/src/update/`) asks GitHub for the latest
-release, downloads the installer for this platform and checks it against
-the release's `SHA256SUMS.txt`. On Windows only a copy the installer put in
-place updates itself (the new setup runs silently); on macOS, the app
-bundle is replaced from the disk image. Development builds check only on
-demand and link to the release page. [packaging.md](packaging.md) lists the
+The updater (`crates/mv-viewer/src/update/`, on `dg-update` from
+[dg-app-kit](https://github.com/directivegames/dg-app-kit), shared with
+grit and periscope) asks GitHub for the latest release, downloads the
+installer for this platform and checks it against the release's
+`SHA256SUMS.txt`. **Restart now** checks it again and installs it: on
+Windows only a copy the installer put in place updates itself (the new
+setup runs silently and starts the app with the same model); on macOS the
+app bundle is replaced from the disk image; on Linux the new `install.sh`
+runs. Only builds made by `cargo xtask dist` (which sets
+`MODELVIEWER_DIST`) check by themselves; other builds check only on demand
+(or with `MODELVIEWER_CHECK_UPDATES` set) and link to the release page.
+`app-spec.rs` holds the release names the updater and `cargo xtask dist`
+share; dg-app-kit's README says how to try a change to the kit here before
+it is published. [packaging.md](packaging.md) lists the
 asset names and command lines the updater depends on.
 
 To test it, use an installed copy with `MODELVIEWER_FAKE_VERSION=0.0.1`

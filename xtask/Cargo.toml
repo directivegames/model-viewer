@@ -1,6 +1,6 @@
 [package]
 name = "xtask"
-description = "Packaging commands: cargo xtask dist | notices"
+description = "Packaging commands: cargo xtask dist | notices | web | check-image"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,5 +9,6 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+dg-dist.workspace = true
+dg-update.workspace = true
 image = { version = "0.25", default-features = false, features = ["png"] }
-serde_json = "1.0.154"

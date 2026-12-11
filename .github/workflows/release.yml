@@ -49,6 +49,7 @@ on:
       - crates/mv-viewer/src/main.rs
       - crates/mv-viewer/src/thumbnail.rs
       - crates/mv-viewer/src/update/**
+      - app-spec.rs
       - crates/mv-viewer/src/app.rs
       - crates/mv-basisu/**
       - Cargo.toml
@@ -73,6 +74,7 @@ on:
       - crates/mv-viewer/src/main.rs
       - crates/mv-viewer/src/thumbnail.rs
       - crates/mv-viewer/src/update/**
+      - app-spec.rs
       - crates/mv-viewer/src/app.rs
       - crates/mv-basisu/**
       - Cargo.toml
@@ -284,7 +286,6 @@ jobs:
           identity=$(security find-identity -v -p codesigning "$keychain" | sed -n "s/.*\"\(Developer ID Application: .*($APPLE_TEAM_ID)\)\"/\1/p" | head -n 1)
           test -n "$identity"
           echo "SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
-          echo "SIGN_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
       - name: Restore the dependency cache
         id: cache
         uses: actions/cache/restore@v6
@@ -299,20 +300,14 @@ jobs:
             target/debug
           key: release-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: release-${{ runner.os }}-
-      # The notary account is set on this step alone, and kept as a
-      # notarytool profile in the temporary signing keychain. A build signed
-      # with the certificate must be notarized too.
+      # The notary account is set on this step alone, so no other step can
+      # read it; `cargo xtask dist` (dg-dist) passes it to notarytool. A
+      # build signed with the certificate must be notarized too.
       - name: Build the disk image
         run: |
-          if [[ -n "$SIGN_IDENTITY" ]]; then
-            if [[ -z "$APPLE_ID" || -z "$APPLE_APP_SPECIFIC_PASSWORD" ]]; then
-              echo "::error::a signed build needs the APPLE_ID and APPLE_APP_SPECIFIC_PASSWORD secrets to be notarized"
-              exit 1
-            fi
-            xcrun notarytool store-credentials model-viewer-ci --apple-id "$APPLE_ID" \
-              --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" \
-              --keychain "$SIGN_KEYCHAIN" > /dev/null
-            export MV_NOTARY_PROFILE=model-viewer-ci MV_NOTARY_KEYCHAIN="$SIGN_KEYCHAIN"
+          if [[ -n "$SIGN_IDENTITY" && ( -z "$APPLE_ID" || -z "$APPLE_APP_SPECIFIC_PASSWORD" ) ]]; then
+            echo "::error::a signed build needs the APPLE_ID and APPLE_APP_SPECIFIC_PASSWORD secrets to be notarized"
+            exit 1
           fi
           cargo xtask dist
         env:

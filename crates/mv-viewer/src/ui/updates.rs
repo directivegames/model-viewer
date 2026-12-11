@@ -15,12 +15,10 @@ pub struct UpdateView {
     pub auto_check: bool,
     /// Why this copy cannot install updates itself (a development build).
     pub cannot_install: Option<String>,
-    /// The update installs when the app restarts (Windows: the setup runs).
-    pub installs_on_restart: bool,
 }
 
 /// The update button with its top-right corner at `corner`, shown while an
-/// update needs the user: available, downloading, installed (restart) or
+/// update needs the user: available, downloading, ready (restart) or
 /// failed. It opens the dialog.
 /// Returns where the button is, while it is shown.
 pub fn button(
@@ -37,8 +35,7 @@ pub fn button(
         Status::Downloading(_, done, total) => {
             (format!("Updating… {}", percent(*done, *total)), false)
         }
-        Status::Installing(_) => ("Installing update…".to_string(), false),
-        Status::Installed(r) => (format!("Restart for {}", r.version), true),
+        Status::Ready(r) => (format!("Restart for {}", r.version), true),
         Status::Failed(_) => ("Update failed".to_string(), false),
         Status::Idle | Status::Checking | Status::UpToDate => return None,
     };
@@ -104,10 +101,7 @@ fn body(ui: &mut Ui, u: &UpdateView, actions: &mut Vec<UiAction>) {
         });
     });
 
-    let busy = matches!(
-        u.status,
-        Status::Checking | Status::Downloading(..) | Status::Installing(_)
-    );
+    let busy = matches!(u.status, Status::Checking | Status::Downloading(..));
     match &u.status {
         Status::Idle => {}
         Status::Checking => {
@@ -151,18 +145,8 @@ fn body(ui: &mut Ui, u: &UpdateView, actions: &mut Vec<UiAction>) {
                 .color(style::MUTED),
             );
         }
-        Status::Installing(r) => {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.label(format!("Installing {}…", r.version));
-            });
-        }
-        Status::Installed(r) => {
-            let text = if u.installs_on_restart {
-                format!("{} is downloaded. Restart to install it.", r.version)
-            } else {
-                format!("{} is installed. Restart to use it.", r.version)
-            };
+        Status::Ready(r) => {
+            let text = format!("{} is downloaded. Restart to install it.", r.version);
             ui.label(RichText::new(text).color(style::GOOD));
         }
         Status::Failed(e) => {
@@ -189,7 +173,7 @@ fn body(ui: &mut Ui, u: &UpdateView, actions: &mut Vec<UiAction>) {
                 actions.push(UiAction::SkipUpdate);
             }
         }
-        Status::Installed(_) => {
+        Status::Ready(_) => {
             if ui.button("Restart now").clicked() {
                 actions.push(UiAction::RestartForUpdate);
             }

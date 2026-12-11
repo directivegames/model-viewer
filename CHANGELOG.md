@@ -16,6 +16,16 @@ section is published as the release's notes on GitHub.
 - The macOS version is for Apple silicon only: Intel Macs are no longer
   supported. The disk image is now `ModelViewer-VERSION-macos-arm64.dmg`,
   and Macs with Apple silicon update to it as before.
+- Install in the Updates dialog now only downloads the new version and
+  checks it; Restart now installs it, on every platform. The download is
+  checked again just before it is installed.
+- Only builds made by `cargo xtask dist` look for updates by themselves; a
+  local `--release` build checks only when asked.
+- Updates and packaging come from dg-app-kit, shared with grit and
+  periscope. For developers: the Windows signing variable is now
+  `MODELVIEWER_SIGN` (was `MV_SIGN`), and notarization uses `APPLE_ID`,
+  `APPLE_TEAM_ID` and `APPLE_APP_SPECIFIC_PASSWORD` instead of a notarytool
+  profile.
 
 ## 0.9.1 (2026-12-04)
 

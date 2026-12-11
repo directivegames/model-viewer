@@ -1,48 +1,52 @@
-//! Updates from the project's GitHub releases.
+//! Updates from the project's GitHub releases, with `dg-update` from
+//! dg-app-kit (shared with grit and periscope).
 //!
-//! At every start (if enabled) and on request, a worker thread
-//! asks GitHub for the latest release. If it is newer, the window offers it;
-//! installing downloads the installer for this platform (Windows setup exe,
-//! macOS disk image, Linux `.tar.gz`), checks it against the release's
-//! `SHA256SUMS.txt`, and installs it (see [`install`]). The new version runs
-//! after a restart.
+//! At every start (if enabled) and on request, a worker thread asks GitHub
+//! for the latest release. If it is newer, the window offers it; Install
+//! downloads the installer for this platform (Windows setup exe, macOS disk
+//! image, Linux `.tar.gz`) and checks it against the release's
+//! `SHA256SUMS.txt`. A restart checks it again, installs it and starts the
+//! new version, with the same model open.
 //!
 //! Only copies installed from a release update themselves (on Windows, with
-//! the installer; on Linux, with `install.sh`); a development build only
-//! checks and links to the release page.
+//! the installer; on Linux, with `install.sh`), and only builds made by
+//! `cargo xtask dist` look by themselves; a development build only checks
+//! when asked and links to the release page. The web version only shows the
+//! version and links to the releases.
 
-pub mod github;
-pub mod install;
-
-#[cfg(not(target_arch = "wasm32"))]
-use std::io::Read;
 use std::sync::{Arc, Mutex};
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Duration;
 
 use semver::Version;
 
 use crate::prefs::Prefs;
-use github::Release;
-use install::Install;
 
-/// Largest download accepted (the installers are about 12 and 40 MB).
-const MAX_DOWNLOAD: u64 = 200 * 1024 * 1024;
+/// Model Viewer as the updater knows it (`app-spec.rs`, shared with `cargo
+/// xtask dist`).
+pub const SPEC: dg_update::AppSpec = include!("../../../../app-spec.rs");
 
-/// `owner/name` of the GitHub repository, from the crate's `repository`.
+#[cfg(not(target_arch = "wasm32"))]
+pub use dg_update::{Install, Release};
+
+/// A newer release (the web version never has one).
+#[cfg(target_arch = "wasm32")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Release {
+    pub version: Version,
+    pub page_url: String,
+}
+
+/// `owner/name` of the GitHub repository.
 pub fn repo() -> &'static str {
-    env!("CARGO_PKG_REPOSITORY")
-        .trim_start_matches("https://github.com/")
-        .trim_end_matches('/')
+    SPEC.repo
 }
 
 /// The running version. `MODELVIEWER_FAKE_VERSION` overrides it, to test
 /// updating against a real release.
 pub fn current_version() -> Version {
-    std::env::var("MODELVIEWER_FAKE_VERSION")
-        .ok()
-        .and_then(|v| Version::parse(&v).ok())
-        .unwrap_or_else(|| Version::parse(env!("CARGO_PKG_VERSION")).expect("crate version"))
+    #[cfg(not(target_arch = "wasm32"))]
+    return SPEC.current_version();
+    #[cfg(target_arch = "wasm32")]
+    return Version::parse(SPEC.version).expect("crate version");
 }
 
 /// Where the updater is.
@@ -54,20 +58,22 @@ pub enum Status {
     Available(Release),
     /// Bytes received of the total (0 if unknown).
     Downloading(Release, u64, u64),
-    Installing(Release),
-    /// Installed (Windows: downloaded, the setup runs at the restart); the
-    /// new version starts after a restart.
-    Installed(Release),
+    /// Downloaded and checked; a restart installs it.
+    Ready(Release),
     Failed(String),
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 struct Shared {
     status: Status,
     prefs: Prefs,
+    /// The download a restart installs.
+    staged: Option<dg_update::Staged>,
 }
 
 /// The window's updater. Work happens on worker threads; `notify` is called
 /// whenever the status changes (to redraw the window).
+#[cfg(not(target_arch = "wasm32"))]
 pub struct Updater {
     shared: Arc<Mutex<Shared>>,
     notify: Arc<dyn Fn() + Send + Sync>,
@@ -75,16 +81,18 @@ pub struct Updater {
     pub target: Result<Install, String>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Updater {
     pub fn new(notify: impl Fn() + Send + Sync + 'static) -> Self {
-        let target = install::locate();
+        let target = dg_update::locate(&SPEC).map_err(|e| e.to_string());
         if let Ok(t) = &target {
-            install::cleanup(t);
+            dg_update::cleanup(&SPEC, t, &dg_update::user_downloads());
         }
         Self {
             shared: Arc::new(Mutex::new(Shared {
                 status: Status::Idle,
                 prefs: Prefs::load(),
+                staged: None,
             })),
             notify: Arc::new(notify),
             target,
@@ -103,10 +111,11 @@ impl Updater {
         self.lock().prefs.check_for_updates
     }
 
-    /// The automatic check at start: release builds only, when enabled.
+    /// The automatic check at start: builds made by `cargo xtask dist`
+    /// only (or with `MODELVIEWER_CHECK_UPDATES`), when enabled.
     pub fn start(&self) {
         let due = self.lock().prefs.check_for_updates;
-        if due && !cfg!(debug_assertions) {
+        if due && SPEC.checks_enabled() {
             self.spawn_check(true);
         }
     }
@@ -119,10 +128,7 @@ impl Updater {
     fn spawn_check(&self, automatic: bool) {
         {
             let mut s = self.lock();
-            if matches!(
-                s.status,
-                Status::Checking | Status::Downloading(..) | Status::Installing(_)
-            ) {
+            if matches!(s.status, Status::Checking | Status::Downloading(..)) {
                 return;
             }
             s.status = Status::Checking;
@@ -131,7 +137,7 @@ impl Updater {
         let shared = self.shared.clone();
         let notify = self.notify.clone();
         std::thread::spawn(move || {
-            let result = check_now(&current_version());
+            let result = dg_update::check(&SPEC);
             let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
             s.status = match result {
                 Ok(Some(r))
@@ -144,14 +150,14 @@ impl Updater {
                 Ok(None) => Status::UpToDate,
                 // A failed automatic check stays quiet: no network is normal.
                 Err(_) if automatic => Status::Idle,
-                Err(e) => Status::Failed(e),
+                Err(e) => Status::Failed(e.to_string()),
             };
             drop(s);
             notify();
         });
     }
 
-    /// Downloads and installs the available release.
+    /// Downloads the available release; a restart installs it.
     pub fn install(&self) {
         let Ok(target) = self.target.clone() else {
             return;
@@ -169,23 +175,55 @@ impl Updater {
         let shared = self.shared.clone();
         let notify = self.notify.clone();
         std::thread::spawn(move || {
-            let set = |status: Status| {
-                shared.lock().unwrap_or_else(|e| e.into_inner()).status = status;
+            let set = |status: Status, staged: Option<dg_update::Staged>| {
+                let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
+                s.status = status;
+                s.staged = staged;
+                drop(s);
                 notify();
             };
-            let result = download_and_install(
+            // Report about every 2% (or 1 MB) rather than every read.
+            let mut last = 0;
+            let result = dg_update::download(
+                &SPEC,
                 &release,
                 &target,
+                &dg_update::user_downloads(),
                 |done, total| {
-                    set(Status::Downloading(release.clone(), done, total));
+                    let step = (total / 50).max(1 << 20);
+                    if done - last >= step || done == total {
+                        last = done;
+                        set(Status::Downloading(release.clone(), done, total), None);
+                    }
                 },
-                || set(Status::Installing(release.clone())),
             );
-            set(match result {
-                Ok(()) => Status::Installed(release.clone()),
-                Err(e) => Status::Failed(e),
-            });
+            match result {
+                Ok(staged) => set(Status::Ready(release.clone()), Some(staged)),
+                Err(e) => set(Status::Failed(e.to_string()), None),
+            }
         });
+    }
+
+    /// Installs the downloaded release and starts it with `model` open; the
+    /// caller then quits. On Windows the setup installs it after this
+    /// program quits, then starts it with `/OPEN=<model>`.
+    pub fn restart(&self, model: Option<&std::path::Path>) -> Result<(), String> {
+        let target = self.target.as_ref().map_err(Clone::clone)?;
+        let staged = self
+            .lock()
+            .staged
+            .clone()
+            .ok_or("the update has not been downloaded")?;
+        let mut setup = dg_update::Setup::default();
+        let mut args = Vec::new();
+        if let Some(model) = model {
+            // `RelaunchParams` in platform/windows/installer.iss.
+            setup
+                .params
+                .push(("OPEN".into(), model.display().to_string()));
+            args.push(model.as_os_str().to_owned());
+        }
+        dg_update::relaunch(&SPEC, target, &staged, &setup, &args).map_err(|e| e.to_string())
     }
 
     /// Do not offer the available release again automatically.
@@ -203,123 +241,6 @@ impl Updater {
         s.prefs.check_for_updates = on;
         s.prefs.save();
     }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn agent() -> ureq::Agent {
-    // The operating system's certificate store, so that company proxies
-    // with their own certificate authority work.
-    let tls = ureq::tls::TlsConfig::builder()
-        .root_certs(ureq::tls::RootCerts::PlatformVerifier)
-        .build();
-    ureq::Agent::config_builder()
-        .tls_config(tls)
-        .timeout_connect(Some(Duration::from_secs(15)))
-        .timeout_global(Some(Duration::from_secs(300)))
-        .user_agent(concat!("ModelViewer/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .into()
-}
-
-/// Asks GitHub for the latest release; `Some` if it is newer than `current`.
-#[cfg(not(target_arch = "wasm32"))]
-pub fn check_now(current: &Version) -> Result<Option<Release>, String> {
-    let url = format!("https://api.github.com/repos/{}/releases/latest", repo());
-    let mut response = agent()
-        .get(&url)
-        .header("Accept", "application/vnd.github+json")
-        .call()
-        .map_err(|e| match e {
-            ureq::Error::StatusCode(404) => "no release has been published yet".to_string(),
-            ureq::Error::StatusCode(403 | 429) => {
-                "GitHub refused the request (rate limit); try again later".to_string()
-            }
-            e => format!("cannot reach GitHub: {e}"),
-        })?;
-    let body = response
-        .body_mut()
-        .read_to_string()
-        .map_err(|e| format!("cannot read GitHub's reply: {e}"))?;
-    github::parse_latest(&body, current, github::asset_suffixes())
-}
-
-/// Downloads `release`'s installer and checksums, verifies, and installs
-/// over `target`. `progress(done, total)` reports the download;
-/// `installing()` is called before the files are swapped.
-#[cfg(not(target_arch = "wasm32"))]
-pub fn download_and_install(
-    release: &Release,
-    target: &Install,
-    mut progress: impl FnMut(u64, u64),
-    installing: impl FnOnce(),
-) -> Result<(), String> {
-    let agent = agent();
-    let sums = agent
-        .get(&release.sums_url)
-        .call()
-        .and_then(|mut r| r.body_mut().read_to_string())
-        .map_err(|e| format!("cannot download SHA256SUMS.txt: {e}"))?;
-    let expected = github::checksum_for(&sums, &release.asset.name)
-        .ok_or_else(|| format!("SHA256SUMS.txt does not list {}", release.asset.name))?;
-
-    let mut response = agent
-        .get(&release.asset.url)
-        .call()
-        .map_err(|e| format!("cannot download {}: {e}", release.asset.name))?;
-    let total = response
-        .body()
-        .content_length()
-        .unwrap_or(release.asset.size);
-    if total > MAX_DOWNLOAD {
-        return Err(format!(
-            "{} is too large ({total} bytes)",
-            release.asset.name
-        ));
-    }
-    let mut reader = response
-        .body_mut()
-        .with_config()
-        .limit(MAX_DOWNLOAD)
-        .reader();
-    let mut bytes = Vec::with_capacity(total as usize);
-    let mut buf = vec![0u8; 256 * 1024];
-    let mut last = 0;
-    loop {
-        let n = reader
-            .read(&mut buf)
-            .map_err(|e| format!("download of {} failed: {e}", release.asset.name))?;
-        if n == 0 {
-            break;
-        }
-        bytes.extend_from_slice(&buf[..n]);
-        // Report about every 2% (or 1 MB) rather than every read.
-        let step = (total / 50).max(1 << 20);
-        if bytes.len() as u64 - last >= step {
-            last = bytes.len() as u64;
-            progress(last, total);
-        }
-    }
-    progress(bytes.len() as u64, total);
-
-    install::verify(&bytes, &expected)?;
-    installing();
-    install::install(target, &release.version.to_string(), &bytes)
-}
-
-/// The web version does not update itself (the page is the latest).
-#[cfg(target_arch = "wasm32")]
-pub fn check_now(_: &Version) -> Result<Option<Release>, String> {
-    Err("not available in the web version".into())
-}
-
-#[cfg(target_arch = "wasm32")]
-pub fn download_and_install(
-    _: &Release,
-    _: &Install,
-    _: impl FnMut(u64, u64),
-    _: impl FnOnce(),
-) -> Result<(), String> {
-    Err("not available in the web version".into())
 }
 
 /// Opens a web page in the default browser (a new tab in the web version).
@@ -348,43 +269,9 @@ pub fn open_url(url: &str) {
 }
 
 /// `--update` on the command line: check, and install if newer.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn update_cli() -> Result<(), String> {
-    let current = current_version();
-    println!("Model Viewer {current}: checking {} …", repo());
-    let Some(release) = check_now(&current)? else {
-        println!("Up to date.");
-        return Ok(());
-    };
-    println!(
-        "Version {} is available: {}",
-        release.version, release.page_url
-    );
-    let target = install::locate()?;
-    install::cleanup(&target);
-    let mut shown = 0;
-    download_and_install(
-        &release,
-        &target,
-        |done, total| {
-            let pct = (done * 100).checked_div(total).unwrap_or(0);
-            if pct >= shown + 10 || done == total {
-                shown = pct;
-                println!("  downloaded {:.1} MB ({pct}%)", done as f64 / 1e6);
-            }
-        },
-        || println!("  checksum OK; installing"),
-    )?;
-    if let Install::Setup { all_users, .. } = target {
-        // The setup replaces this program, so it runs after we exit.
-        install::start_setup(&release.version.to_string(), all_users, None)?;
-        println!("The installer is installing {}.", release.version);
-    } else {
-        println!(
-            "Installed {}. Start Model Viewer again to use it.",
-            release.version
-        );
-    }
-    Ok(())
+    dg_update::update_cli(&SPEC).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -394,5 +281,24 @@ mod tests {
     #[test]
     fn repo_comes_from_the_manifest() {
         assert_eq!(repo(), "directivegames/model-viewer");
+    }
+
+    /// Installed copies of 0.9.1 and earlier look for these names, and the
+    /// first Apple-silicon-only release must still be found by them.
+    #[test]
+    fn release_names_match_the_published_releases() {
+        use dg_update::Platform;
+        assert_eq!(
+            SPEC.asset_name("0.9.1", Platform::WindowsX64),
+            "ModelViewer-0.9.1-windows-x64-setup.exe"
+        );
+        assert_eq!(
+            SPEC.asset_name("0.9.1", Platform::LinuxX64),
+            "ModelViewer-0.9.1-linux-x64.tar.gz"
+        );
+        assert_eq!(
+            SPEC.asset_suffixes(Platform::MacosArm64),
+            ["-macos-arm64.dmg", "-macos-universal.dmg"]
+        );
     }
 }

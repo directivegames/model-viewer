@@ -882,7 +882,7 @@ footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--li
     ["platform", "Change the web page", "mv-viewer/src/web.rs, platform/web/index.html"],
     ["platform", "Change links and downloads", "mv-viewer/src/remote.rs (desktop), web.rs (browser)"],
     ["ship", "Change installers or packages", "xtask/src/main.rs, platform/windows/installer.iss, platform/macos/bundle.sh, platform/linux/install.sh"],
-    ["ship", "Change how updates install", "mv-viewer/src/update/ (asset names are a contract: docs/packaging.md)"],
+    ["ship", "Change how updates install", "mv-viewer/src/update/ and app-spec.rs, with dg-update (asset names are a contract: docs/packaging.md)"],
     ["ship", "Release a version", "CHANGELOG.md section, version in Cargo.toml, push a v<version> tag"]
   ];
   var tbody = document.querySelector("#where-table tbody");

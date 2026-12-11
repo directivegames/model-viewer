@@ -156,14 +156,17 @@ screenshots (`docs/images/`, made with `--screenshot`, commands in
   The project is MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`, the
   workspace `license` field); every crate uses `license.workspace = true`.
   Check that a new dependency's licence is compatible with shipping it.
-- Updates (`crates/mv-viewer/src/update/`): the app downloads the release
-  installer whose name ends in its platform suffix (setup exe, disk image)
-  and checks `SHA256SUMS.txt` (`docs/packaging.md` lists the contract); on
-  Windows only copies the installer put in place update, by running the
-  new setup silently; on Linux only copies `install.sh` put in place, by
-  running the new one. Do not rename release assets or change the
-  installer's command line or AppId without updating `update/github.rs`
-  and `update/install.rs`. Test against the real latest release with an
+- Updates (`crates/mv-viewer/src/update/`, with `dg-update` from
+  [dg-app-kit](https://github.com/directivegames/dg-app-kit), shared with
+  grit and periscope): the app downloads the release installer whose name
+  ends in its platform suffix (setup exe, disk image, tarball) and checks
+  `SHA256SUMS.txt` (`docs/packaging.md` lists the contract); a restart
+  checks it again and installs it. On Windows only copies the installer
+  put in place update, by running the new setup silently; on Linux only
+  copies `install.sh` put in place, by running the new one. `app-spec.rs`
+  holds the release names, bundle and AppId: do not change them, or the
+  installer's command line, without keeping the old ones working.
+  `cargo xtask dist` and `notices` are `dg-dist`'s. Test against the real latest release with an
   installed copy and `MODELVIEWER_FAKE_VERSION=0.0.1` (and `APPDATA`/`HOME`
   pointed at a scratch folder); never run `--update` on a copy you need.
 - Links (`http(s)://`) open like files: `remote.rs` downloads the model

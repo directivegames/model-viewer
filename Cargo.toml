@@ -11,6 +11,11 @@ rust-version = "1.96"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/directivegames/model-viewer"
 
+[workspace.dependencies]
+# Updates and packaging, shared with grit and periscope (dg-app-kit).
+dg-dist = "0.1.0"
+dg-update = "0.1.0"
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

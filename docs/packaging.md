@@ -51,10 +51,14 @@ The version comes from `[workspace.package]` in `Cargo.toml`. Each step:
 4. **Verify.** The staged folder is checked for the expected files, and its
    contents and sizes are printed. `--no-installer` stops here.
 5. **Installer:** Windows compiles `platform/windows/installer.iss` with
-   `ISCC` and signs the setup exe with `$MV_SIGN`; macOS makes the disk
-   image with `hdiutil` (signed with `$SIGN_IDENTITY` and notarized with
-   `$MV_NOTARY_PROFILE` when set) and verifies it; Linux packs the staged
-   folder with `tar`.
+   `ISCC` and signs the setup exe with `$MODELVIEWER_SIGN`; macOS makes the
+   disk image with `hdiutil` (signed with a Developer ID `$SIGN_IDENTITY`
+   and notarized with `APPLE_ID`, `APPLE_TEAM_ID` and
+   `APPLE_APP_SPECIFIC_PASSWORD` when set) and verifies it; Linux packs the
+   staged folder with `tar`. The work is done by `dg-dist` from
+   [dg-app-kit](https://github.com/directivegames/dg-app-kit), shared with
+   grit and periscope; it fails if the installer's name is not the one the
+   updater looks for.
 
 ### Linux package
 
@@ -210,7 +214,8 @@ unsigned, and the release notes say so.
 ## What the updater relies on
 
 Installed copies update themselves from the latest GitHub release
-(`crates/mv-viewer/src/update/`). They find their download by name, so keep:
+(`crates/mv-viewer/src/update/` with `dg-update`; `app-spec.rs` holds the
+names). They find their download by name, so keep:
 
 - the tag `v<version>` (semver; pre-releases are never offered),
 - the names `ModelViewer-<version>-windows-x64-setup.exe` (an Inno Setup
@@ -274,12 +279,12 @@ Both user READMEs explain these warnings.
 ### Windows (Authenticode)
 
 Sign both `ModelViewer.exe` and `ModelViewerShell.dll`. Explorer loads the
-DLL, and some security tools check DLLs separately. `dist` runs `$MV_SIGN`
+DLL, and some security tools check DLLs separately. `dist` runs `$MODELVIEWER_SIGN`
 on each file after staging, with the file path appended. Arguments are split
 on spaces, so pass a thumbprint rather than a subject name with spaces:
 
 ```powershell
-$env:MV_SIGN = "signtool sign /fd SHA256 /sha1 <cert thumbprint> /tr http://timestamp.digicert.com /td SHA256"
+$env:MODELVIEWER_SIGN = "signtool sign /fd SHA256 /sha1 <cert thumbprint> /tr http://timestamp.digicert.com /td SHA256"
 cargo xtask dist
 ```
 
@@ -287,7 +292,7 @@ cargo xtask dist
   - An OV or EV code-signing certificate from a certificate authority.
   - Or Azure Trusted Signing, through its `signtool` dlib or the
     `Invoke-TrustedSigning` PowerShell module, wrapped in a small script set
-    as `MV_SIGN`.
+    as `MODELVIEWER_SIGN`.
   - Since 2023, certificate keys live on hardware tokens or in cloud HSMs.
 - **Timestamp** (`/tr`): keeps signatures valid after the certificate
   expires.
@@ -297,8 +302,9 @@ cargo xtask dist
 - **`signtool`:** comes with the Windows SDK (it is in the same kit as
   `rc.exe`, which the build already uses).
 
-Not tested: no certificate was available. The `MV_SIGN` hook was checked
-with a stand-in command.
+Not tested: no certificate was available. The signing hook (`MV_SIGN`
+before dg-app-kit, now `MODELVIEWER_SIGN`) was checked with a stand-in
+command.
 
 ### macOS (Developer ID + notarization)
 
@@ -306,11 +312,8 @@ Needs an Apple Developer Program membership and a **Developer ID
 Application** certificate in the keychain.
 
 ```sh
-# Once: store notarization credentials (app-specific password or API key).
-xcrun notarytool store-credentials modelviewer --apple-id <id> --team-id <team>
-
 SIGN_IDENTITY="Developer ID Application: <Name> (<TEAM>)" \
-MV_NOTARY_PROFILE=modelviewer \
+APPLE_ID=<id> APPLE_TEAM_ID=<team> APPLE_APP_SPECIFIC_PASSWORD=<password> \
 cargo xtask dist
 ```
 
@@ -318,7 +321,8 @@ cargo xtask dist
   runtime (`--options runtime`) and a secure timestamp, which notarization
   requires. The extension is signed first, with its sandbox entitlements,
   then the app.
-- **Notarization:** with `MV_NOTARY_PROFILE` set, `dist` submits the app
+- **Notarization:** with a Developer ID and the three `APPLE_` variables
+  set, `dist` submits the app
   (zipped by `ditto`; `notarytool submit --wait`) and staples the ticket to
   it (`stapler staple`), then does the same for the disk image.
 - **Bundle identifier:** `io.github.directivegames.modelviewer` (`BUNDLE_ID`
@@ -330,9 +334,8 @@ cargo xtask dist
   organization secrets shared with this repository: `APPLE_CERTIFICATE` (the
   `.p12`, base64), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_TEAM_ID`, `APPLE_ID`
   and `APPLE_APP_SPECIFIC_PASSWORD`. The certificate goes into a temporary
-  keychain; the build step alone gets the notary account, stores it there as
-  a notarytool profile, and sets `MV_NOTARY_PROFILE` and
-  `MV_NOTARY_KEYCHAIN`. A tag fails without the certificate, and every signed
+  keychain; the build step alone gets the notary account, as the `APPLE_`
+  variables `dist` reads. A tag fails without the certificate, and every signed
   build is checked for the team's signature and the hardened runtime on the
   app and the extension, the extension's sandbox, and the stapled tickets.
 
@@ -342,4 +345,4 @@ cargo xtask dist
   the administrator step, but needs a trusted signature to install.
 - **Disk image layout:** a background picture and icon positions.
 - **Signing in CI on Windows:** pass a certificate to the release workflow as
-  a secret (`MV_SIGN` with Trusted Signing).
+  a secret (`MODELVIEWER_SIGN` with Trusted Signing).

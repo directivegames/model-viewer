@@ -191,34 +191,6 @@ impl Status {
     }
 }
 
-/// The uninstall entry the Windows installer writes, under HKCU for a
-/// just-me install and HKLM for all users (Inno Setup: `{AppId}_is1`; the
-/// AppId is in `platform/windows/installer.iss`).
-const INSTALLER_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{A6996741-020F-41AD-A27F-7EFEF650C439}_is1";
-
-/// How the installer installed the copy in `dir`: [`Scope::User`] (just
-/// me), [`Scope::Machine`] (all users), or `None` when it did not (a
-/// development build, a copy from an old release zip, or another install).
-pub fn installer_scope(dir: &Path) -> Option<Scope> {
-    [Scope::User, Scope::Machine].into_iter().find(|scope| {
-        scope
-            .reg()
-            .get(INSTALLER_KEY, Some("InstallLocation"))
-            .is_some_and(|location| same_folder(Path::new(&location), dir))
-    })
-}
-
-/// Paths of the same folder, ignoring case and a trailing separator.
-fn same_folder(a: &Path, b: &Path) -> bool {
-    let norm = |p: &Path| {
-        let p = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
-        p.to_string_lossy()
-            .trim_end_matches(['\\', '/'])
-            .to_lowercase()
-    };
-    norm(a) == norm(b)
-}
-
 /// Registers `exe` as the viewer for every [`FILE_TYPES`] extension. For
 /// [`Scope::Machine`], also registers `dll` as their thumbnail handler.
 /// Re-registering replaces an earlier registration in the same scope, e.g.
@@ -697,14 +669,6 @@ mod tests {
             .map(|t| t.extension.trim_start_matches('.'))
             .collect();
         assert_eq!(registered, mv_core::FILE_EXTENSIONS);
-    }
-
-    #[test]
-    fn same_folder_ignores_case_and_trailing_separator() {
-        let dir = std::env::temp_dir();
-        let upper = PathBuf::from(format!("{}\\", dir.to_string_lossy().to_uppercase()));
-        assert!(super::same_folder(&upper, &dir));
-        assert!(!super::same_folder(&dir.join("other"), &dir));
     }
 
     #[test]

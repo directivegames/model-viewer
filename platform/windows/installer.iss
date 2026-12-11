@@ -12,7 +12,7 @@
 ; `--register --all-users`); the uninstaller undoes them.
 ;
 ; The app updates itself by running a newer setup silently with
-; /RELAUNCH=yes [/OPEN=<model>] (crates/mv-viewer/src/update/install.rs),
+; /RELAUNCH=yes [/OPEN=<model>] (crates/mv-viewer/src/update/mod.rs, with dg-update),
 ; which starts it again afterwards. Keep AppId: the app finds its install
 ; by the uninstall entry (mv-shell-win `register::installer_scope`).
 

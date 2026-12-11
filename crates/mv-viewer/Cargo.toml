@@ -18,11 +18,11 @@ egui-winit = { version = "0.37", default-features = false }
 glam = "0.34"
 image = { version = "0.25", default-features = false, features = ["png", "hdr"] }
 mv-core = { version = "0.9.1", path = "../mv-core" }
-# Updates from GitHub releases (versions, SHA-256 of the download); the
-# settings file.
+# Updates from GitHub releases (dg-update; in the web version only the
+# version); the settings file.
+dg-update.workspace = true
 semver = "1"
 serde_json = "1"
-sha2 = "0.11"
 # `Instant` that works in the browser too (std's panics there).
 web-time = "1.1"
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "dx12", "metal", "vulkan", "wgsl"] }
@@ -38,7 +38,7 @@ rfd = { version = "0.18.0", default-features = false }
 arboard = { version = "3.7", default-features = false, features = ["image-data"] }
 # Thumbnails for Linux file managers (`--thumbnail`).
 mv-thumb = { version = "0.9.1", path = "../mv-thumb" }
-# Updates and links: HTTPS with the system's certificate store.
+# Opening models from a URL: HTTPS with the system's certificate store.
 ureq = { version = "3.5", default-features = false, features = ["rustls", "platform-verifier"] }
 
 # The web version (`cargo xtask web`): WebGPU in the browser, and the

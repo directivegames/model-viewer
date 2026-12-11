@@ -508,6 +508,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "dg-dist"
+version = "0.1.0"
+dependencies = [
+ "dg-update",
+ "serde_json",
+]
+
+[[package]]
+name = "dg-update"
+version = "0.1.0"
+dependencies = [
+ "dunce",
+ "semver",
+ "serde_json",
+ "sha2",
+ "ureq",
+ "windows-registry",
+]
+
+[[package]]
 name = "digest"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -574,6 +594,12 @@ checksum = "f8988cf631934c7cb351b4947a7d41eaca56241ec0670101b517c70aaf071e5c"
 dependencies = [
  "bytemuck",
 ]
+
+[[package]]
+name = "dunce"
+version = "1.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
 name = "ecolor"
@@ -1462,6 +1488,7 @@ dependencies = [
  "arboard",
  "block2 0.6.2",
  "bytemuck",
+ "dg-update",
  "egui",
  "egui-wgpu",
  "egui-winit",
@@ -1478,7 +1505,6 @@ dependencies = [
  "rfd",
  "semver",
  "serde_json",
- "sha2",
  "ureq",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -2635,9 +2661,9 @@ dependencies = [
 
 [[package]]
 name = "sha2"
-version = "0.11.2"
+version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5b0e5c7d67bc53f435386b2130fdc900488c5703770f6d8a4633060e34288a27"
+checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
 dependencies = [
  "cfg-if",
  "cpufeatures",
@@ -3611,6 +3637,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "windows-registry"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "02752bf7fbdcce7f2a27a742f798510f3e5ad88dbe84871e5168e2120c3d5720"
+dependencies = [
+ "windows-link",
+ "windows-result",
+ "windows-strings",
+]
+
+[[package]]
 name = "windows-result"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3860,8 +3897,9 @@ checksum = "b9cc00251562a284751c9973bace760d86c0276c471b4be569fe6b068ee97a56"
 name = "xtask"
 version = "0.9.1"
 dependencies = [
+ "dg-dist",
+ "dg-update",
  "image",
- "serde_json",
 ]
 
 [[package]]
