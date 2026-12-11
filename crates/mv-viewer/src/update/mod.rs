@@ -14,10 +14,12 @@
 //! when asked and links to the release page. The web version only shows the
 //! version and links to the releases.
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::{Arc, Mutex};
 
 use semver::Version;
 
+#[cfg(not(target_arch = "wasm32"))]
 use crate::prefs::Prefs;
 
 /// Model Viewer as the updater knows it (`app-spec.rs`, shared with `cargo
