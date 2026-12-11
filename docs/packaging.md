@@ -197,7 +197,7 @@ git push origin v0.2.0
 - **release** (tags only): creates the GitHub release with the setup exe,
   the disk image, the Linux package and `SHA256SUMS.txt`. Its notes are
   the version's section of `CHANGELOG.md`
-  (`.github/scripts/release-notes.sh`; every job checks it exists before
+  (dg-app-kit's `publish-release` action; every job checks it exists before
   building a tag), then the downloads and GitHub's compare link. A tag with a hyphen (`v0.2.0-beta.1`) makes a pre-release.
 
 Pull requests that change packaging or platform code (the `paths` list in

@@ -140,9 +140,10 @@ screenshots (`docs/images/`, made with `--screenshot`, commands in
   (`### New`, `### Changes`, `### Fixes`, `### Upgrading` as needed; what
   a user can see or do, not internals). The release workflow publishes
   that section as the GitHub release's notes, above the downloads, and
-  fails the tag without it (`.github/scripts/release-notes.sh`). Write the
-  section before tagging, from `git log v<previous>..HEAD`; when a
-  published release's notes change, update them with
+  fails the tag without it (dg-app-kit's `check-version` and
+  `publish-release` actions). Write the section before tagging, from
+  `git log v<previous>..HEAD`; when a published release's notes change,
+  update them with
   `gh release edit v<version> --notes-file`. Installers:
   `cargo xtask dist` (see `docs/packaging.md`; the Windows installer needs
   Inno Setup 6, script `platform/windows/installer.iss`, just-me or
