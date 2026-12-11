@@ -3,7 +3,7 @@
 What changed in each release of Model Viewer, newest first. Each
 section is published as the release's notes on GitHub.
 
-## Unreleased
+## 0.10.0 (2026-12-11)
 
 ### Changes
 

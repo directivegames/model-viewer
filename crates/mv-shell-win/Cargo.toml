@@ -14,8 +14,8 @@ name = "ModelViewerShell"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-mv-core = { version = "0.9.1", path = "../mv-core" }
-mv-thumb = { version = "0.9.1", path = "../mv-thumb" }
+mv-core = { version = "0.10.0", path = "../mv-core" }
+mv-thumb = { version = "0.10.0", path = "../mv-thumb" }
 
 [target.'cfg(windows)'.dependencies]
 windows-core = "0.62"
