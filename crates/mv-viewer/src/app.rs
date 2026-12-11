@@ -70,7 +70,7 @@ pub fn run(initial: Option<PathBuf>) -> Result<(), String> {
         })));
     }
     let notify = std::sync::Mutex::new(event_loop.create_proxy());
-    let updater = crate::update::Updater::new(move || {
+    let updater = dg_update::Updater::new(&crate::update::SPEC, "Model Viewer", move || {
         let proxy = notify.lock().unwrap_or_else(|e| e.into_inner());
         let _ = proxy.send_event(UserEvent::UpdateChanged);
     });
@@ -167,7 +167,7 @@ struct App {
     pending: Vec<UserEvent>,
     state: Option<State>,
     fatal: Option<String>,
-    updater: crate::update::Updater,
+    updater: dg_update::Updater,
     /// The model shown, to reopen after an update restart.
     current: Option<PathBuf>,
     /// Watches the shown model's file (not links) for changes.
@@ -491,22 +491,13 @@ impl ApplicationHandler<UserEvent> for App {
                             self.run_elevated(a);
                         }
                         UiAction::MakeDefault => self.make_default(),
-                        UiAction::CheckForUpdates => self.updater.check(),
-                        UiAction::InstallUpdate => self.updater.install(),
-                        UiAction::SkipUpdate => {
-                            self.updater.skip();
-                            self.refresh_updates();
-                        }
-                        UiAction::SetAutoCheck(on) => {
-                            self.updater.set_auto_check(on);
-                            self.refresh_updates();
-                        }
-                        UiAction::OpenReleasePage => {
-                            if let crate::update::Status::Available(r) = self.updater.status() {
-                                crate::update::open_url(&r.page_url);
+                        UiAction::Update(action) => match self.updater.run(action) {
+                            dg_update::updater::Next::Nothing => {}
+                            dg_update::updater::Next::Open(url) => crate::update::open_url(&url),
+                            dg_update::updater::Next::Restart => {
+                                self.restart_for_update(event_loop)
                             }
-                        }
-                        UiAction::RestartForUpdate => self.restart_for_update(event_loop),
+                        },
                         UiAction::OpenRecent(i) => self.open_recent(i),
                         UiAction::Command(command) => self.run_command(command, event_loop),
                         UiAction::ClearRecent => {
@@ -576,13 +567,8 @@ impl App {
                 let url = format!("https://github.com/{}/releases", crate::update::repo());
                 return crate::update::open_url(&url);
             }
-            // Check, and show the result in the updates dialog.
-            Command::CheckForUpdates => {
-                self.updater.check();
-                if let Some(state) = &mut self.state {
-                    state.viewer.show_updates = true;
-                }
-            }
+            // Check; the status bar says what it found.
+            Command::CheckForUpdates => return self.updater.check(),
             _ => {}
         }
         let Some(state) = &mut self.state else { return };
@@ -671,15 +657,10 @@ impl App {
         state.window.request_redraw();
     }
 
-    /// Copies the updater's status into the viewer and redraws.
+    /// Copies the updater's line into the status bar and redraws.
     fn refresh_updates(&mut self) {
         let Some(state) = &mut self.state else { return };
-        state.viewer.updates = Some(crate::ui::UpdateView {
-            current: crate::update::current_version().to_string(),
-            status: self.updater.status(),
-            auto_check: self.updater.auto_check(),
-            cannot_install: self.updater.target.as_ref().err().cloned(),
-        });
+        state.viewer.updates = Some(self.updater.line());
         state.window.request_redraw();
     }
 
@@ -687,21 +668,25 @@ impl App {
     /// and quits. On Windows the installer runs after this copy quits and
     /// then starts it.
     fn restart_for_update(&mut self, event_loop: &ActiveEventLoop) {
-        let crate::update::Status::Ready(_) = self.updater.status() else {
+        let dg_update::updater::State::Ready(_) = self.updater.state() else {
             return;
         };
         // Before the new copy starts and reads them.
         if let Some(state) = &mut self.state {
             state.save_prefs(Duration::ZERO);
         }
-        match self.updater.restart(self.current.as_deref()) {
-            Ok(()) => event_loop.exit(),
-            Err(e) => {
-                if let Some(state) = &mut self.state {
-                    state.viewer.error = Some(e);
-                    state.window.request_redraw();
-                }
-            }
+        let mut setup = dg_update::Setup::default();
+        let mut args = Vec::new();
+        if let Some(model) = &self.current {
+            // `RelaunchParams` in platform/windows/installer.iss.
+            setup
+                .params
+                .push(("OPEN".into(), model.display().to_string()));
+            args.push(model.as_os_str().to_owned());
+        }
+        // If it fails, the status bar says why.
+        if self.updater.restart(&setup, &args) {
+            event_loop.exit();
         }
     }
 

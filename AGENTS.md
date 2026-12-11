@@ -157,9 +157,11 @@ screenshots (`docs/images/`, made with `--screenshot`, commands in
   The project is MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`, the
   workspace `license` field); every crate uses `license.workspace = true`.
   Check that a new dependency's licence is compatible with shipping it.
-- Updates (`crates/mv-viewer/src/update/`, with `dg-update` from
+- Updates (`crates/mv-viewer/src/update/` and the status bar in
+  `ui/updates.rs`, with `dg-update` from
   [dg-app-kit](https://github.com/directivegames/dg-app-kit), shared with
-  grit and periscope): the app downloads the release installer whose name
+  grit, periscope and winnow; its `Updater` says what the bar shows at
+  each step, so change the wording there): the app downloads the release installer whose name
   ends in its platform suffix (setup exe, disk image, tarball) and checks
   `SHA256SUMS.txt` (`docs/packaging.md` lists the contract); a restart
   checks it again and installs it. On Windows only copies the installer

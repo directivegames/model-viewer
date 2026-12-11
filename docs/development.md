@@ -137,17 +137,21 @@ cargo run --release -p mv-core --example survey -- <folder>...
 
 ## Updates
 
-The updater (`crates/mv-viewer/src/update/`, on `dg-update` from
+The updater (`dg_update::Updater` from
 [dg-app-kit](https://github.com/directivegames/dg-app-kit), shared with
-grit and periscope) asks GitHub for the latest release, downloads the
+grit, periscope and winnow; `crates/mv-viewer/src/update/` holds the spec)
+asks GitHub for the latest release at start, every 6 hours and on Help →
+Check for updates. The status bar along the bottom of the window
+(`ui/updates.rs`, as in the other apps) draws what it says at each step. **Update** downloads the
 installer for this platform and checks it against the release's
-`SHA256SUMS.txt`. **Restart now** checks it again and installs it: on
+`SHA256SUMS.txt`. **Restart to update** checks it again and installs it: on
 Windows only a copy the installer put in place updates itself (the new
 setup runs silently and starts the app with the same model); on macOS the
 app bundle is replaced from the disk image; on Linux the new `install.sh`
 runs. Only builds made by `cargo xtask dist` (which sets
 `MODELVIEWER_DIST`) check by themselves; other builds check only on demand
-(or with `MODELVIEWER_CHECK_UPDATES` set) and link to the release page.
+(or with `MODELVIEWER_CHECK_UPDATES` set), and a copy that cannot update
+itself links to the release page.
 `app-spec.rs` holds the release names the updater and `cargo xtask dist`
 share; dg-app-kit's README says how to try a change to the kit here before
 it is published. [packaging.md](packaging.md) lists the

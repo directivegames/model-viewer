@@ -386,7 +386,6 @@ impl WebApp {
                 });
             }
             UiAction::StudioEnvironment => self.load_environment(None),
-            UiAction::OpenReleasePage => self.run_command(Command::ReleaseNotes),
             _ => {}
         }
     }

@@ -28,7 +28,6 @@ pub use materials::MaterialEntry;
 pub use nodes::{NodeTree, TreeKeys};
 pub use open_url::UrlPrompt;
 pub use textures::{TextureEntry, TextureView};
-pub use updates::UpdateView;
 
 use crate::camera::Axis;
 use crate::renderer::{DebugView, FrameStats, Settings};
@@ -106,10 +105,9 @@ pub struct UiModel<'a> {
     pub anim: &'a mut crate::viewer::AnimState,
     /// The camera's orientation, for the axis gizmo.
     pub view: GizmoView,
-    /// Updates (window mode only).
-    pub updates: Option<&'a UpdateView>,
-    /// The updates dialog is open (closing it clears this).
-    pub show_updates: &'a mut bool,
+    /// The update line for the status bar (window mode only; the web
+    /// version has no bar).
+    pub updates: Option<&'a dg_update::updater::Line>,
     /// A short message at the bottom of the view ("Copied the view ...").
     pub notice: Option<&'a str>,
     /// Opacity of the white flash over the view after Copy View (0 = none).
@@ -166,13 +164,8 @@ pub enum UiAction {
     DisableThumbnails,
     /// Finder section button (macOS): make Model Viewer the default app.
     MakeDefault,
-    /// Updates (window mode).
-    CheckForUpdates,
-    InstallUpdate,
-    SkipUpdate,
-    OpenReleasePage,
-    RestartForUpdate,
-    SetAutoCheck(bool),
+    /// A button in the status bar's update line (window mode).
+    Update(dg_update::updater::Action),
     /// Open the link typed in the Open URL dialog.
     OpenUrl,
     /// Select a node in the hierarchy (`None`: clear the selection).
@@ -224,7 +217,6 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
         anim,
         view,
         updates,
-        show_updates,
         notice,
         flash,
         has_skeleton,
@@ -243,14 +235,16 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
         mouse_locked,
     } = m;
 
-    if let Some(u) = updates {
-        updates::dialog(ui.ctx(), u, show_updates, &mut actions);
-    }
     open_url::dialog(ui.ctx(), url_prompt, &mut actions);
 
     // Windows and macOS have a native menu bar (`menu.rs`).
     #[cfg(not(any(windows, target_os = "macos")))]
     menubar::show(ui, recent, &mut actions);
+
+    // The status bar first, so it runs under the side panel too.
+    if let Some(line) = updates {
+        updates::status_bar(ui, line, &mut actions);
+    }
 
     egui::Panel::right("details")
         .resizable(true)
@@ -320,14 +314,8 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
         let rect = stats_overlay(ui.ctx(), corner, stats, texture_bytes);
         corner.y = rect.bottom() + 8.0;
     }
-    // The update button at the top right, while an update needs the user.
+    // What was clicked, at the top right below the view bar.
     let mut top_right = view_rect.right_top() + egui::vec2(-12.0, 12.0);
-    if let Some(u) = updates
-        && let Some(button) = updates::button(ui.ctx(), top_right, u, show_updates)
-    {
-        top_right.y = button.bottom() + 8.0;
-    }
-    // What was clicked, under it and below the view bar.
     top_right.y = top_right.y.max(below_bar);
     if let Some(v) = inspect.filter(|_| model.is_some()) {
         inspect::show(ui.ctx(), top_right, v);

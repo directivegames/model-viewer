@@ -3,6 +3,19 @@
 What changed in each release of Model Viewer, newest first. Each
 section is published as the release's notes on GitHub.
 
+## Unreleased
+
+### Changes
+
+- Updates work as in grit, periscope and winnow: a status bar along the
+  bottom of the window shows the version and **Check for updates**, then
+  **Update** and **What's new** for a new version, the download's progress,
+  **Restart to update**, and **Try again** after a failure. The Updates
+  dialog is gone.
+- Model Viewer also checks every 6 hours while it is open.
+  **Help → Check for updates** shows what it found in the bar.
+- The **Skip** button and the **Check automatically** setting are gone.
+
 ## 0.10.0 (2026-12-11)
 
 ### Changes

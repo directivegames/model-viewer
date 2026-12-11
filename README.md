@@ -230,10 +230,10 @@ the wireframe, shadows and draw calls.
 
 ## Updates
 
-Model Viewer checks for a new version when it starts. When there is one, an
-**Update** button appears at the top right of the view; click it to install
-and restart. You can also check from **Help → Check for updates**, or turn
-off the automatic check there. On Linux, a copy installed for everyone is
+Model Viewer checks for a new version when it starts and every 6 hours.
+When there is one, it shows in the status bar at the bottom of the window: **Update**
+downloads it, and **Restart to update** installs it and opens the same model
+again. You can also check from **Help → Check for updates**. On Linux, a copy installed for everyone is
 updated by running the new version's `sudo ./install.sh`.
 
 If you have version 0.3.0 or earlier, download and run the new installer once

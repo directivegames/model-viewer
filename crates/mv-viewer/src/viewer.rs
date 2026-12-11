@@ -167,10 +167,8 @@ pub struct Viewer {
     pub error: Option<String>,
     /// The panel's Explorer section (window mode on Windows).
     pub integration: Option<Integration>,
-    /// The panel's Updates section (window mode).
-    pub updates: Option<ui::UpdateView>,
-    /// The updates dialog is open.
-    pub show_updates: bool,
+    /// The update line for the status bar (window mode only).
+    pub updates: Option<dg_update::updater::Line>,
     /// A short message over the view ("Copied the view"), and when it was
     /// set; shown for a few seconds.
     pub notice: Option<(String, Instant)>,
@@ -235,7 +233,6 @@ impl Viewer {
             error: None,
             integration: None,
             updates: None,
-            show_updates: false,
             notice: None,
             flash: None,
             camera_move: None,
@@ -1070,7 +1067,6 @@ impl Viewer {
                     anim: &mut self.anim,
                     view,
                     updates: self.updates.as_ref(),
-                    show_updates: &mut self.show_updates,
                     notice: notice.as_deref(),
                     flash: flash.max(0.0),
                     has_skeleton: skeleton.is_some(),

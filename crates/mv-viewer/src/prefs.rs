@@ -5,9 +5,10 @@
 //! storage in the web version. A missing or unreadable file gives the
 //! defaults.
 //!
-//! Two parts of the app write it: the updater ([`Prefs`]) and the window
-//! (the view settings under `"view"`, its placement under `"window"`). Each save rewrites only its own keys
-//! in the file as it is now, so neither drops the other's.
+//! The window writes it: the view settings under `"view"`, its placement
+//! under `"window"`. Each save rewrites only its own keys in the file as it
+//! is now, so the other keys stay. `check_for_updates` and
+//! `skipped_version`, from before 0.11, are no longer read.
 
 // The web version keeps no window placement or environment file.
 #![cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -18,50 +19,6 @@ use std::sync::Mutex;
 use serde_json::{Map, Value, json};
 
 use crate::renderer::{DebugView, Settings, Shading, SkeletonMode};
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Prefs {
-    /// Look for a new release at every start.
-    pub check_for_updates: bool,
-    /// A release the user chose to skip; automatic checks do not offer it.
-    pub skipped_version: Option<String>,
-}
-
-impl Default for Prefs {
-    fn default() -> Self {
-        Self {
-            check_for_updates: true,
-            skipped_version: None,
-        }
-    }
-}
-
-impl Prefs {
-    pub fn load() -> Self {
-        Self::from_json(&read())
-    }
-
-    pub fn save(&self) {
-        edit(|m| self.write_into(m));
-    }
-
-    fn from_json(v: &Value) -> Self {
-        let d = Self::default();
-        Self {
-            check_for_updates: v["check_for_updates"]
-                .as_bool()
-                .unwrap_or(d.check_for_updates),
-            skipped_version: v["skipped_version"].as_str().map(str::to_string),
-        }
-    }
-
-    fn write_into(&self, m: &mut Map<String, Value>) {
-        m.insert("check_for_updates".into(), json!(self.check_for_updates));
-        // Written by 0.2.0 and earlier, which checked at most once a day.
-        m.remove("last_update_check");
-        m.insert("skipped_version".into(), json!(self.skipped_version));
-    }
-}
 
 /// Where the window was: its restored (not maximized) outer position and
 /// inner size in physical pixels, and whether it was maximized.
@@ -295,7 +252,7 @@ fn read() -> Value {
 }
 
 /// Rereads the file, lets `f` change its keys and writes it back. Saves from
-/// the updater's thread and the UI thread take turns.
+/// different threads take turns.
 fn edit(f: impl FnOnce(&mut Map<String, Value>)) {
     static LOCK: Mutex<()> = Mutex::new(());
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -360,26 +317,6 @@ mod tests {
 
     fn parse(text: &str) -> Value {
         serde_json::from_str(text).unwrap_or(Value::Null)
-    }
-
-    #[test]
-    fn round_trip() {
-        let p = Prefs {
-            check_for_updates: false,
-            skipped_version: Some("0.2.0".into()),
-        };
-        let mut m = Map::new();
-        p.write_into(&mut m);
-        assert_eq!(Prefs::from_json(&Value::Object(m)), p);
-    }
-
-    #[test]
-    fn bad_or_partial_files_give_defaults() {
-        assert_eq!(Prefs::from_json(&parse("not json")), Prefs::default());
-        assert_eq!(Prefs::from_json(&parse("{}")), Prefs::default());
-        let p = Prefs::from_json(&parse(r#"{"skipped_version": "1.0.0"}"#));
-        assert!(p.check_for_updates);
-        assert_eq!(p.skipped_version.as_deref(), Some("1.0.0"));
     }
 
     #[test]

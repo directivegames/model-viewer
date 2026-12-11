@@ -1,210 +1,76 @@
-//! Updates: the button at the top right of the 3D view (only while an
-//! update needs the user) and the updates dialog with the version, status, actions and settings. Help >
-//! Check for updates opens the dialog too.
+//! The status bar along the bottom of the window, which holds the update
+//! line at its right, the same as grit's, periscope's and winnow's: the
+//! version and Check for updates, then a new version, the download, Restart
+//! to update, or a failure. What it says and which buttons it has are
+//! dg-update's `Updater`'s.
 
-use egui::{RichText, Ui};
+use dg_update::updater::{Action, Line, Tone};
+use egui::RichText;
 
-use super::widgets::switch;
 use super::{UiAction, style};
-use crate::update::Status;
 
-/// What the UI shows about updates (window mode only).
-pub struct UpdateView {
-    pub current: String,
-    pub status: Status,
-    pub auto_check: bool,
-    /// Why this copy cannot install updates itself (a development build).
-    pub cannot_install: Option<String>,
-}
+/// Text size in the bar.
+const SIZE: f32 = 12.0;
 
-/// The update button with its top-right corner at `corner`, shown while an
-/// update needs the user: available, downloading, ready (restart) or
-/// failed. It opens the dialog.
-/// Returns where the button is, while it is shown.
-pub fn button(
-    ctx: &egui::Context,
-    corner: egui::Pos2,
-    u: &UpdateView,
-    show: &mut bool,
-) -> Option<egui::Rect> {
-    let (text, accent) = match &u.status {
-        Status::Available(r) if u.cannot_install.is_none() => {
-            (format!("Update to {}", r.version), true)
-        }
-        Status::Available(r) => (format!("{} available", r.version), true),
-        Status::Downloading(_, done, total) => {
-            (format!("Updating… {}", percent(*done, *total)), false)
-        }
-        Status::Ready(r) => (format!("Restart for {}", r.version), true),
-        Status::Failed(_) => ("Update failed".to_string(), false),
-        Status::Idle | Status::Checking | Status::UpToDate => return None,
-    };
-    let colour = match (&u.status, accent) {
-        (_, true) => style::STRONG,
-        (Status::Failed(_), _) => style::ERROR,
-        _ => style::MUTED,
-    };
-    let fill = if accent {
-        style::ACCENT.gamma_multiply(0.8)
-    } else {
-        style::OVERLAY
-    };
-    let button = egui::Button::new(RichText::new(text).color(colour))
-        .fill(fill)
-        .corner_radius(egui::CornerRadius::same(8))
-        .min_size(egui::vec2(0.0, 28.0));
-    let area = egui::Area::new(egui::Id::unique("update_button"))
-        .fade_in(false)
-        .pivot(egui::Align2::RIGHT_TOP)
-        .fixed_pos(corner)
-        .order(egui::Order::Middle)
-        .show(ctx, |ui| {
-            if ui.add(button).on_hover_text("Updates").clicked() {
-                *show = true;
-            }
-        });
-    Some(area.response.rect)
-}
-
-/// The updates dialog, while `show` is set; Close, Escape or a click
-/// outside clears it.
-pub fn dialog(ctx: &egui::Context, u: &UpdateView, show: &mut bool, actions: &mut Vec<UiAction>) {
-    if !*show {
-        return;
-    }
-    let response = egui::Modal::new(egui::Id::unique("updates_dialog")).show(ctx, |ui| {
-        ui.set_width(300.0);
-        ui.spacing_mut().item_spacing.y = 8.0;
-        ui.label(
-            RichText::new("Updates")
-                .size(16.0)
-                .strong()
-                .color(style::STRONG),
-        );
-        body(ui, u, actions);
-        ui.separator();
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.button("Close").clicked()
-        })
-        .inner
-    });
-    if response.inner || response.should_close() {
-        *show = false;
-    }
-}
-
-fn body(ui: &mut Ui, u: &UpdateView, actions: &mut Vec<UiAction>) {
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("Model Viewer").color(style::MUTED));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(RichText::new(&u.current).color(style::TEXT));
-        });
-    });
-
-    let busy = matches!(u.status, Status::Checking | Status::Downloading(..));
-    match &u.status {
-        Status::Idle => {}
-        Status::Checking => {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.label("Checking for updates…");
+/// Draws the bar with `line` at its right; a click on a button becomes an
+/// [`UiAction::Update`]. Call it before the side panel, so the bar runs
+/// under both it and the view.
+pub fn status_bar(ui: &mut egui::Ui, line: &Line, actions: &mut Vec<UiAction>) {
+    egui::Panel::bottom("status_bar")
+        .resizable(false)
+        .frame(
+            egui::Frame::new()
+                .fill(style::PANEL)
+                .inner_margin(egui::Margin::symmetric(10, 3)),
+        )
+        .show(ui, |ui| {
+            // Right to left: the last button first, the spinner last.
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                for &action in line.actions.iter().rev() {
+                    if button(ui, line, action).clicked() {
+                        actions.push(UiAction::Update(action));
+                    }
+                }
+                let colour = match line.tone {
+                    Tone::Muted => style::MUTED,
+                    Tone::Normal => style::TEXT,
+                    Tone::Danger => style::ERROR,
+                };
+                ui.add(
+                    egui::Label::new(RichText::new(&line.text).size(SIZE).color(colour))
+                        .wrap_mode(egui::TextWrapMode::Truncate),
+                )
+                .on_hover_text(&line.text);
+                if let Some(progress) = line.progress {
+                    ui.add(
+                        egui::ProgressBar::new(progress)
+                            .desired_width(120.0)
+                            .desired_height(5.0)
+                            .fill(style::ACCENT),
+                    );
+                }
+                if line.busy {
+                    ui.add(egui::Spinner::new().size(SIZE).color(style::MUTED));
+                }
             });
-        }
-        Status::UpToDate => {
-            ui.label(RichText::new("You have the latest version.").color(style::GOOD));
-        }
-        Status::Available(r) => {
-            ui.label(
-                RichText::new(format!("Version {} is available.", r.version))
-                    .color(style::INFO)
-                    .strong(),
-            );
-            if let Some(why) = &u.cannot_install {
-                ui.add(egui::Label::new(RichText::new(why).small().color(style::MUTED)).wrap());
-            }
-        }
-        Status::Downloading(r, done, total) => {
-            ui.label(format!("Downloading {}…", r.version));
-            let fraction = if *total > 0 {
-                *done as f32 / *total as f32
-            } else {
-                0.0
-            };
-            ui.add(
-                egui::ProgressBar::new(fraction)
-                    .desired_height(8.0)
-                    .fill(style::ACCENT),
-            );
-            ui.label(
-                RichText::new(format!(
-                    "{:.1} of {:.1} MB",
-                    *done as f64 / 1e6,
-                    *total as f64 / 1e6
-                ))
-                .small()
-                .color(style::MUTED),
-            );
-        }
-        Status::Ready(r) => {
-            let text = format!("{} is downloaded. Restart to install it.", r.version);
-            ui.label(RichText::new(text).color(style::GOOD));
-        }
-        Status::Failed(e) => {
-            ui.add(
-                egui::Label::new(RichText::new(format!("Update failed: {e}")).color(style::ERROR))
-                    .wrap(),
-            );
-        }
-    }
-
-    ui.horizontal_wrapped(|ui| match &u.status {
-        Status::Available(_) => {
-            if u.cannot_install.is_none() && ui.button("Install").clicked() {
-                actions.push(UiAction::InstallUpdate);
-            }
-            if ui.button("Release notes").clicked() {
-                actions.push(UiAction::OpenReleasePage);
-            }
-            if ui
-                .button("Skip")
-                .on_hover_text("Do not offer this version again automatically")
-                .clicked()
-            {
-                actions.push(UiAction::SkipUpdate);
-            }
-        }
-        Status::Ready(_) => {
-            if ui.button("Restart now").clicked() {
-                actions.push(UiAction::RestartForUpdate);
-            }
-        }
-        _ => {
-            if ui
-                .add_enabled(!busy, egui::Button::new("Check now"))
-                .clicked()
-            {
-                actions.push(UiAction::CheckForUpdates);
-            }
-        }
-    });
-
-    ui.horizontal(|ui| {
-        ui.label("Check automatically");
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let mut on = u.auto_check;
-            if switch(ui, &mut on)
-                .on_hover_text("Look for a new release every time the app starts")
-                .changed()
-            {
-                actions.push(UiAction::SetAutoCheck(on));
-            }
         });
-    });
 }
 
-fn percent(done: u64, total: u64) -> String {
-    match (done * 100).checked_div(total) {
-        Some(p) => format!("{p}%"),
-        None => format!("{:.1} MB", done as f64 / 1e6),
+/// One of the line's buttons: filled for the step's main action, plain for
+/// the others. Release page says why this copy cannot update itself.
+fn button(ui: &mut egui::Ui, line: &Line, action: Action) -> egui::Response {
+    let text = RichText::new(action.label()).size(SIZE);
+    let button = if action.is_primary() {
+        egui::Button::new(text.color(style::STRONG))
+            .fill(style::ACCENT.gamma_multiply(0.8))
+            .stroke(egui::Stroke::NONE)
+    } else {
+        egui::Button::new(text.color(style::TEXT)).frame_when_inactive(false)
+    };
+    let response = ui.add(button.small());
+    match (&line.hint, action) {
+        (Some(hint), Action::ReleasePage) => response.on_hover_text(hint),
+        _ => response,
     }
 }
