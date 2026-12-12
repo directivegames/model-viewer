@@ -3,6 +3,13 @@
 What changed in each release of Model Viewer, newest first. Each
 section is published as the release's notes on GitHub.
 
+## Unreleased
+
+### Changes
+
+- The version and the update offer are at the left of the status bar, as
+  in grit, periscope and winnow.
+
 ## 0.10.1 (2026-12-12)
 
 ### Changes

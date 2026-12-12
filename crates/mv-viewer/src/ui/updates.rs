@@ -1,5 +1,5 @@
 //! The status bar along the bottom of the window, which holds the update
-//! line at its right, the same as grit's, periscope's and winnow's: the
+//! line at its left, the same as grit's, periscope's and winnow's: the
 //! version and Check for updates, then a new version, the download, Restart
 //! to update, or a failure. What it says and which buttons it has are
 //! dg-update's `Updater`'s.
@@ -12,7 +12,7 @@ use super::{UiAction, style};
 /// Text size in the bar.
 const SIZE: f32 = 12.0;
 
-/// Draws the bar with `line` at its right; a click on a button becomes an
+/// Draws the bar with `line` at its left; a click on a button becomes an
 /// [`UiAction::Update`]. Call it before the side panel, so the bar runs
 /// under both it and the view.
 pub fn status_bar(ui: &mut egui::Ui, line: &Line, actions: &mut Vec<UiAction>) {
@@ -21,16 +21,15 @@ pub fn status_bar(ui: &mut egui::Ui, line: &Line, actions: &mut Vec<UiAction>) {
         .frame(
             egui::Frame::new()
                 .fill(style::PANEL)
-                .inner_margin(egui::Margin::symmetric(10, 3)),
+                .inner_margin(egui::Margin::symmetric(12, 3)),
         )
         .show(ui, |ui| {
-            // Right to left: the last button first, the spinner last.
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            // The spinner, the text, the download's progress, then the
+            // buttons, as in the GPUI apps.
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                for &action in line.actions.iter().rev() {
-                    if button(ui, line, action).clicked() {
-                        actions.push(UiAction::Update(action));
-                    }
+                if line.busy {
+                    ui.add(egui::Spinner::new().size(SIZE).color(style::MUTED));
                 }
                 let colour = match line.tone {
                     Tone::Muted => style::MUTED,
@@ -50,8 +49,10 @@ pub fn status_bar(ui: &mut egui::Ui, line: &Line, actions: &mut Vec<UiAction>) {
                             .fill(style::ACCENT),
                     );
                 }
-                if line.busy {
-                    ui.add(egui::Spinner::new().size(SIZE).color(style::MUTED));
+                for &action in &line.actions {
+                    if button(ui, line, action).clicked() {
+                        actions.push(UiAction::Update(action));
+                    }
                 }
             });
         });
