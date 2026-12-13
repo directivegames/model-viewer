@@ -18,6 +18,7 @@ mod timeline;
 mod updates;
 mod viewbar;
 mod widgets;
+pub mod zoom;
 
 use egui::{CornerRadius, RichText};
 

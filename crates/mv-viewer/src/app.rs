@@ -899,6 +899,7 @@ impl State {
         let mut viewer = Viewer::new(&gpu.device, &gpu.queue, format);
         viewer.measure_fps = true;
         viewer.settings = settings;
+        viewer.egui_ctx.set_zoom_factor(crate::prefs::load_zoom());
         viewer.integration = integration::summary();
         let egui_state = egui_winit::State::new(
             viewer.egui_ctx.clone(),

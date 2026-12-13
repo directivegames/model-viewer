@@ -201,6 +201,9 @@ impl Viewer {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
         let egui_ctx = egui::Context::default();
         egui_ctx.set_theme(egui::Theme::Dark);
+        // The UI size keys are the app's own (`ui::zoom`), as in the GPUI
+        // apps.
+        egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
         ui::style::apply(&egui_ctx);
         Self {
             renderer: Renderer::new(device, queue, format),
@@ -1048,6 +1051,8 @@ impl Viewer {
             }
         };
         let mut full = ctx.run_ui(raw_input, |ui| {
+            #[cfg(not(target_arch = "wasm32"))]
+            ui::zoom::keys(ui.ctx());
             if !ui_visible {
                 central = ui.available_rect_before_wrap();
                 draw_skeleton(ui, central);

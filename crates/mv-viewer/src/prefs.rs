@@ -6,7 +6,7 @@
 //! defaults.
 //!
 //! The window writes it: the view settings under `"view"`, its placement
-//! under `"window"`. Each save rewrites only its own keys in the file as it
+//! under `"window"`, the UI size under `"zoom"`. Each save rewrites only its own keys in the file as it
 //! is now, so the other keys stay. `check_for_updates` and
 //! `skipped_version`, from before 0.11, are no longer read.
 
@@ -63,6 +63,19 @@ fn placement_to_json(p: &Placement) -> Value {
         "height": p.height,
         "maximized": p.maximized,
     })
+}
+
+/// The UI size (see [`crate::ui::zoom`]), or 100%.
+pub fn load_zoom() -> f32 {
+    read()["zoom"]
+        .as_f64()
+        .map_or(1.0, |z| crate::ui::zoom::clamp(z as f32))
+}
+
+pub fn save_zoom(zoom: f32) {
+    edit(|m| {
+        m.insert("zoom".into(), json!(zoom));
+    });
 }
 
 /// How many recent files and links are kept.

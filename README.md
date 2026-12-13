@@ -51,6 +51,10 @@ system you can drop a `.url` or `.webloc` shortcut.
 Drag to orbit, right-drag to pan, scroll to zoom. Press **R** to reset the
 view, and **F** to fly through large scenes with W A S D and the mouse.
 
+**Ctrl** (**Cmd** on a Mac) with **+** or **−** makes the panels and text
+larger or smaller, and **Ctrl+0** puts them back to 100%, as in the other DG
+apps. The size is kept, and the status bar shows it when it is not 100%.
+
 Click a part of the model to see what it is: it's highlighted, and a card
 at the top right shows its node, mesh, material and triangle count. Press
 **Esc**, or click empty space, to clear it.

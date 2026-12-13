@@ -3,6 +3,15 @@
 What changed in each release of Model Viewer, newest first. Each
 section is published as the release's notes on GitHub.
 
+## Unreleased
+
+### Changes
+
+- Ctrl (Cmd) with + and − sizes the UI the same way as grit, periscope and
+  winnow: in 10% steps from 60% to 200%, and Ctrl+0 for 100%. The size is
+  kept between runs, and the status bar shows it when it is not 100%; click
+  it to put it back. In the web version the browser zooms the page.
+
 ## 0.10.2 (2026-12-12)
 
 ### Changes
