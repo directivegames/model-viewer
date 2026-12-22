@@ -67,8 +67,7 @@ pub fn look(ctx: &egui::Context) -> Look {
         } else {
             mix(c.text, Color32::BLACK, 0.4)
         },
-        // Some themes' own is too faint over the view.
-        muted: mix(c.muted, c.text, 0.25),
+        muted: c.muted,
         link: c.link,
         accent: c.primary,
         accent_hover: mix(c.primary, c.on_primary, 0.15),

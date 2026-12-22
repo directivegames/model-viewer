@@ -13,10 +13,10 @@ repository = "https://github.com/directivegames/model-viewer"
 
 [workspace.dependencies]
 # Updates and packaging, shared with grit, periscope and winnow (dg-app-kit).
-dg-dist = "0.2.0"
-dg-update = "0.2.0"
-# The colour themes and the theme button, for egui.
-dg-ui = { version = "0.7.0", default-features = false, features = ["egui"] }
+dg-dist = "0.8.0"
+dg-update = "0.8.0"
+# The colour themes, the theme button and the update line, for egui.
+dg-ui = { version = "0.8.0", default-features = false, features = ["egui"] }
 
 [profile.release]
 lto = "thin"

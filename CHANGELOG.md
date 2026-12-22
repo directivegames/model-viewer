@@ -3,6 +3,14 @@
 What changed in each release of Model Viewer, newest first. Each
 section is published as the release's notes on GitHub.
 
+## Unreleased
+
+### Changes
+
+- The update offer in the status bar is now drawn by the code the other apps
+  share. In a narrow window a long message is cut short, and its buttons stay
+  in view.
+
 ## 0.11.0 (2026-12-22)
 
 ### New
