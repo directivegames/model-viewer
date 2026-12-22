@@ -45,10 +45,7 @@ Before committing, run `cargo fmt --all`, `cargo clippy --workspace
 
 The colour themes and the button that picks one come from `dg-ui` in
 [dg-app-kit](https://github.com/directivegames/dg-app-kit), with its `egui`
-feature. Until a version with that feature is on crates.io, the
-`[patch.crates-io]` lines in `Cargo.toml` take it from `../dg-app-kit`, so
-dg-app-kit must be checked out beside this repository. CI cannot build this:
-publish dg-ui first, then remove those lines and raise the version.
+feature.
 
 ## Command line
 
