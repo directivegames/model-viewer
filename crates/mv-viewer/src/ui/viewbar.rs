@@ -54,13 +54,14 @@ pub fn show(
     bones: Bones,
     lists: Lists,
 ) -> Rect {
+    let look = style::look(ctx);
     egui::Area::new(egui::Id::unique("view_bar"))
         .fade_in(false)
         .fixed_pos(corner)
         .order(egui::Order::Middle)
         .show(ctx, |ui| {
             egui::Frame::new()
-                .fill(style::OVERLAY)
+                .fill(look.overlay)
                 .corner_radius(CornerRadius::same(9))
                 .inner_margin(egui::Margin::same(4))
                 .show(ui, |ui| {
@@ -193,6 +194,7 @@ pub fn show(
 /// The environment picker: the studio, the loaded image, or none (a plain
 /// background colour and sky-and-ground light).
 fn environment(ui: &mut egui::Ui, s: &mut Settings, env: Env, actions: &mut Vec<UiAction>) {
+    let look = style::look(ui.ctx());
     let current = if env.loading {
         "Loading…"
     } else if !s.environment {
@@ -201,7 +203,7 @@ fn environment(ui: &mut egui::Ui, s: &mut Settings, env: Env, actions: &mut Vec<
         env.name.unwrap_or("Studio")
     };
     egui::ComboBox::from_id_salt("environment")
-        .selected_text(egui::RichText::new(current).size(13.0).color(style::TEXT))
+        .selected_text(egui::RichText::new(current).size(13.0).color(look.text))
         .width(110.0)
         .truncate()
         .show_ui(ui, |ui| {
@@ -241,13 +243,14 @@ fn environment(ui: &mut egui::Ui, s: &mut Settings, env: Env, actions: &mut Vec<
 
 /// The background colour swatch.
 fn colour(ui: &mut egui::Ui, s: &mut Settings) {
+    let look = style::look(ui.ctx());
     ui.scope(|ui| {
         ui.spacing_mut().interact_size = egui::vec2(26.0, 22.0);
         // The swatch's border is the widget fill; make it stand out from
         // the bar whatever the colour.
         let w = &mut ui.visuals_mut().widgets;
-        w.inactive.bg_fill = egui::Color32::from_rgb(92, 100, 114);
-        w.hovered.bg_fill = egui::Color32::from_rgb(150, 158, 170);
+        w.inactive.bg_fill = look.chip_border;
+        w.hovered.bg_fill = look.muted;
         ui.color_edit_button_rgb(&mut s.background)
             .on_hover_text("Background colour");
     });

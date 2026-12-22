@@ -1,5 +1,5 @@
-//! The native menu bar, built with muda: under the title bar on Windows (with
-//! a dark bar), the menu bar at the top of the screen on macOS. Each item's
+//! The native menu bar, built with muda: under the title bar on Windows (light
+//! or dark, as the theme is), the menu bar at the top of the screen on macOS. Each item's
 //! ID is its [`Command`]'s; clicks arrive as `UserEvent::Menu`.
 //!
 //! Shortcuts: on Windows Ctrl+O, Ctrl+L and Ctrl+C are shown, but the menu does not act on them
@@ -17,6 +17,27 @@ pub struct MenuBar {
     menu: Menu,
     /// File > Open Recent, rebuilt by [`MenuBar::set_recent`].
     recent: Submenu,
+    /// The bar is drawn dark.
+    #[cfg(windows)]
+    dark: std::cell::Cell<bool>,
+}
+
+#[cfg(windows)]
+fn hwnd(window: &Window) -> Option<isize> {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match window.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Win32(w) => Some(w.hwnd.get()),
+        _ => None,
+    }
+}
+
+#[cfg(windows)]
+fn menu_theme(dark: bool) -> muda::MenuTheme {
+    if dark {
+        muda::MenuTheme::Dark
+    } else {
+        muda::MenuTheme::Light
+    }
 }
 
 /// Ctrl on Windows, Cmd on macOS.
@@ -160,7 +181,12 @@ impl MenuBar {
             &[&updates, &notes, &sep(), &about],
         )?)?;
 
-        let bar = MenuBar { menu, recent };
+        let bar = MenuBar {
+            menu,
+            recent,
+            #[cfg(windows)]
+            dark: Default::default(),
+        };
         bar.set_recent(&[]);
         Ok(bar)
     }
@@ -203,18 +229,13 @@ impl MenuBar {
 
     /// Shows the menu bar on `window` (Windows) or as the app's menu
     /// (macOS; call after the app has launched).
-    pub fn attach(&self, window: &Window) {
+    pub fn attach(&self, window: &Window, dark: bool) {
         #[cfg(windows)]
         {
-            use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-            if let Ok(handle) = window.window_handle()
-                && let RawWindowHandle::Win32(w) = handle.as_raw()
-            {
+            self.dark.set(dark);
+            if let Some(hwnd) = hwnd(window) {
                 // SAFETY: the handle is the live window's HWND.
-                let result = unsafe {
-                    self.menu
-                        .init_for_hwnd_with_theme(w.hwnd.get(), muda::MenuTheme::Dark)
-                };
+                let result = unsafe { self.menu.init_for_hwnd_with_theme(hwnd, menu_theme(dark)) };
                 if let Err(e) = result {
                     eprintln!("ModelViewer: cannot add the menu bar: {e}");
                 }
@@ -222,8 +243,22 @@ impl MenuBar {
         }
         #[cfg(target_os = "macos")]
         {
-            let _ = window;
+            let _ = (window, dark);
             self.menu.init_for_nsapp();
+        }
+    }
+
+    /// Draws the bar on `window` light or dark. On macOS the system does it.
+    #[cfg(windows)]
+    pub fn set_dark(&self, window: &Window, dark: bool) {
+        if self.dark.replace(dark) == dark {
+            return;
+        }
+        if let Some(hwnd) = hwnd(window) {
+            // SAFETY: the handle is the live window's HWND.
+            if let Err(e) = unsafe { self.menu.set_theme_for_hwnd(hwnd, menu_theme(dark)) } {
+                eprintln!("ModelViewer: cannot set the menu bar's theme: {e}");
+            }
         }
     }
 }

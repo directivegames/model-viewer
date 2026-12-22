@@ -6,16 +6,18 @@
 //! defaults.
 //!
 //! The window writes it: the view settings under `"view"`, its placement
-//! under `"window"`, the UI size under `"zoom"`. Each save rewrites only its own keys in the file as it
-//! is now, so the other keys stay. `check_for_updates` and
+//! under `"window"`, the UI size under `"zoom"`, the choice of theme under `"theme"`. Each save
+//! rewrites only its own keys in the file as it is now, so the other keys stay. `check_for_updates` and
 //! `skipped_version`, from before 0.11, are no longer read.
 
 // The web version keeps no window placement or environment file.
 #![cfg_attr(target_arch = "wasm32", allow(dead_code))]
 
+use std::io;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+use dg_ui::egui_theme::{Appearance, Themes};
 use serde_json::{Map, Value, json};
 
 use crate::renderer::{DebugView, Settings, Shading, SkeletonMode};
@@ -76,6 +78,39 @@ pub fn save_zoom(zoom: f32) {
     edit(|m| {
         m.insert("zoom".into(), json!(zoom));
     });
+}
+
+/// The user's choice of theme. New users start as the system is; a settings
+/// file from before the themes keeps the dark look the app had.
+pub fn load_themes() -> Themes {
+    let settings = read();
+    if let Some(themes) = themes_from_json(&settings) {
+        return themes;
+    }
+    let themes = Themes {
+        appearance: if settings.is_object() {
+            Appearance::Dark
+        } else {
+            Appearance::System
+        },
+        ..Themes::default()
+    };
+    // So that the next start does not take a new user's file for an old one.
+    if let Err(e) = save_themes(&themes) {
+        eprintln!("ModelViewer: cannot save the settings: {e}");
+    }
+    themes
+}
+
+fn themes_from_json(settings: &Value) -> Option<Themes> {
+    serde_json::from_value(settings.get("theme")?.clone()).ok()
+}
+
+pub fn save_themes(themes: &Themes) -> io::Result<()> {
+    let themes = serde_json::to_value(themes)?;
+    try_edit(|m| {
+        m.insert("theme".into(), themes);
+    })
 }
 
 /// How many recent files and links are kept.
@@ -267,6 +302,12 @@ fn read() -> Value {
 /// Rereads the file, lets `f` change its keys and writes it back. Saves from
 /// different threads take turns.
 fn edit(f: impl FnOnce(&mut Map<String, Value>)) {
+    if let Err(e) = try_edit(f) {
+        eprintln!("ModelViewer: cannot save the settings: {e}");
+    }
+}
+
+fn try_edit(f: impl FnOnce(&mut Map<String, Value>)) -> io::Result<()> {
     static LOCK: Mutex<()> = Mutex::new(());
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut map = match read() {
@@ -274,7 +315,7 @@ fn edit(f: impl FnOnce(&mut Map<String, Value>)) {
         _ => Map::new(),
     };
     f(&mut map);
-    store_text(&serde_json::to_string_pretty(&Value::Object(map)).unwrap_or_default());
+    store_text(&serde_json::to_string_pretty(&Value::Object(map))?)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -283,14 +324,15 @@ fn load_text() -> Option<String> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn store_text(text: &str) {
-    let Some(path) = path() else { return };
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    if let Err(e) = std::fs::write(&path, text) {
-        eprintln!("ModelViewer: cannot save {}: {e}", path.display());
-    }
+fn store_text(text: &str) -> io::Result<()> {
+    let Some(path) = path() else {
+        return Err(io::Error::other("there is no settings folder"));
+    };
+    let written = path
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::write(&path, text));
+    written.map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", path.display())))
 }
 
 /// The web version keeps the same JSON in the browser's local storage.
@@ -304,9 +346,11 @@ fn load_text() -> Option<String> {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn store_text(text: &str) {
-    if let Some(Ok(Some(storage))) = web_sys::window().map(|w| w.local_storage()) {
-        let _ = storage.set_item(STORAGE_KEY, text);
+fn store_text(text: &str) -> io::Result<()> {
+    let storage = web_sys::window().and_then(|w| w.local_storage().ok().flatten());
+    match storage.map(|s| s.set_item(STORAGE_KEY, text)) {
+        Some(Ok(())) => Ok(()),
+        _ => Err(io::Error::other("the browser keeps no data for this page")),
     }
 }
 
@@ -372,6 +416,15 @@ mod tests {
         assert_eq!(s.debug, DebugView::Materials);
         let s = view_from_json(&parse(r#"{"draw_calls": true}"#));
         assert_eq!(s.debug, DebugView::DrawCalls);
+    }
+
+    #[test]
+    fn the_choice_of_theme_is_read_back() {
+        let themes = Themes::default().picking("Nord", true);
+        let saved = json!({ "theme": serde_json::to_value(&themes).unwrap() });
+        assert_eq!(themes_from_json(&saved), Some(themes));
+        assert_eq!(themes_from_json(&parse(r#"{"zoom": 1.2}"#)), None);
+        assert_eq!(themes_from_json(&parse(r#"{"theme": 3}"#)), None);
     }
 
     #[test]

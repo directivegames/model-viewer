@@ -6,6 +6,8 @@ use crate::prepare::Prepared;
 use crate::readback::Readback;
 use web_time::Instant;
 
+use dg_ui::egui_theme::Themes;
+use dg_ui::egui_theme_button::ThemeButton;
 use mv_core::anim::Pose;
 
 use crate::renderer::{DebugView, FrameStats, GpuScene, Renderer, Settings, SkeletonMode};
@@ -182,6 +184,8 @@ pub struct Viewer {
     /// The mouse is locked for flying (set by `Input`).
     pub mouse_locked: bool,
     pub egui_ctx: egui::Context,
+    /// The theme button and the user's choice of theme.
+    pub themes: ThemeButton,
     egui_renderer: egui_wgpu::Renderer,
     /// The 3D viewport (the area not covered by panels), in pixels.
     pub viewport: [f32; 4],
@@ -195,17 +199,33 @@ pub struct Viewer {
 pub struct FrameOutput {
     pub actions: Vec<UiAction>,
     pub platform_output: egui::PlatformOutput,
+    /// Whether the title bar should be light or dark, when that changed.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub window_theme: Option<egui::SystemTheme>,
 }
 
 impl Viewer {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+    /// `themes` is the user's choice of theme, shown from the start.
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+        themes: Themes,
+    ) -> Self {
         let egui_ctx = egui::Context::default();
-        egui_ctx.set_theme(egui::Theme::Dark);
         // The UI size keys are the app's own (`ui::zoom`), as in the GPUI
         // apps.
         egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
         ui::style::apply(&egui_ctx);
+        let themes = ThemeButton::with_store(themes, crate::prefs::save_themes, &egui_ctx);
+        // The web version's is at the top of the page.
+        let themes = if cfg!(target_arch = "wasm32") {
+            themes
+        } else {
+            themes.in_status_bar()
+        };
         Self {
+            themes,
             renderer: Renderer::new(device, queue, format),
             model: None,
             anim: AnimState::default(),
@@ -687,6 +707,18 @@ impl Viewer {
         }
     }
 
+    /// The theme on screen is a dark one, for the native menu bar.
+    #[cfg(any(windows, target_os = "macos"))]
+    pub fn dark(&self) -> bool {
+        dg_ui::egui_theme::current(&self.egui_ctx).dark
+    }
+
+    /// The UI has the keyboard: a text field, or the list of themes, which
+    /// takes the arrow keys, Enter and Esc.
+    pub fn wants_keys(&self) -> bool {
+        self.themes.is_open() || self.egui_ctx.egui_wants_keyboard_input()
+    }
+
     pub fn left_right(&mut self, delta: i32) {
         if self.arrow_focus == ArrowFocus::Nodes && self.selection.is_some() {
             self.tree_keys.fold += delta;
@@ -1072,6 +1104,7 @@ impl Viewer {
                     anim: &mut self.anim,
                     view,
                     updates: self.updates.as_ref(),
+                    themes: &mut self.themes,
                     notice: notice.as_deref(),
                     flash: flash.max(0.0),
                     has_skeleton: skeleton.is_some(),
@@ -1125,15 +1158,16 @@ impl Viewer {
 
         // The other actions are handled by the window.
         for action in &actions {
-            match *action {
-                UiAction::ViewFromCamera(i) => self.view_from_camera(i),
-                UiAction::LookFrom(axis, positive) => {
+            match action {
+                &UiAction::ViewFromCamera(i) => self.view_from_camera(i),
+                &UiAction::LookFrom(axis, positive) => {
                     self.active_camera = None;
                     let mut to = self.camera_move.map_or(self.camera, |m| m.to);
                     to.look_from(axis, positive);
                     self.move_camera(to);
                 }
-                UiAction::SelectNode(node) => {
+                UiAction::Notice(text) => self.notice = Some((text.clone(), Instant::now())),
+                &UiAction::SelectNode(node) => {
                     self.selection = node.map(|node| Selection { node, draw: None });
                     self.arrow_focus = ArrowFocus::Nodes;
                 }
@@ -1196,12 +1230,22 @@ impl Viewer {
         }
         // Every delta has been applied above.
         full.textures_delta.clear();
+        let window_theme = full
+            .viewport_output
+            .values()
+            .flat_map(|viewport| &viewport.commands)
+            .filter_map(|command| match command {
+                egui::ViewportCommand::SetTheme(theme) => Some(*theme),
+                _ => None,
+            })
+            .next_back();
 
         if self.measure_fps {
             self.timer.tick(Instant::now());
         }
 
         FrameOutput {
+            window_theme,
             actions,
             platform_output: full.platform_output,
         }

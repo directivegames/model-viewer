@@ -8,12 +8,18 @@ use egui::{Button, RichText};
 use super::{UiAction, style};
 use crate::command::Command;
 
-pub fn show(ui: &mut egui::Ui, recent: &[String], actions: &mut Vec<UiAction>) {
+pub fn show(
+    ui: &mut egui::Ui,
+    recent: &[String],
+    themes: &mut dg_ui::egui_theme_button::ThemeButton,
+    actions: &mut Vec<UiAction>,
+) {
+    let look = style::look(ui.ctx());
     let desktop = !cfg!(target_arch = "wasm32");
     egui::Panel::top("menubar")
         .frame(
             egui::Frame::new()
-                .fill(style::PANEL)
+                .fill(look.menu_bar)
                 .inner_margin(egui::Margin::symmetric(6, 2)),
         )
         .show(ui, |ui| {
@@ -82,8 +88,15 @@ pub fn show(ui: &mut egui::Ui, recent: &[String], actions: &mut Vec<UiAction>) {
                     ui.separator();
                     ui.label(
                         RichText::new(format!("Model Viewer {}", crate::update::current_version()))
-                            .color(style::MUTED),
+                            .color(look.muted),
                     );
+                });
+                // On the desktop it is in the status bar.
+                if desktop {
+                    return;
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    super::updates::theme_button(ui, themes, actions);
                 });
             });
         });
@@ -91,7 +104,8 @@ pub fn show(ui: &mut egui::Ui, recent: &[String], actions: &mut Vec<UiAction>) {
 
 /// A menu item running `command`, with its shortcut on the right.
 fn item(ui: &mut egui::Ui, actions: &mut Vec<UiAction>, text: &str, keys: &str, command: Command) {
-    let button = Button::new(text).shortcut_text(RichText::new(keys).color(style::MUTED));
+    let look = style::look(ui.ctx());
+    let button = Button::new(text).shortcut_text(RichText::new(keys).color(look.muted));
     if ui.add(button).clicked() {
         actions.push(UiAction::Command(command));
     }

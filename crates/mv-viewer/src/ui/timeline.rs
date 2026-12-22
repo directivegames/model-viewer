@@ -17,6 +17,7 @@ pub fn show(
     model: &ModelSummary,
     a: &mut AnimState,
 ) -> Option<Rect> {
+    let look = style::look(ctx);
     let width = (view.width() - 2.0 * MARGIN).min(MAX_WIDTH);
     if width < 260.0 {
         return None;
@@ -28,7 +29,7 @@ pub fn show(
         .order(egui::Order::Middle)
         .show(ctx, |ui| {
             egui::Frame::new()
-                .fill(style::OVERLAY)
+                .fill(look.overlay)
                 .corner_radius(CornerRadius::same(10))
                 .inner_margin(egui::Margin::symmetric(10, 7))
                 .show(ui, |ui| {
@@ -40,6 +41,7 @@ pub fn show(
 }
 
 fn bar(ui: &mut egui::Ui, model: &ModelSummary, a: &mut AnimState) {
+    let look = style::look(ui.ctx());
     let label = |i: Option<usize>| match i {
         Some(i) => model.animations[i].name.clone(),
         None => "Rest pose".to_string(),
@@ -64,7 +66,7 @@ fn bar(ui: &mut egui::Ui, model: &ModelSummary, a: &mut AnimState) {
     // Clip.
     let before = a.current;
     egui::ComboBox::from_id_salt("timeline_clip")
-        .selected_text(RichText::new(label(a.current)).color(style::TEXT))
+        .selected_text(RichText::new(label(a.current)).color(look.text))
         .width(150.0)
         .truncate()
         .show_ui(ui, |ui| {
@@ -112,7 +114,7 @@ fn bar(ui: &mut egui::Ui, model: &ModelSummary, a: &mut AnimState) {
         egui::Label::new(
             RichText::new(format!("{:>5.2} / {:<5.2}s", a.time, duration))
                 .monospace()
-                .color(style::TEXT),
+                .color(look.text),
         ),
     );
     // Fixed width so the bar does not shift as the digits change.
@@ -122,7 +124,7 @@ fn bar(ui: &mut egui::Ui, model: &ModelSummary, a: &mut AnimState) {
     };
     let frame_label = ui.add_sized(
         [frame_w, 20.0],
-        egui::Label::new(RichText::new(frames).monospace().color(style::TEXT)),
+        egui::Label::new(RichText::new(frames).monospace().color(look.text)),
     );
     if clip.is_some() {
         frame_label.on_hover_text(format!(
@@ -144,22 +146,23 @@ fn bar(ui: &mut egui::Ui, model: &ModelSummary, a: &mut AnimState) {
 /// The play / pause button, with the icon drawn as shapes (the default
 /// fonts have no media symbols).
 fn play_button(ui: &mut egui::Ui, playing: bool) -> egui::Response {
+    let look = style::look(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(egui::vec2(30.0, 24.0), egui::Sense::click());
     if ui.is_rect_visible(rect) {
         let fill = if !ui.is_enabled() {
             ui.visuals().widgets.inactive.bg_fill
         } else if response.hovered() {
-            style::ACCENT
+            look.accent_hover
         } else {
-            style::ACCENT.gamma_multiply(0.8)
+            look.accent
         };
         let painter = ui.painter();
         painter.rect_filled(rect, CornerRadius::same(6), fill);
         let c = rect.center();
         let ink = if ui.is_enabled() {
-            style::STRONG
+            look.on_accent
         } else {
-            style::MUTED
+            look.muted
         };
         if playing {
             for dx in [-3.5, 3.5] {

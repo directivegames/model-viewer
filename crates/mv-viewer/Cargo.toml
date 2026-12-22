@@ -21,6 +21,8 @@ mv-core = { version = "0.10.0", path = "../mv-core" }
 # Updates from GitHub releases (dg-update; in the web version only the
 # version); the settings file.
 dg-update.workspace = true
+# The colour themes and the button that picks one.
+dg-ui.workspace = true
 semver = "1"
 serde_json = "1"
 # `Instant` that works in the browser too (std's panics there).

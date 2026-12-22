@@ -55,6 +55,11 @@ view, and **F** to fly through large scenes with W A S D and the mouse.
 larger or smaller, and **Ctrl+0** puts them back to 100%, as in the other DG
 apps. The size is kept, and the status bar shows it when it is not 100%.
 
+The palette button at the right of the status bar picks the colours: light or
+dark as your system is, or one of 20 themes, the same as in the other DG apps.
+The arrow keys show each theme as you reach it, **Enter** keeps it, and
+**Esc** goes back. In the web version the button is at the top right.
+
 Click a part of the model to see what it is: it's highlighted, and a card
 at the top right shows its node, mesh, material and triangle count. Press
 **Esc**, or click empty space, to clear it.

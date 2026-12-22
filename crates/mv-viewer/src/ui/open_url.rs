@@ -28,6 +28,7 @@ impl UrlPrompt {
 }
 
 pub fn dialog(ctx: &egui::Context, p: &mut UrlPrompt, actions: &mut Vec<UiAction>) {
+    let look = style::look(ctx);
     if !p.open {
         return;
     }
@@ -40,11 +41,11 @@ pub fn dialog(ctx: &egui::Context, p: &mut UrlPrompt, actions: &mut Vec<UiAction
             RichText::new("Open URL")
                 .size(16.0)
                 .strong()
-                .color(style::STRONG),
+                .color(look.strong),
         );
         ui.label(
             RichText::new("A link to a .glb, .gltf, .fbx, .usdz, .vox, .ply or .spz file.")
-                .color(style::MUTED),
+                .color(look.muted),
         );
         let edit = ui.add(
             egui::TextEdit::singleline(&mut p.text)
@@ -63,7 +64,7 @@ pub fn dialog(ctx: &egui::Context, p: &mut UrlPrompt, actions: &mut Vec<UiAction
             ui.label(
                 RichText::new("Links start with https:// or http://")
                     .small()
-                    .color(style::WARN),
+                    .color(look.warning),
             );
         }
         ui.separator();

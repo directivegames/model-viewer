@@ -188,6 +188,9 @@ struct State {
     input: Input,
     /// The window is fully hidden (macOS); drawing pauses until it shows.
     occluded: bool,
+    /// The title bar's theme when the user picked one; `None` is the
+    /// system's.
+    title_bar: Option<winit::window::Theme>,
     /// Where the window is when not maximized, and whether it is; see
     /// [`State::track_placement`].
     placement: Placement,
@@ -252,7 +255,7 @@ impl ApplicationHandler<UserEvent> for App {
                 #[cfg(any(windows, target_os = "macos"))]
                 match crate::menu::MenuBar::new() {
                     Ok(menu) => {
-                        menu.attach(&state.window);
+                        menu.attach(&state.window, state.viewer.dark());
                         self.menu = Some(menu);
                     }
                     Err(e) => eprintln!("ModelViewer: cannot build the menu bar: {e}"),
@@ -467,10 +470,14 @@ impl ApplicationHandler<UserEvent> for App {
             state.window.request_redraw();
         }
         let egui_pointer = state.viewer.egui_ctx.egui_wants_pointer_input();
-        let egui_keys = state.viewer.egui_ctx.egui_wants_keyboard_input();
+        let egui_keys = state.viewer.wants_keys();
 
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
+            // The system's new theme takes the title bar with it.
+            WindowEvent::ThemeChanged(_) if state.title_bar.is_some() => {
+                state.window.set_theme(state.title_bar);
+            }
             WindowEvent::Resized(size) => {
                 state.config.width = size.width.max(1);
                 state.config.height = size.height.max(1);
@@ -479,6 +486,10 @@ impl ApplicationHandler<UserEvent> for App {
             }
             WindowEvent::RedrawRequested => {
                 let actions = state.redraw();
+                #[cfg(windows)]
+                if let Some(menu) = &self.menu {
+                    menu.set_dark(&state.window, state.viewer.dark());
+                }
                 for a in actions {
                     match a {
                         UiAction::Register | UiAction::Unregister | UiAction::DefaultApps => {
@@ -896,7 +907,7 @@ impl State {
         };
         surface.configure(&gpu.device, &config);
 
-        let mut viewer = Viewer::new(&gpu.device, &gpu.queue, format);
+        let mut viewer = Viewer::new(&gpu.device, &gpu.queue, format, crate::prefs::load_themes());
         viewer.measure_fps = true;
         viewer.settings = settings;
         viewer.egui_ctx.set_zoom_factor(crate::prefs::load_zoom());
@@ -906,7 +917,7 @@ impl State {
             egui::ViewportId::ROOT,
             &window,
             Some(window.scale_factor() as f32),
-            None,
+            window.theme(),
             Some(gpu.device.limits().max_texture_dimension_2d as usize),
         );
 
@@ -919,6 +930,7 @@ impl State {
             egui_state,
             input: Input::default(),
             occluded: false,
+            title_bar: None,
             placement,
             seen: None,
             saved_view: Debounced::new(settings),
@@ -958,6 +970,9 @@ impl State {
         self.gpu.queue.present(frame);
         self.egui_state
             .handle_platform_output(&self.window, out.platform_output);
+        if let Some(theme) = out.window_theme {
+            self.set_title_bar(theme);
+        }
         // The Vsync toggle (key, menu or view bar) takes effect from the
         // next frame.
         let mode = present_mode(self.viewer.settings.vsync);
@@ -968,6 +983,25 @@ impl State {
         self.save_prefs(SAVE_AFTER);
         self.request_next_frame();
         out.actions
+    }
+
+    /// Makes the title bar match the theme picked, or the system.
+    fn set_title_bar(&mut self, theme: egui::SystemTheme) {
+        use winit::window::Theme;
+        self.title_bar = match theme {
+            egui::SystemTheme::SystemDefault => None,
+            egui::SystemTheme::Light => Some(Theme::Light),
+            egui::SystemTheme::Dark => Some(Theme::Dark),
+        };
+        self.window.set_theme(self.title_bar);
+        if self.title_bar.is_none() {
+            // What the system is now: while a theme was picked, the window
+            // may have reported that one instead.
+            self.egui_state.egui_input_mut().system_theme = self.window.theme().map(|t| match t {
+                Theme::Light => egui::Theme::Light,
+                Theme::Dark => egui::Theme::Dark,
+            });
+        }
     }
 
     /// Saves the view settings and the window placement once each has

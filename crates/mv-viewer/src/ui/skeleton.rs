@@ -11,8 +11,8 @@ use super::style;
 use crate::skeleton::Skeleton;
 
 const BONE_FILL: Color32 = Color32::from_rgba_premultiplied(30, 125, 140, 170);
-const BONE_EDGE: Color32 = style::ACCENT_STRONG;
-const JOINT: Color32 = Color32::from_rgb(244, 246, 248);
+const BONE_EDGE: Color32 = Color32::from_rgb(70, 200, 218);
+const JOINT: Color32 = style::ON_VIEW;
 const SHADOW: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 150);
 const NAME: Color32 = Color32::from_rgb(226, 230, 236);
 /// The tag behind each name: solid enough to read on a white mesh.

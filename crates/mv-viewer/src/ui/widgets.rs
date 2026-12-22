@@ -21,8 +21,9 @@ pub fn card_with_state<R>(
     open: bool,
     add: impl FnOnce(&mut Ui) -> R,
 ) {
+    let look = style::look(ui.ctx());
     egui::Frame::new()
-        .fill(style::CARD)
+        .fill(look.card)
         .corner_radius(CornerRadius::same(8))
         .inner_margin(egui::Margin::symmetric(12, 10))
         .show(ui, |ui| {
@@ -34,7 +35,7 @@ pub fn card_with_state<R>(
                         RichText::new(title.to_uppercase())
                             .size(11.5)
                             .strong()
-                            .color(style::MUTED),
+                            .color(look.muted),
                     );
                 })
                 .body(|ui| {
@@ -46,6 +47,7 @@ pub fn card_with_state<R>(
 
 /// An on/off switch.
 pub fn switch(ui: &mut Ui, on: &mut bool) -> Response {
+    let look = style::look(ui.ctx());
     let size = egui::vec2(32.0, 18.0);
     let (rect, mut response) = ui.allocate_exact_size(size, Sense::click());
     if response.clicked() {
@@ -57,9 +59,10 @@ pub fn switch(ui: &mut Ui, on: &mut bool) -> Response {
     if ui.is_rect_visible(rect) {
         let t = ui.ctx().animate_bool_responsive(response.id, *on);
         let off = ui.visuals().widgets.inactive.bg_fill;
-        let track = lerp_colour(off, style::ACCENT, t);
+        let track = lerp_colour(off, look.link, t);
+        let knob = lerp_colour(look.knob, look.knob_on, t);
         let track = if response.hovered() {
-            track.gamma_multiply(1.15)
+            track.blend(look.hover)
         } else {
             track
         };
@@ -68,25 +71,21 @@ pub fn switch(ui: &mut Ui, on: &mut bool) -> Response {
             .rect(rect, r, track, Stroke::NONE, StrokeKind::Inside);
         let x = egui::lerp((rect.left() + r)..=(rect.right() - r), t);
         ui.painter()
-            .circle_filled(egui::pos2(x, rect.center().y), r - 3.0, style::STRONG);
+            .circle_filled(egui::pos2(x, rect.center().y), r - 3.0, knob);
     }
     response
 }
 
 /// A key name drawn like a key.
 pub fn keycap(ui: &mut Ui, key: &str) {
+    let look = style::look(ui.ctx());
     egui::Frame::new()
-        .stroke(Stroke::new(1.0, Color32::from_rgb(66, 73, 86)))
-        .fill(Color32::from_rgb(40, 44, 52))
+        .stroke(Stroke::new(1.0, look.chip_border))
+        .fill(look.chip)
         .corner_radius(CornerRadius::same(4))
         .inner_margin(egui::Margin::symmetric(5, 1))
         .show(ui, |ui| {
-            ui.label(
-                RichText::new(key)
-                    .monospace()
-                    .size(11.0)
-                    .color(style::MUTED),
-            );
+            ui.label(RichText::new(key).monospace().size(11.0).color(look.muted));
         });
 }
 
@@ -137,21 +136,17 @@ fn key_button(
     min_width: f32,
     off_fill: Color32,
 ) -> Response {
+    let look = style::look(ui.ctx());
     let enabled = ui.is_enabled();
     let (text, key_text, key_stroke, fill) = if on {
         (
-            style::STRONG,
-            style::ACCENT_STRONG,
-            style::ACCENT_STRONG.gamma_multiply(0.7),
-            style::ACCENT.gamma_multiply(0.38),
+            look.strong,
+            look.link,
+            look.link.gamma_multiply(0.7),
+            look.selection,
         )
     } else {
-        (
-            style::MUTED,
-            style::MUTED,
-            Color32::from_rgb(66, 73, 86),
-            off_fill,
-        )
+        (look.muted, look.muted, look.chip_border, off_fill)
     };
     let dim = |c: Color32| if enabled { c } else { c.gamma_multiply(0.45) };
     let painter = ui.painter();
@@ -174,8 +169,8 @@ fn key_button(
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, label));
     if ui.is_rect_visible(rect) {
         let fill = match (response.hovered() && enabled, on) {
-            (true, true) => style::ACCENT.gamma_multiply(0.5),
-            (true, false) => Color32::from_white_alpha(14).blend(off_fill),
+            (true, true) => look.selection.blend(look.hover),
+            (true, false) => off_fill.blend(look.hover),
             (false, _) => fill,
         };
         let painter = ui.painter();
@@ -204,10 +199,11 @@ fn key_button(
 
 /// A label / value row: muted label, value on the right.
 pub fn property(ui: &mut Ui, label: &str, value: impl Into<RichText>) {
+    let look = style::look(ui.ctx());
     ui.horizontal(|ui| {
-        ui.label(RichText::new(label).color(style::MUTED));
+        ui.label(RichText::new(label).color(look.muted));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.add(egui::Label::new(value.into().color(style::TEXT)).truncate());
+            ui.add(egui::Label::new(value.into().color(look.text)).truncate());
         });
     });
 }
@@ -215,10 +211,11 @@ pub fn property(ui: &mut Ui, label: &str, value: impl Into<RichText>) {
 /// A small rounded tag with a coloured dot. One widget (measured before it
 /// is placed), so a row of chips wraps.
 pub fn chip(ui: &mut Ui, text: &str, dot: Color32) -> Response {
+    let look = style::look(ui.ctx());
     let galley = ui.painter().layout_no_wrap(
         text.to_string(),
         egui::FontId::proportional(11.5),
-        style::TEXT,
+        look.text,
     );
     let pad = egui::vec2(8.0, 3.0);
     let dot_w = 11.0;
@@ -229,9 +226,9 @@ pub fn chip(ui: &mut Ui, text: &str, dot: Color32) -> Response {
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     if ui.is_rect_visible(rect) {
         let fill = if response.hovered() {
-            Color32::from_rgb(52, 58, 69)
+            look.chip.blend(look.hover)
         } else {
-            Color32::from_rgb(42, 47, 56)
+            look.chip
         };
         let painter = ui.painter();
         painter.rect_filled(rect, CornerRadius::same(10), fill);
@@ -243,7 +240,7 @@ pub fn chip(ui: &mut Ui, text: &str, dot: Color32) -> Response {
         painter.galley(
             egui::pos2(rect.left() + pad.x + dot_w, rect.top() + pad.y),
             galley,
-            style::TEXT,
+            look.text,
         );
     }
     response
@@ -252,13 +249,14 @@ pub fn chip(ui: &mut Ui, text: &str, dot: Color32) -> Response {
 /// A full-width segmented control: one button per option with its hotkey,
 /// the chosen one filled with the accent colour.
 pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T, &str, &str)]) {
+    let look = style::look(ui.ctx());
     let n = options.len() as f32;
     let gap = 2.0;
     let width = (ui.available_width() - gap * (n - 1.0)) / n;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = gap;
         for &(v, label, key) in options {
-            let off = Color32::from_rgb(42, 47, 56);
+            let off = look.chip;
             if key_button(ui, label, key, *value == v, width, off).clicked() {
                 *value = v;
             }

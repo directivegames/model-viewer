@@ -63,6 +63,7 @@ Controls
   (bar at the top)               Environment: the studio, an .hdr image of
                                  your own, or a plain background colour
   (View panel)                   Exposure: brighter or darker
+  (button at the bottom right)   the theme: light, dark, or as the system is
   W, G, L                        wireframe, grid, lighting
   S                              shadows
   M                              materials list (click one, or move with

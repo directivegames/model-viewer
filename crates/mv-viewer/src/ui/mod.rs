@@ -20,6 +20,7 @@ mod viewbar;
 mod widgets;
 pub mod zoom;
 
+use dg_ui::egui_theme_button::ThemeButton;
 use egui::{CornerRadius, RichText};
 
 pub use gizmo::GizmoView;
@@ -109,6 +110,8 @@ pub struct UiModel<'a> {
     /// The update line for the status bar (window mode only; the web
     /// version has no bar).
     pub updates: Option<&'a dg_update::updater::Line>,
+    /// The theme button: in the status bar, or the web version's menu bar.
+    pub themes: &'a mut ThemeButton,
     /// A short message at the bottom of the view ("Copied the view ...").
     pub notice: Option<&'a str>,
     /// Opacity of the white flash over the view after Copy View (0 = none).
@@ -152,8 +155,10 @@ pub struct StatsView {
     pub frame: FrameStats,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UiAction {
+    /// Show this short message at the bottom of the view.
+    Notice(String),
     /// Look along an axis, from its positive (`true`) or negative end.
     LookFrom(Axis, bool),
     /// Explorer section buttons (Windows).
@@ -205,6 +210,7 @@ pub struct Integration {
 }
 
 pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
+    let look = style::look(ui.ctx());
     let mut actions = Vec::new();
     let UiModel {
         model,
@@ -218,6 +224,7 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
         anim,
         view,
         updates,
+        themes,
         notice,
         flash,
         has_skeleton,
@@ -240,11 +247,11 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
 
     // Windows and macOS have a native menu bar (`menu.rs`).
     #[cfg(not(any(windows, target_os = "macos")))]
-    menubar::show(ui, recent, &mut actions);
+    menubar::show(ui, recent, themes, &mut actions);
 
     // The status bar first, so it runs under the side panel too.
     if let Some(line) = updates {
-        updates::status_bar(ui, line, &mut actions);
+        updates::status_bar(ui, line, themes, &mut actions);
     }
 
     egui::Panel::right("details")
@@ -253,7 +260,7 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
         .size_range(250.0..=440.0)
         .frame(
             egui::Frame::new()
-                .fill(style::PANEL)
+                .fill(look.panel)
                 .inner_margin(egui::Margin::symmetric(10, 10)),
         )
         .show(ui, |ui| {
@@ -374,9 +381,9 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
             }
             None => format!("Loading {name}…"),
         };
-        Some((text, style::TEXT))
+        Some((text, look.text))
     } else if let Some(err) = error {
-        Some((err.to_string(), style::ERROR))
+        Some((err.to_string(), look.error))
     } else if model.is_none() {
         // A model's textures come with it when its folder is dropped.
         let what = if cfg!(target_arch = "wasm32") {
@@ -386,7 +393,7 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
         };
         Some((
             format!("Drop {what} here, press {open_key}, or {url_key} to open a link"),
-            style::MUTED,
+            look.muted,
         ))
     } else {
         None
@@ -417,7 +424,7 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
             .interactable(false)
             .show(ui.ctx(), |ui| {
                 egui::Frame::new()
-                    .fill(style::OVERLAY)
+                    .fill(look.overlay)
                     .corner_radius(CornerRadius::same(8))
                     .inner_margin(egui::Margin::symmetric(12, 6))
                     .show(ui, |ui| {
@@ -442,7 +449,7 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
                                 let g = ui.painter().layout_no_wrap(
                                     l.to_string(),
                                     font.clone(),
-                                    style::TEXT,
+                                    look.text,
                                 );
                                 g.size().x
                             })
@@ -451,8 +458,7 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
                         ui.vertical_centered(|ui| {
                             for line in lines {
                                 ui.add(
-                                    egui::Label::new(RichText::new(line).color(style::TEXT))
-                                        .extend(),
+                                    egui::Label::new(RichText::new(line).color(look.text)).extend(),
                                 );
                             }
                         });
@@ -469,11 +475,11 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
             .interactable(false)
             .show(ui.ctx(), |ui| {
                 egui::Frame::new()
-                    .fill(style::OVERLAY)
+                    .fill(look.overlay)
                     .corner_radius(CornerRadius::same(8))
                     .inner_margin(egui::Margin::symmetric(12, 7))
                     .show(ui, |ui| {
-                        ui.label(RichText::new(text).color(style::STRONG));
+                        ui.label(RichText::new(text).color(look.strong));
                     });
             });
     }
@@ -491,13 +497,21 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
             .interactable(!recent.is_empty())
             .show(ui.ctx(), |ui| {
                 ui.set_max_width(view_rect.width() * 0.8);
-                ui.vertical_centered(|ui| {
-                    ui.add(egui::Label::new(RichText::new(text).size(17.0).color(color)).wrap());
-                    if !recent.is_empty() {
-                        ui.add_space(18.0);
-                        recent_list(ui, recent, &mut actions);
-                    }
-                });
+                // On a box, to be read on any background.
+                egui::Frame::new()
+                    .fill(look.overlay)
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(egui::Margin::symmetric(20, 14))
+                    .show(ui, |ui| {
+                        ui.vertical_centered(|ui| {
+                            let text = RichText::new(text).size(17.0).color(color);
+                            ui.add(egui::Label::new(text).wrap());
+                            if !recent.is_empty() {
+                                ui.add_space(18.0);
+                                recent_list(ui, recent, &mut actions);
+                            }
+                        });
+                    });
             });
     }
 
@@ -506,11 +520,12 @@ pub fn draw(ui: &mut egui::Ui, m: UiModel) -> Vec<UiAction> {
 
 /// The recent files and links as buttons: the name, and where it is.
 fn recent_list(ui: &mut egui::Ui, recent: &[String], actions: &mut Vec<UiAction>) {
+    let look = style::look(ui.ctx());
     ui.label(
         RichText::new("RECENT")
             .size(11.5)
             .strong()
-            .color(style::MUTED),
+            .color(look.muted),
     );
     ui.add_space(2.0);
     ui.spacing_mut().item_spacing.y = 2.0;
@@ -520,12 +535,12 @@ fn recent_list(ui: &mut egui::Ui, recent: &[String], actions: &mut Vec<UiAction>
         job.append(
             &name,
             0.0,
-            egui::TextFormat::simple(egui::FontId::proportional(14.0), style::TEXT),
+            egui::TextFormat::simple(egui::FontId::proportional(14.0), look.text),
         );
         job.append(
             &place,
             10.0,
-            egui::TextFormat::simple(egui::FontId::proportional(12.0), style::MUTED),
+            egui::TextFormat::simple(egui::FontId::proportional(12.0), look.muted),
         );
         let button = egui::Button::new(job)
             .frame_when_inactive(false)
@@ -567,13 +582,14 @@ fn stats_overlay(
     s: &StatsView,
     texture_bytes: u64,
 ) -> egui::Rect {
+    let look = style::look(ctx);
     egui::Area::new(egui::Id::unique("stats_overlay"))
         .fade_in(false)
         .fixed_pos(corner)
         .interactable(false)
         .show(ctx, |ui| {
             egui::Frame::new()
-                .fill(style::OVERLAY)
+                .fill(look.overlay)
                 .corner_radius(CornerRadius::same(8))
                 .inner_margin(egui::Margin::symmetric(10, 7))
                 .show(ui, |ui| {
@@ -600,8 +616,8 @@ fn stats_overlay(
                         .spacing([12.0, 2.0])
                         .show(ui, |ui| {
                             for (k, v) in rows {
-                                ui.label(RichText::new(k).monospace().color(style::MUTED));
-                                ui.label(RichText::new(v).monospace().color(style::STRONG));
+                                ui.label(RichText::new(k).monospace().color(look.muted));
+                                ui.label(RichText::new(v).monospace().color(look.strong));
                                 ui.end_row();
                             }
                         });

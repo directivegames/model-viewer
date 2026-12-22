@@ -291,6 +291,7 @@ fn view(
     e: &TextureEntry,
     tv: &mut TextureView,
 ) {
+    let look = style::look(ctx);
     egui::Area::new(egui::Id::unique("texture_view"))
         .fade_in(false)
         .pivot(egui::Align2::LEFT_BOTTOM)
@@ -298,7 +299,7 @@ fn view(
         .order(egui::Order::Middle)
         .show(ctx, |ui| {
             egui::Frame::new()
-                .fill(style::OVERLAY)
+                .fill(look.overlay)
                 .corner_radius(CornerRadius::same(8))
                 .inner_margin(egui::Margin::same(8))
                 .show(ui, |ui| {
@@ -333,7 +334,7 @@ fn view(
                                 egui::Align2::CENTER_CENTER,
                                 "Not loaded",
                                 FontId::proportional(13.0),
-                                style::MUTED,
+                                look.muted,
                             );
                         }
                     }
@@ -348,13 +349,11 @@ fn view(
                     buttons(ui, tv);
                     ui.add_space(4.0);
                     ui.add(
-                        egui::Label::new(RichText::new(&e.name).strong().color(style::STRONG))
+                        egui::Label::new(RichText::new(&e.name).strong().color(look.strong))
                             .truncate(),
                     );
                     // One line each (truncated), so the height is known.
-                    ui.add(
-                        egui::Label::new(RichText::new(summary(e)).color(style::TEXT)).truncate(),
-                    );
+                    ui.add(egui::Label::new(RichText::new(summary(e)).color(look.text)).truncate());
                     let used_by = match e.materials.len() {
                         0 => format!("No material uses it · {}", megabytes(e.bytes)),
                         n => format!(
@@ -364,7 +363,7 @@ fn view(
                             megabytes(e.bytes)
                         ),
                     };
-                    ui.add(egui::Label::new(RichText::new(used_by).color(style::MUTED)).truncate());
+                    ui.add(egui::Label::new(RichText::new(used_by).color(look.muted)).truncate());
                 });
         });
 }
@@ -392,14 +391,11 @@ fn buttons(ui: &mut egui::Ui, tv: &mut TextureView) {
 }
 
 fn small_toggle(ui: &mut egui::Ui, label: &str, on: bool) -> egui::Response {
+    let look = style::look(ui.ctx());
     let text = RichText::new(label)
         .size(11.5)
-        .color(if on { style::STRONG } else { style::MUTED });
-    let fill = if on {
-        style::ACCENT.gamma_multiply(0.55)
-    } else {
-        Color32::from_white_alpha(10)
-    };
+        .color(if on { look.strong } else { look.muted });
+    let fill = if on { look.selection } else { look.hover };
     ui.add(
         egui::Button::new(text)
             .fill(fill)
@@ -496,6 +492,7 @@ pub fn uv_layout(scene: &Scene, image: usize, width: u32, height: u32) -> Vec<u8
 }
 
 fn paint_row(painter: &egui::Painter, rect: Rect, e: &TextureEntry, selected: bool) {
+    let look = style::look(painter.ctx());
     let thumb = Rect::from_center_size(
         Pos2::new(rect.left() + 6.0 + THUMB / 2.0, rect.center().y),
         vec2(THUMB, THUMB),
@@ -521,11 +518,11 @@ fn paint_row(painter: &egui::Painter, rect: Rect, e: &TextureEntry, selected: bo
     let left = thumb.right() + 9.0;
     let width = (rect.right() - 7.0 - left).max(10.0);
     let name_color = if unused {
-        style::MUTED
+        look.muted
     } else if selected {
-        style::STRONG
+        look.strong
     } else {
-        style::TEXT
+        look.text
     };
     let line = |text: String, size: f32, color: Color32| {
         let mut job = LayoutJob::simple_singleline(text, FontId::proportional(size), color);
@@ -533,11 +530,13 @@ fn paint_row(painter: &egui::Painter, rect: Rect, e: &TextureEntry, selected: bo
         painter.layout_job(job)
     };
     let name = line(e.name.clone(), 13.0, name_color);
-    let info = line(summary(e), 11.5, style::MUTED);
+    // Grey is hard to read on some themes' selection.
+    let info_color = if selected { look.text } else { look.muted };
+    let info = line(summary(e), 11.5, info_color);
     let top = rect.center().y - (name.size().y + info.size().y) / 2.0;
     let name_height = name.size().y;
     painter.galley(Pos2::new(left, top), name, name_color);
-    painter.galley(Pos2::new(left, top + name_height), info, style::MUTED);
+    painter.galley(Pos2::new(left, top + name_height), info, info_color);
 }
 
 /// The row's second line: "1024 × 1024 · base colour".

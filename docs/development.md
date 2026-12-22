@@ -43,6 +43,13 @@ to the terminal that started them.
 Before committing, run `cargo fmt --all`, `cargo clippy --workspace
 --all-targets` and `cargo test --workspace`.
 
+The colour themes and the button that picks one come from `dg-ui` in
+[dg-app-kit](https://github.com/directivegames/dg-app-kit), with its `egui`
+feature. Until a version with that feature is on crates.io, the
+`[patch.crates-io]` lines in `Cargo.toml` take it from `../dg-app-kit`, so
+dg-app-kit must be checked out beside this repository. CI cannot build this:
+publish dg-ui first, then remove those lines and raise the version.
+
 ## Command line
 
 ```sh
@@ -60,12 +67,14 @@ user, run as administrator); see [Explorer integration](#explorer-integration).
 
 Renders one frame (scene and UI) to a PNG without opening a window, for
 checking rendering changes and for documentation (the README's images are
-made this way). It uses the default view settings, not the saved ones. The model can be a link (see
+made this way). It uses the default view settings, not the saved ones, and the
+GitHub Dark theme unless `--theme` names another. The model can be a link (see
 [formats.md](formats.md#models-on-the-web)); in Git Bash, set
 `MSYS_ARG_CONV_EXCL="*"` if arguments get mangled.
 
 ```sh
 ModelViewer --screenshot out.png [--size 1280x800] [--no-ui] \
+    [--theme <name>] \
     [--shading shaded|base|normals|uv] [--wireframe] [--draw-calls] \
     [--materials] [--material <n>] [--textures] [--texture <n>] \
     [--skeleton bones|names] \
@@ -218,7 +227,7 @@ What the web version does not do:
   start). Threads would need cross-origin isolation headers, which GitHub
   Pages cannot send.
 
-Settings and recent links are kept in the browser's local storage. CI runs
+Settings, the theme and recent links are kept in the browser's local storage. CI runs
 clippy on the wasm32 build, and `.github/workflows/web.yml` builds it and
 publishes it on GitHub Pages
 (<https://directivegames.github.io/model-viewer/>) for every push to `main`

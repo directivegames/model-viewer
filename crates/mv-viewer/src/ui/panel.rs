@@ -54,6 +54,7 @@ fn view_card(
     extras: &ViewExtras,
     actions: &mut Vec<UiAction>,
 ) {
+    let look = style::look(ui.ctx());
     let active_camera = extras.active_camera;
     card(ui, "View", true, |ui| {
         ui.spacing_mut().item_spacing.y = 6.0;
@@ -79,7 +80,7 @@ fn view_card(
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new(format!("Lights from the file ({})", model.lights))
-                        .color(style::MUTED),
+                        .color(look.muted),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     super::widgets::switch(ui, &mut s.file_lights).on_hover_text(
@@ -91,7 +92,7 @@ fn view_card(
         }
         if !model.cameras.is_empty() {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Camera").color(style::MUTED));
+                ui.label(RichText::new("Camera").color(look.muted));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let current = active_camera
                         .and_then(|i| model.cameras.get(i))
@@ -119,8 +120,9 @@ fn view_card(
 
 /// The exposure slider.
 fn exposure_row(ui: &mut Ui, s: &mut Settings) {
+    let look = style::look(ui.ctx());
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Exposure").color(style::MUTED));
+        ui.label(RichText::new("Exposure").color(look.muted));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let range = crate::prefs::EXPOSURE_RANGE;
             let r = ui
@@ -138,6 +140,7 @@ fn exposure_row(ui: &mut Ui, s: &mut Settings) {
 }
 
 fn model_card(ui: &mut Ui, model: &ModelSummary, auto_reload: &mut bool) {
+    let look = style::look(ui.ctx());
     let i = &model.info;
     card(ui, "Model", true, |ui| {
         ui.add(
@@ -145,7 +148,7 @@ fn model_card(ui: &mut Ui, model: &ModelSummary, auto_reload: &mut bool) {
                 RichText::new(&model.file_name)
                     .size(14.5)
                     .strong()
-                    .color(style::STRONG),
+                    .color(look.strong),
             )
             .truncate(),
         );
@@ -193,7 +196,7 @@ fn model_card(ui: &mut Ui, model: &ModelSummary, auto_reload: &mut bool) {
         // The web version cannot watch a dropped file.
         if !model.remote && !cfg!(target_arch = "wasm32") {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Reload on change").color(style::MUTED));
+                ui.label(RichText::new("Reload on change").color(look.muted));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     super::widgets::switch(ui, auto_reload).on_hover_text(
                         "Load the file again when it changes on disk, e.g. \
@@ -208,7 +211,7 @@ fn model_card(ui: &mut Ui, model: &ModelSummary, auto_reload: &mut bool) {
 
         if !i.extensions_used.is_empty() {
             ui.add_space(6.0);
-            ui.label(RichText::new("Extensions").color(style::MUTED));
+            ui.label(RichText::new("Extensions").color(look.muted));
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
                 for e in &i.extensions_used {
@@ -222,6 +225,7 @@ fn model_card(ui: &mut Ui, model: &ModelSummary, auto_reload: &mut bool) {
 /// What loading warned about and the checks found: a line per finding,
 /// with a coloured dot for its severity and why it matters below.
 fn checks_card(ui: &mut Ui, model: &ModelSummary) {
+    let look = style::look(ui.ctx());
     use mv_core::check::Severity;
     let count = |s: Severity| model.issues.iter().filter(|i| i.severity == s).count();
     let (errors, warnings, notes) = (
@@ -253,14 +257,14 @@ fn checks_card(ui: &mut Ui, model: &ModelSummary) {
         if model.issues.is_empty() {
             ui.label(
                 RichText::new("Nothing found: the geometry, materials and textures look fine.")
-                    .color(style::MUTED),
+                    .color(look.muted),
             );
         }
         for issue in &model.issues {
             let colour = match issue.severity {
-                Severity::Error => style::ERROR,
-                Severity::Warning => style::WARN,
-                Severity::Note => style::MUTED,
+                Severity::Error => look.error,
+                Severity::Warning => look.warning,
+                Severity::Note => look.muted,
             };
             ui.horizontal_top(|ui| {
                 let (dot, _) = ui.allocate_exact_size(egui::vec2(10.0, 16.0), egui::Sense::hover());
@@ -271,12 +275,10 @@ fn checks_card(ui: &mut Ui, model: &ModelSummary) {
                 );
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 1.0;
-                    ui.add(
-                        egui::Label::new(RichText::new(&issue.message).color(style::TEXT)).wrap(),
-                    );
+                    ui.add(egui::Label::new(RichText::new(&issue.message).color(look.text)).wrap());
                     if let Some(hint) = issue.hint {
                         ui.add(
-                            egui::Label::new(RichText::new(hint).size(11.5).color(style::MUTED))
+                            egui::Label::new(RichText::new(hint).size(11.5).color(look.muted))
                                 .wrap(),
                         );
                     }
@@ -287,7 +289,7 @@ fn checks_card(ui: &mut Ui, model: &ModelSummary) {
         ui.label(
             RichText::new("The viewer's own checks, not the Khronos glTF Validator.")
                 .size(11.5)
-                .color(style::MUTED),
+                .color(look.muted),
         );
     });
 }
@@ -296,12 +298,13 @@ fn checks_card(ui: &mut Ui, model: &ModelSummary) {
 /// approximated or ignored, red when unknown. The tooltip says how it is
 /// handled.
 fn extension_chip(ui: &mut Ui, name: &str, required: bool) {
+    let look = style::look(ui.ctx());
     use mv_core::extensions::{Support, note, support};
     let level = support(name);
     let dot = match level {
-        Support::Full => style::GOOD,
-        Support::Approximate | Support::Ignored => style::WARN,
-        Support::Unknown => style::ERROR,
+        Support::Full => look.good,
+        Support::Approximate | Support::Ignored => look.warning,
+        Support::Unknown => look.error,
     };
     let short_name = name
         .strip_prefix("KHR_")
@@ -331,18 +334,19 @@ fn extension_chip(ui: &mut Ui, name: &str, required: bool) {
 }
 
 fn integration_card(ui: &mut Ui, i: &Integration, actions: &mut Vec<UiAction>) {
+    let look = style::look(ui.ctx());
     let title = if cfg!(target_os = "macos") {
         "Finder"
     } else {
         "Explorer"
     };
     card(ui, title, true, |ui| {
-        ui.add(egui::Label::new(RichText::new(&i.status).color(style::TEXT)).wrap());
+        ui.add(egui::Label::new(RichText::new(&i.status).color(look.text)).wrap());
         if !cfg!(target_os = "macos") {
             let (dot, text) = if i.thumbnails {
-                (style::GOOD, "Thumbnails are on")
+                (look.good, "Thumbnails are on")
             } else {
-                (style::MUTED, "Thumbnails are off")
+                (look.muted, "Thumbnails are off")
             };
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
@@ -351,10 +355,10 @@ fn integration_card(ui: &mut Ui, i: &Integration, actions: &mut Vec<UiAction>) {
             });
         }
         if let Some(message) = &i.message {
-            ui.add(egui::Label::new(RichText::new(message).color(style::INFO)).wrap());
+            ui.add(egui::Label::new(RichText::new(message).color(look.info)).wrap());
         }
         for note in &i.notes {
-            ui.add(egui::Label::new(RichText::new(note).color(style::WARN)).wrap());
+            ui.add(egui::Label::new(RichText::new(note).color(look.warning)).wrap());
         }
         ui.add_enabled_ui(!i.busy, |ui| {
             ui.horizontal_wrapped(|ui| {
@@ -428,6 +432,7 @@ fn finder_buttons(ui: &mut Ui, i: &Integration, actions: &mut Vec<UiAction>) {
 }
 
 fn controls_card(ui: &mut Ui) {
+    let look = style::look(ui.ctx());
     let (open_key, copy_key, save_key) = if cfg!(target_os = "macos") {
         ("Cmd+O", "Cmd+C", "Cmd+S")
     } else {
@@ -473,7 +478,7 @@ fn controls_card(ui: &mut Ui) {
                     keycap(ui, k);
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(RichText::new(action).color(style::MUTED));
+                    ui.label(RichText::new(action).color(look.muted));
                 });
             });
         }

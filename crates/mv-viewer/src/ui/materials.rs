@@ -113,6 +113,7 @@ pub fn show(
 }
 
 fn paint_row(painter: &egui::Painter, rect: Rect, e: &MaterialEntry, selected: bool) {
+    let look = style::look(painter.ctx());
     let swatch = Pos2::new(rect.left() + 13.0, rect.center().y);
     painter.circle(
         swatch,
@@ -120,21 +121,23 @@ fn paint_row(painter: &egui::Painter, rect: Rect, e: &MaterialEntry, selected: b
         e.color,
         Stroke::new(1.0, Color32::from_black_alpha(160)),
     );
+    // Grey is hard to read on some themes' selection.
+    let info_color = if selected { look.text } else { look.muted };
     let (count, count_color) = if e.draws == 0 {
-        ("unused".to_string(), style::MUTED.gamma_multiply(0.7))
+        ("unused".to_string(), info_color.gamma_multiply(0.7))
     } else {
-        (plural(e.draws, "draw"), style::MUTED)
+        (plural(e.draws, "draw"), info_color)
     };
     let count = painter.layout_no_wrap(count, FontId::proportional(11.5), count_color);
     let right = rect.right() - 7.0;
     let name_left = swatch.x + 14.0;
     let name_width = (right - count.size().x - 8.0 - name_left).max(10.0);
     let text_color = if e.draws == 0 {
-        style::MUTED
+        look.muted
     } else if selected {
-        style::STRONG
+        look.strong
     } else {
-        style::TEXT
+        look.text
     };
     let mut job =
         LayoutJob::simple_singleline(e.name.clone(), FontId::proportional(13.0), text_color);

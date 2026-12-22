@@ -53,6 +53,7 @@ pub fn show(
     pick: &mut ListPick,
     mut row: impl FnMut(&mut Ui, Rect, usize, bool, Response) -> Response,
 ) -> Rect {
+    let look = style::look(ctx);
     egui::Area::new(egui::Id::unique(id))
         .fade_in(false)
         .fixed_pos(corner)
@@ -61,7 +62,7 @@ pub fn show(
             // The area offers last frame's size; room for every row.
             ui.set_max_height(max_height);
             egui::Frame::new()
-                .fill(style::OVERLAY)
+                .fill(look.overlay)
                 .corner_radius(CornerRadius::same(8))
                 .inner_margin(egui::Margin::symmetric(6, 7))
                 .show(ui, |ui| {
@@ -69,11 +70,11 @@ pub fn show(
                     ui.spacing_mut().item_spacing.y = 4.0;
                     ui.horizontal(|ui| {
                         ui.add_space(4.0);
-                        ui.label(RichText::new(title).size(11.5).strong().color(style::MUTED));
+                        ui.label(RichText::new(title).size(11.5).strong().color(look.muted));
                         ui.label(
                             RichText::new(count.to_string())
                                 .size(11.5)
-                                .color(style::MUTED),
+                                .color(look.muted),
                         );
                     });
                     // Header and margins take about 40 points.
@@ -90,11 +91,11 @@ pub fn show(
                                     ui.allocate_exact_size(vec2(width, row_height), Sense::click());
                                 if ui.is_rect_visible(rect) {
                                     let fill = if selected && pick.inactive {
-                                        style::INACTIVE_SELECTION
+                                        look.inactive_selection
                                     } else if selected {
-                                        style::ACCENT.gamma_multiply(0.55)
+                                        look.selection
                                     } else if response.hovered() {
-                                        Color32::from_white_alpha(14)
+                                        look.hover
                                     } else {
                                         Color32::TRANSPARENT
                                     };

@@ -93,6 +93,8 @@ Usage:
 Screenshot options:
   --size <W>x<H>        Image size (default 1280x800)
   --no-ui               Leave out the toolbar and panel
+  --theme <name>        The theme of the toolbar and panel, as in the theme
+                        list (default GitHub Dark)
   --shading <mode>      shaded, base, normals or uv (UV checker)
   --camera <n>          View from the file's camera n (from 0)
   --file-lights         Light the model with the file's own lights
@@ -125,7 +127,7 @@ Screenshot options:
         Screenshot {
             model: PathBuf,
             out: PathBuf,
-            opts: ShotOptions,
+            opts: Box<ShotOptions>,
         },
         Register {
             all_users: bool,
@@ -288,6 +290,17 @@ Screenshot options:
                     opts.height = h;
                 }
                 "--no-ui" => opts.ui = false,
+                "--theme" => {
+                    let name = value(&flag)?;
+                    let theme = dg_ui::egui_theme::find(&name).ok_or_else(|| {
+                        let names: Vec<_> = dg_ui::egui_theme::all()
+                            .iter()
+                            .map(|t| t.name.as_str())
+                            .collect();
+                        format!("--theme: no theme `{name}`. Themes: {}", names.join(", "))
+                    })?;
+                    opts.themes = opts.themes.picking(&theme.name, theme.dark);
+                }
                 "--wireframe" => opts.wireframe = true,
                 "--materials" => set_view(&mut opts, DebugView::Materials)?,
                 "--textures" => set_view(&mut opts, DebugView::Textures)?,
@@ -391,7 +404,7 @@ Screenshot options:
             (Some(out), 1) => Ok(Command::Screenshot {
                 model: positional.remove(0),
                 out,
-                opts,
+                opts: opts.into(),
             }),
             (Some(_), _) => Err(format!("--screenshot needs exactly one model\n\n{USAGE}")),
             (None, 0) => Ok(Command::Window(None)),

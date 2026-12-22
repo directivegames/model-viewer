@@ -3,6 +3,21 @@
 What changed in each release of Model Viewer, newest first. Each
 section is published as the release's notes on GitHub.
 
+## Unreleased
+
+### New
+
+- Themes: the palette button at the right of the status bar (at the top right
+  in the web version) picks one of 20 light and dark themes, or matches the
+  system, as in grit, periscope and winnow. The title bar follows, and on
+  Windows the menu bar too. If you used Model Viewer before, it stays dark
+  until you pick another.
+
+### Changes
+
+- The dark look is now GitHub Dark, the same as in the other apps, in place
+  of Model Viewer's own.
+
 ## 0.10.3 (2026-12-13)
 
 ### Changes

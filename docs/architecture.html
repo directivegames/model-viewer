@@ -501,7 +501,7 @@ footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--li
     </div>
     <div class="card">
       <h3>State kept between runs</h3>
-      <p class="small"><code>prefs.rs</code>: view settings, window placement, recent files, the environment image and update settings,
+      <p class="small"><code>prefs.rs</code>: view settings, window placement, the UI size, the theme, recent files and the environment image,
       in one JSON file (<code>%APPDATA%</code>, <code>~/Library/Application Support</code>, <code>~/.config</code>), or the browser's local storage.
       Saves are debounced so dragging a slider does not write every frame.</p>
     </div>
@@ -874,7 +874,7 @@ footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--li
     ["view", "Change mouse or key handling in the view", "mv-viewer/src/input.rs (shared with the web version; also fly mode's keys and mouse lock)"],
     ["view", "Change shading or a render pass", "renderer.rs + shader.wgsl (uniform structs must match the WGSL)"],
     ["view", "Change lighting or the environment", "mv-viewer/src/env.rs, group 3 in renderer.rs"],
-    ["view", "Change the panel, view bar or lists", "mv-viewer/src/ui/ (style.rs for colours, widgets.rs for building blocks)"],
+    ["view", "Change the panel, view bar or lists", "mv-viewer/src/ui/ (style.rs for how the theme's colours are used, widgets.rs for building blocks; the themes and their button are dg-ui's)"],
     ["view", "Check a rendering or UI change", "ModelViewer --screenshot out.png [options] model"],
     ["platform", "Change file-browser thumbnails", "mv-thumb (all platforms); handlers in mv-shell-win, mv-quicklook, mv-viewer/src/thumbnail.rs"],
     ["platform", "Change Windows drag and drop", "mv-viewer/src/drop_win.rs"],

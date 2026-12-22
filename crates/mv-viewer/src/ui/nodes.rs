@@ -114,6 +114,7 @@ pub fn show(
     keys: TreeKeys,
     actions: &mut Vec<UiAction>,
 ) {
+    let look = style::look(ui.ctx());
     let step = keys.step;
     if tree.roots.is_empty() {
         return;
@@ -157,7 +158,7 @@ pub fn show(
         ui.label(
             RichText::new("Click a node to highlight it")
                 .size(11.5)
-                .color(style::MUTED),
+                .color(look.muted),
         );
     });
 }
@@ -217,11 +218,12 @@ impl Rows<'_> {
     }
 
     fn row(&mut self, ui: &mut Ui, n: usize) {
+        let look = style::look(ui.ctx());
         let node = &self.tree.nodes[n];
         let selected = self.selected == Some(n);
         self.visible.push(n);
         let mut job = LayoutJob::default();
-        let color = if selected { style::STRONG } else { style::TEXT };
+        let color = if selected { look.strong } else { look.text };
         job.append(
             &node.name,
             0.0,
@@ -231,13 +233,13 @@ impl Rows<'_> {
             job.append(
                 &plural(node.parts, "part"),
                 8.0,
-                TextFormat::simple(FontId::proportional(11.5), style::MUTED),
+                TextFormat::simple(FontId::proportional(11.5), look.muted),
             );
         }
         let fill = if self.inactive {
-            style::INACTIVE_SELECTION
+            look.inactive_selection
         } else {
-            style::ACCENT.gamma_multiply(0.75)
+            look.selection
         };
         let mut button = egui::Button::selectable(selected, job);
         if selected {

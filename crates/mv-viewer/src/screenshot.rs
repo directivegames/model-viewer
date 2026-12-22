@@ -3,6 +3,8 @@
 
 use std::path::Path;
 
+use dg_ui::egui_theme::{DEFAULT_DARK, Themes};
+
 use crate::gpu;
 use crate::prepare;
 use crate::renderer::{DebugView, Shading, SkeletonMode};
@@ -11,6 +13,8 @@ use crate::viewer::Viewer;
 pub struct ShotOptions {
     pub width: u32,
     pub height: u32,
+    /// The theme of the UI: GitHub Dark unless one is asked for.
+    pub themes: Themes,
     pub ui: bool,
     pub shading: Shading,
     pub wireframe: bool,
@@ -54,6 +58,7 @@ impl Default for ShotOptions {
         Self {
             width: 1280,
             height: 800,
+            themes: Themes::default().picking(DEFAULT_DARK, true),
             ui: true,
             shading: Shading::Shaded,
             wireframe: false,
@@ -102,7 +107,7 @@ pub fn run(model: &Path, out: &Path, opts: &ShotOptions) -> Result<(), String> {
     });
     let view = texture.create_view(&Default::default());
 
-    let mut viewer = Viewer::new(device, queue, FORMAT);
+    let mut viewer = Viewer::new(device, queue, FORMAT, opts.themes.clone());
     viewer.ui_visible = opts.ui;
     viewer.settings.shading = opts.shading;
     viewer.settings.wireframe = opts.wireframe;

@@ -75,9 +75,13 @@ screenshots (`docs/images/`, made with `--screenshot`, commands in
   (Pillow) to regenerate the committed `icon-256.png`, `ModelViewer.ico` and
   `ModelViewer.icns` (macOS bundle). The exe embeds
   the `.ico` through `crates/mv-viewer/build.rs` (winresource, rc.exe).
-- UI code is in `crates/mv-viewer/src/ui/` (`style.rs` colours and spacing,
+- UI code is in `crates/mv-viewer/src/ui/` (`style.rs` spacing, and what each of the theme's colours is used for,
   `widgets.rs` cards/switches/key toggles/chips, `panel.rs`, `viewbar.rs`,
-  `timeline.rs`, `gizmo.rs`). The native menu bar is `src/menu.rs` (muda).
+  `timeline.rs`, `gizmo.rs`). The themes and the button that picks one are
+  `dg-ui`'s (`egui_theme`, `egui_theme_button`), shared with the other apps.
+  Take colours from `style::look(ctx)`, not fixed ones, except for marks
+  drawn straight on the 3D view, and check UI changes in a light theme too.
+  The native menu bar is `src/menu.rs` (muda).
   On Windows `drop_win.rs` replaces winit's drop target on the window
   (files and links dragged from a browser arrive as `UserEvent::Open`).
   Keyboard shortcuts and menu items both go through `command.rs` and
@@ -184,7 +188,7 @@ screenshots (`docs/images/`, made with `--screenshot`, commands in
 - To check thumbnail output, render every test model with
   `cargo run --release -p mv-cli -- <model> <out.png>` and look at the images.
 - To check viewer rendering or UI changes without a window, use
-  `ModelViewer --screenshot <out.png> [--no-ui] [--shading normals] [--wireframe] [--draw-calls] [--materials] [--material <n>] [--textures] [--texture <n>] [--skeleton bones|names] [--click <x>,<y>] [--node <n>] [--channel <c>] [--uv] <model>`
+  `ModelViewer --screenshot <out.png> [--no-ui] [--theme <name>] [--shading normals] [--wireframe] [--draw-calls] [--materials] [--material <n>] [--textures] [--texture <n>] [--skeleton bones|names] [--click <x>,<y>] [--node <n>] [--channel <c>] [--uv] <model>`
   and look at the images. It needs a GPU (or a software adapter).
 - Image-based lighting (`crates/mv-viewer/src/env.rs`): the built-in studio
   environment or a loaded `.hdr` is prepared on the CPU (reflection levels

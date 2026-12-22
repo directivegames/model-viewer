@@ -15,6 +15,13 @@ repository = "https://github.com/directivegames/model-viewer"
 # Updates and packaging, shared with grit, periscope and winnow (dg-app-kit).
 dg-dist = "0.2.0"
 dg-update = "0.2.0"
+# The colour themes and the theme button, for egui.
+dg-ui = { version = "0.6.0", default-features = false, features = ["egui"] }
+
+# dg-ui's egui part is not published yet. Once it is, delete this and raise
+# dg-ui's version above.
+[patch.crates-io]
+dg-ui = { path = "../dg-app-kit/crates/dg-ui" }
 
 [profile.release]
 lto = "thin"

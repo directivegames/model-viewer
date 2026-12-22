@@ -251,7 +251,7 @@ impl ApplicationHandler<WebEvent> for WebApp {
             state.window.request_redraw();
         }
         let egui_pointer = state.viewer.egui_ctx.egui_wants_pointer_input();
-        let egui_keys = state.viewer.egui_ctx.egui_wants_keyboard_input();
+        let egui_keys = state.viewer.wants_keys();
         match event {
             WindowEvent::Resized(size) => {
                 state.config.width = size.width.max(1);
@@ -324,7 +324,12 @@ impl WebApp {
         surface.configure(&gpu.device, &config);
 
         let settings = crate::prefs::load_view();
-        let mut viewer = Viewer::new(&gpu.device, &gpu.queue, view_format);
+        let mut viewer = Viewer::new(
+            &gpu.device,
+            &gpu.queue,
+            view_format,
+            crate::prefs::load_themes(),
+        );
         viewer.measure_fps = true;
         viewer.settings = settings;
         viewer.recent = crate::prefs::load_recent();
@@ -333,7 +338,7 @@ impl WebApp {
             egui::ViewportId::ROOT,
             &window,
             Some(window.scale_factor() as f32),
-            None,
+            window.theme(),
             Some(gpu.device.limits().max_texture_dimension_2d as usize),
         );
         window.request_redraw();

@@ -73,7 +73,7 @@ pub fn show(ctx: &egui::Context, top_right: Pos2, view: &GizmoView, actions: &mu
                     let r = if hot { BUBBLE + 1.5 } else { BUBBLE };
                     painter.circle_filled(e.pos, r, colour.gamma_multiply(fade));
                     if hot {
-                        painter.circle_stroke(e.pos, r, Stroke::new(1.5, style::STRONG));
+                        painter.circle_stroke(e.pos, r, Stroke::new(1.5, style::ON_VIEW));
                     }
                     painter.text(
                         e.pos,
@@ -91,7 +91,7 @@ pub fn show(ctx: &egui::Context, top_right: Pos2, view: &GizmoView, actions: &mu
                         Stroke::new(
                             1.2,
                             if hot {
-                                style::STRONG
+                                style::ON_VIEW
                             } else {
                                 colour.gamma_multiply(fade)
                             },

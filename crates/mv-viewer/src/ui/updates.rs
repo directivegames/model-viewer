@@ -2,9 +2,10 @@
 //! line at its left, the same as grit's, periscope's and winnow's: the
 //! version and Check for updates, then a new version, the download, Restart
 //! to update, or a failure. What it says and which buttons it has are
-//! dg-update's `Updater`'s. At the right, the UI size when it is not 100%,
-//! as a button that puts it back (see [`super::zoom`]).
+//! dg-update's `Updater`'s. At the right, the theme button, and the UI size
+//! when it is not 100%, as a button that puts it back (see [`super::zoom`]).
 
+use dg_ui::egui_theme_button::{ThemeButton, ThemeEvent};
 use dg_update::updater::{Action, Line, Tone};
 use egui::RichText;
 
@@ -16,28 +17,35 @@ const SIZE: f32 = 12.0;
 /// Draws the bar with `line` at its left; a click on a button becomes an
 /// [`UiAction::Update`]. Call it before the side panel, so the bar runs
 /// under both it and the view.
-pub fn status_bar(ui: &mut egui::Ui, line: &Line, actions: &mut Vec<UiAction>) {
+pub fn status_bar(
+    ui: &mut egui::Ui,
+    line: &Line,
+    themes: &mut ThemeButton,
+    actions: &mut Vec<UiAction>,
+) {
+    let look = style::look(ui.ctx());
     egui::Panel::bottom("status_bar")
         .resizable(false)
         .frame(
             egui::Frame::new()
-                .fill(style::PANEL)
+                .fill(look.status_bar)
                 .inner_margin(egui::Margin::symmetric(12, 3)),
         )
         .show(ui, |ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                theme_button(ui, themes, actions);
                 size_button(ui);
                 // The spinner, the text, the download's progress, then the
                 // buttons, as in the GPUI apps.
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     if line.busy {
-                        ui.add(egui::Spinner::new().size(SIZE).color(style::MUTED));
+                        ui.add(egui::Spinner::new().size(SIZE).color(look.muted));
                     }
                     let colour = match line.tone {
-                        Tone::Muted => style::MUTED,
-                        Tone::Normal => style::TEXT,
-                        Tone::Danger => style::ERROR,
+                        Tone::Muted => look.muted,
+                        Tone::Normal => look.text,
+                        Tone::Danger => look.error,
                     };
                     ui.add(
                         egui::Label::new(RichText::new(&line.text).size(SIZE).color(colour))
@@ -49,7 +57,7 @@ pub fn status_bar(ui: &mut egui::Ui, line: &Line, actions: &mut Vec<UiAction>) {
                             egui::ProgressBar::new(progress)
                                 .desired_width(120.0)
                                 .desired_height(5.0)
-                                .fill(style::ACCENT),
+                                .fill(look.link),
                         );
                     }
                     for &action in &line.actions {
@@ -62,8 +70,17 @@ pub fn status_bar(ui: &mut egui::Ui, line: &Line, actions: &mut Vec<UiAction>) {
         });
 }
 
+/// The button that opens the list of themes. The web version, which has no
+/// status bar, puts it in the menu bar.
+pub fn theme_button(ui: &mut egui::Ui, themes: &mut ThemeButton, actions: &mut Vec<UiAction>) {
+    if let Some(ThemeEvent::SaveFailed(text)) = themes.show(ui) {
+        actions.push(UiAction::Notice(text));
+    }
+}
+
 /// The UI size, when it is not 100%; a click puts it back.
 fn size_button(ui: &mut egui::Ui) {
+    let look = style::look(ui.ctx());
     let size = ui.ctx().zoom_factor();
     if size == 1.0 {
         return;
@@ -75,7 +92,7 @@ fn size_button(ui: &mut egui::Ui) {
     };
     let text = RichText::new(format!("{:.0}%", size * 100.0))
         .size(SIZE)
-        .color(style::MUTED);
+        .color(look.muted);
     let response = ui
         .add(egui::Button::new(text).frame_when_inactive(false).small())
         .on_hover_text(format!(
@@ -89,13 +106,14 @@ fn size_button(ui: &mut egui::Ui) {
 /// One of the line's buttons: filled for the step's main action, plain for
 /// the others. Release page says why this copy cannot update itself.
 fn button(ui: &mut egui::Ui, line: &Line, action: Action) -> egui::Response {
+    let look = style::look(ui.ctx());
     let text = RichText::new(action.label()).size(SIZE);
     let button = if action.is_primary() {
-        egui::Button::new(text.color(style::STRONG))
-            .fill(style::ACCENT.gamma_multiply(0.8))
+        egui::Button::new(text.color(look.on_accent))
+            .fill(look.accent)
             .stroke(egui::Stroke::NONE)
     } else {
-        egui::Button::new(text.color(style::TEXT)).frame_when_inactive(false)
+        egui::Button::new(text.color(look.text)).frame_when_inactive(false)
     };
     let response = ui.add(button.small());
     match (&line.hint, action) {
